@@ -52,8 +52,7 @@ import { tealText, RADIUS, SEM } from '../../theme';
 import { WhatIsThis } from '../../components/WhatIsThis';
 import { ExtractionProgress } from '../../components/ExtractionProgress';
 import { ExamFailureSheet } from '../../components/ExamFailureSheet';
-import { ExamDetourDialog, DETOUR_CHIP, DETOUR_LINE, detourCtaLabel, type DetourKind } from '../../components/ExamDetour';
-import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
+import { ExamDetourDialog, DETOUR_CHIP, DETOUR_LINE, detourCtaLabel, detourIcon, type DetourKind } from '../../components/ExamDetour';
 import { ExamFilePreview } from '../../components/ExamFilePreview';
 import { AnalysisScan } from '../../components/AnalysisScan';
 import { CreditBadge, CREDIT_COSTS } from '../../components/CreditBadge';
@@ -624,7 +623,7 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
                 )}
                 <Typography variant="body2" sx={{ lineHeight: 1.6, color: 'text.secondary' }}>{DETOUR_LINE[exam.detourKind as DetourKind] ?? 'Este documento não traz valores de exame.'}</Typography>
                 {!exam.detourHandledAt && (
-                  <Button variant="contained" startIcon={<EventAvailableOutlinedIcon />} onClick={() => { setDetourDone(false); setDetourOpen(true); }} sx={{ mt: 1.25, minHeight: 46, borderRadius: RADIUS.button, textTransform: 'none', fontWeight: 800 }}>
+                  <Button variant="contained" startIcon={detourIcon(exam.detourKind)} onClick={() => { setDetourDone(false); setDetourOpen(true); }} sx={{ mt: 1.25, minHeight: 46, borderRadius: RADIUS.button, textTransform: 'none', fontWeight: 800 }}>
                     {detourCtaLabel(exam.detourKind)}
                   </Button>
                 )}

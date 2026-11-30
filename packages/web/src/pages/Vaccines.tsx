@@ -5,9 +5,12 @@ import AddCircleOutlineIcon from '@mui/icons-material/AddCircleOutline';
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { cn } from 'cn';
+import { useNotify } from 'react-admin';
 import { confirmDialog } from '../components/ConfirmDialog';
 import { API_URL, token } from '../config';
+import { openExamFile } from '../utils/examFile';
 import { useSelectedPatient } from '../patient-context';
 import { PageContainer } from '../components/layout/PageContainer';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -101,6 +104,14 @@ export const VaccinesPage = () => {
   const [lot, setLot] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | 'upcoming' | 'overdue'>('all');
+  const notify = useNotify();
+
+  // Vacina registrada a partir de um comprovante enviado no lugar do exame (30/11): a API devolve
+  // `sourceExamId` (null nas cadastradas à mão). O botão abre o documento original.
+  const openProof = async (v: { name: string; sourceExamId?: string | null }) => {
+    if (!v.sourceExamId) return;
+    if (!(await openExamFile(v.sourceExamId))) notify('Não consegui abrir o comprovante — verifique sua conexão', { type: 'error' });
+  };
 
   const load = async () => {
     if (!pid) return;
@@ -538,6 +549,18 @@ export const VaccinesPage = () => {
                           Aplicada em {fmt(v.dateApplied)}
                         </span>
                       </div>
+
+                      {v.sourceExamId && (
+                        <button
+                          type="button"
+                          onClick={() => void openProof(v)}
+                          aria-label={`Abrir o comprovante de ${v.name}`}
+                          className="-mx-2 mt-1 inline-flex min-h-[44px] items-center gap-1 rounded-[10px] px-2 text-xs font-bold text-primary transition hover:bg-primary/10 cursor-pointer sm:min-h-[36px]"
+                        >
+                          <OpenInNewIcon sx={{ fontSize: 14 }} />
+                          Abrir comprovante
+                        </button>
+                      )}
 
                       {hasNext && (
                         <div className="mt-2 flex flex-wrap items-center gap-2">

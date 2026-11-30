@@ -14,7 +14,7 @@ import { sendNudgeEmail } from '../utils/nudgeMail';
 import { genExamCode, EXAM_INBOX_ADDRESS, inboxConfig } from '../utils/emailInbox';
 import { serializeExam } from '../utils/serialize';
 import { runExtraction } from '../extraction/pipeline';
-import { DETOUR_KINDS, type DetourKind } from '../extraction/docPatterns';
+import { DETOUR_KINDS, docWhat, type DetourKind } from '../extraction/docPatterns';
 import type { DetourSuggestion } from '../extraction/docDetour';
 import { config } from '../config';
 import { chargeCredits, computeUploadCost, UPLOAD_RULES, CREDIT_COSTS } from '../utils/credits';
@@ -491,12 +491,17 @@ router.delete('/:id', async (req: AuthedRequest, res, next) => {
 });
 
 // ── DESVIO (30/11/26, ideia do dono): documento que NÃO é exame, mas tem destino útil ────────────────
-// Pedido de exame → lembrete · comprovante de agendamento → lembrete da coleta · receita → remédios.
+// Pedido de exame → lembrete · comprovante de agendamento → lembrete da coleta · receita → remédios ·
+// comprovante de vacina → Vacinas · nota fiscal/recibo → Gastos · qualquer outro documento (atestado,
+// carteirinha…) → a pessoa guarda na agenda ou tira da lista.
 // O GET lê o documento (IA 1×, em cache por 6 h) e devolve a lista; a pessoa CONFIRMA e o POST grava; daí
 // o documento sai da lista de exames (detourHandledAt) — sem cartão vermelho de "falhou".
 // Grátis: é conversão, não consumo. As regras de dado (só o que está escrito) moram em extraction/docDetour.ts.
 const DETOUR_CACHE_MS = 6 * 3600_000;
 const DETOUR_SENT_MAX = 15;
+const DAY_MS = 86400000;
+// As mesmas cinco da tela de Gastos (utils/expenseCategory.ts no web): categoria fora delas não aparece nos filtros da tela.
+const EXPENSE_CATEGORIES = ['Exame', 'Consulta', 'Farmácia', 'Procedimento', 'Outro'];
 const detourCache = new Map<string, { at: number; suggestion: DetourSuggestion }>();
 
 /** Exame do usuário, em FAILED com desvio. Responde 404/409 sozinho quando não serve. */
@@ -511,12 +516,36 @@ async function loadDetourExam(req: AuthedRequest, res: Response): Promise<{ exam
   return { exam, kind };
 }
 
+/** "AAAA-MM-DD" → meio-dia UTC desse dia (a data vale em qualquer fuso); data impossível (30/2) → null. */
+function dayFromIso(v: unknown): Date | null {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(`${v}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v ? null : d;
+}
+
+/** Grava o que nasceu do documento. `sourceExamId` é coluna aditiva: banco que ainda não a tem grava sem ela. */
+async function createFromDoc<T>(create: (data: Record<string, unknown>) => Promise<T>, data: Record<string, unknown>): Promise<T> {
+  try {
+    return await create(data);
+  } catch (e: any) {
+    if (e?.code !== 'P2022') throw e;
+    const { sourceExamId: _omit, ...rest } = data;
+    return create(rest);
+  }
+}
+
 router.get('/:id/detour', async (req: AuthedRequest, res, next) => {
   try {
     const loaded = await loadDetourExam(req, res);
     if (!loaded) return;
     const { exam, kind } = loaded;
-    if (exam.detourHandledAt) { res.json({ kind, handled: true, items: [], date: '', prep: '' }); return; }
+    const base = { kind, handled: !!exam.detourHandledAt, items: [], date: '', prep: '', amount: null as number | null };
+    // "Outro documento" (atestado, carteirinha…) não tem lista: o app só diz o que parece ser, pelo motivo
+    // gravado na leitura. Não gasta IA.
+    if (kind === 'other' || exam.detourHandledAt) {
+      res.json({ ...base, ...(kind === 'other' ? { what: docWhat(exam.extractionError) } : {}) });
+      return;
+    }
     const hit = detourCache.get(exam.id);
     let suggestion = hit && Date.now() - hit.at < DETOUR_CACHE_MS ? hit.suggestion : null;
     if (!suggestion) {
@@ -524,7 +553,7 @@ router.get('/:id/detour', async (req: AuthedRequest, res, next) => {
       suggestion = await suggestDetour(kind, await textFromExamFile(exam.filePath));
       detourCache.set(exam.id, { at: Date.now(), suggestion });
     }
-    res.json({ kind, handled: false, items: suggestion.items, date: suggestion.date, prep: suggestion.prep });
+    res.json({ ...base, handled: false, items: suggestion.items, date: suggestion.date, prep: suggestion.prep, amount: suggestion.amount });
   } catch (e) { next(e); }
 });
 
@@ -547,41 +576,100 @@ router.post('/:id/detour', async (req: AuthedRequest, res, next) => {
       if (d) detailOf.set(n, d);
       if (names.length >= DETOUR_SENT_MAX) break;
     }
+    const bad = (error: string) => res.status(400).json({ error });
     const dueMs = body.dueDate ? Date.parse(String(body.dueDate)) : NaN;
     const dueDate = Number.isNaN(dueMs) ? null : new Date(dueMs);
+    const now = new Date();
     const sentOn = exam.createdAt.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
     const handled = { detourHandledAt: new Date() };
     const auditBase = { actorType: 'USER', actorId: req.userId, targetType: 'EXAM', targetId: exam.id } as const;
+    /** Tudo criado → o documento sai da lista de exames e a ação entra no registro de auditoria. */
+    const finish = async (after: Record<string, unknown>) => {
+      await prisma.exam.update({ where: { id: exam.id }, data: handled });
+      await audit('EXAM_DETOUR_APPLIED', req, { ...auditBase, after: { detourKind: kind, ...after } });
+    };
 
     if (kind === 'prescription') {
-      if (!names.length) { res.status(400).json({ error: 'Escolha ao menos um remédio da lista.' }); return; }
+      if (!names.length) return bad('Escolha ao menos um remédio da lista.');
       for (const name of names) {
-        await prisma.medication.create({ data: { patientId: exam.patientId, name, dosage: detailOf.get(name) || null, notes: `Da receita enviada em ${sentOn}.` } });
+        await createFromDoc((data) => prisma.medication.create({ data: data as any }), {
+          patientId: exam.patientId, name, dosage: detailOf.get(name) || null, notes: `Da receita enviada em ${sentOn}.`, sourceExamId: exam.id,
+        });
       }
-      await prisma.exam.update({ where: { id: exam.id }, data: handled });
-      await audit('EXAM_DETOUR_APPLIED', req, { ...auditBase, after: { detourKind: kind, created: names.length } });
+      await finish({ created: names.length });
       res.json({ ok: true, kind, created: names.length, redirectTo: '/medicamentos' });
       return;
     }
 
-    // Um lembrete por documento (não um por exame): 5 exames no mesmo pedido não viram 5 avisos na agenda.
-    const single = names.length === 1 ? names[0] : '';
-    const title = kind === 'booking_ticket'
-      ? (single ? `Coleta de exame: ${single}` : 'Coleta de exame')
-      : (single ? `Fazer: ${single}` : names.length ? `Fazer os ${names.length} exames pedidos` : 'Buscar o resultado do exame pedido');
-    const listNote = names.length ? `Exames no documento: ${names.join(', ')}.` : 'O nome do exame não deu para ler no documento.';
-    const prep = typeof body.prep === 'string' && body.prep.trim() ? ` Preparo: ${body.prep.trim().replace(/\s+/g, ' ').replace(/[.\s]+$/, '').slice(0, 160)}.` : '';
+    if (kind === 'vaccine') {
+      if (!names.length) return bad('Escolha ao menos uma vacina da lista.');
+      // Data da aplicação: a escrita no documento (por vacina) ou a que a pessoa informou — nunca uma sugerida.
+      const common = dayFromIso(body.date);
+      const doses = names.map((name) => {
+        const written = dayFromIso(detailOf.get(name));
+        return { name, date: written ?? common };
+      });
+      if (doses.some((x) => !x.date || x.date.getTime() > now.getTime() + DAY_MS)) return bad('Escolha a data em que a vacina foi aplicada.');
+      for (const x of doses) {
+        await createFromDoc((data) => prisma.vaccine.create({ data: data as any }), {
+          patientId: exam.patientId, name: x.name, dateApplied: x.date, note: `Do comprovante de vacina enviado em ${sentOn}.`, sourceExamId: exam.id,
+        });
+      }
+      await finish({ created: doses.length });
+      res.json({ ok: true, kind, created: doses.length, redirectTo: '/vacinas' });
+      return;
+    }
+
+    if (kind === 'expense') {
+      // Valor e descrição são os que a pessoa CONFIRMOU no app (o valor lido no papel só preenche o campo).
+      const description = norm(body.description).slice(0, 120);
+      const amount = Number(body.amount);
+      if (description.length < 3 || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) return bad('Digite o que foi pago e o valor.');
+      // sem data no app = hoje; data digitada que não existe (30/2) é erro, não vira hoje em silêncio
+      const spentDay = dayFromIso(body.date);
+      if (body.date && !spentDay) return bad('A data do gasto não é válida.');
+      const spentAt = spentDay ?? now;
+      if (spentAt.getTime() > now.getTime() + DAY_MS) return bad('A data do gasto não pode estar no futuro.');
+      const category = EXPENSE_CATEGORIES.includes(String(body.category)) ? String(body.category) : 'Outro';
+      const expense = await createFromDoc((data) => prisma.expense.create({ data: data as any }), {
+        ownerId: req.userId!, patientId: exam.patientId, description, category,
+        amount: Math.round(amount * 100) / 100, spentAt, sourceExamId: exam.id,
+      });
+      await finish({ created: 1, expenseId: expense.id });
+      res.json({ ok: true, kind, created: 1, redirectTo: '/despesas' });
+      return;
+    }
+
+    // Lembrete: um por documento (não um por exame) — 5 exames no mesmo pedido não viram 5 avisos na agenda.
+    let title: string;
+    let note: string;
+    if (kind === 'other') {
+      // Atestado, carteirinha, RG…: o destino é a agenda da própria pessoa. O nome do lembrete é ela quem dá;
+      // app antigo não manda nome → cai no "o que parece ser" do próprio documento.
+      const what = (docWhat(exam.extractionError) ?? 'documento').replace(/^(o|a|um|uma)\s+/i, '');
+      title = norm(body.title).slice(0, 90) || what.charAt(0).toUpperCase() + what.slice(1);
+      note = `Documento guardado em ${sentOn}. Toque em "Ver documento" para abrir.`;
+      if (!dueDate) return bad('Escolha a data do lembrete.');
+    } else {
+      const single = names.length === 1 ? names[0] : '';
+      title = kind === 'booking_ticket'
+        ? (single ? `Coleta de exame: ${single}` : 'Coleta de exame')
+        : (single ? `Fazer: ${single}` : names.length ? `Fazer os ${names.length} exames pedidos` : 'Buscar o resultado do exame pedido');
+      const listNote = names.length ? `Exames no documento: ${names.join(', ')}.` : 'O nome do exame não deu para ler no documento.';
+      const prep = typeof body.prep === 'string' && body.prep.trim() ? ` Preparo: ${body.prep.trim().replace(/\s+/g, ' ').replace(/[.\s]+$/, '').slice(0, 160)}.` : '';
+      note = `${listNote}${prep} Documento enviado em ${sentOn}. Depois, envie o resultado aqui no app.`;
+    }
     const fallbackDays = kind === 'booking_ticket' ? 3 : 7;
-    const reminder = await prisma.reminder.create({
-      data: {
-        ownerId: req.userId!, patientId: exam.patientId, title,
-        dueDate: dueDate ?? new Date(Date.now() + fallbackDays * 86400000),
-        note: `${listNote}${prep} Documento enviado em ${sentOn}. Depois, envie o resultado aqui no app.`,
-        type: 'exame',
-      },
+    const reminder = await createFromDoc((data) => prisma.reminder.create({ data: data as any }), {
+      ownerId: req.userId!,
+      patientId: exam.patientId,
+      title,
+      dueDate: dueDate ?? new Date(Date.now() + fallbackDays * 86400000),
+      note,
+      type: kind === 'other' ? null : 'exame',
+      sourceExamId: exam.id,
     });
-    await prisma.exam.update({ where: { id: exam.id }, data: handled });
-    await audit('EXAM_DETOUR_APPLIED', req, { ...auditBase, after: { detourKind: kind, created: 1, reminderId: reminder.id } });
+    await finish({ created: 1, reminderId: reminder.id });
     res.json({ ok: true, kind, created: 1, reminderId: reminder.id, redirectTo: '/lembretes' });
   } catch (e) { next(e); }
 });

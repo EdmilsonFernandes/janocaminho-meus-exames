@@ -23,6 +23,7 @@ import { RobotAnalysis } from '../components/RobotAnalysis';
 import { WhatIsThis } from '../components/WhatIsThis';
 import { useNotify } from 'react-admin';
 import { notifyInsufficientCredits } from '../utils/credits-events';
+import { openExamFile } from '../utils/examFile';
 
 /** Severidade → cor/label (tons 800 p/ AA). */
 const SEV: Record<string, { color: string; label: string; bg: string }> = {
@@ -56,6 +57,10 @@ interface CatalogProduct {
 }
 
 const fmtBRL = (cents?: number | null) => (cents == null ? '—' : (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
+
+/** Campo novo da API (`sourceExamId` = envio que originou o cadastro; null nos remédios normais).
+ *  `Med` não o declara → leitura defensiva, sem depender da ordem do deploy do servidor. */
+const sourceExamIdOf = (m: Med): string | null => (m as { sourceExamId?: string | null })?.sourceExamId ?? null;
 
 /** Identidade visual da farmácia — usa LOGO quando disponível (da tabela), senão badge colorido. */
 const PHARMACY_BRAND: Record<string, { color: string; bg: string; label: string; logoUrl?: string | null }> = {
@@ -441,6 +446,13 @@ export const MedicationsPage = () => {
     await fetch(`${API_URL}/medications/${m.id}`, { method: 'PATCH', headers: apiHeaders(true), body: JSON.stringify({ active: !m.active }) });
     void load();
   };
+  // "Ver receita": abre o PDF do envio que originou este remédio (mesmo caminho do laudo nos Exames).
+  const openSourceDoc = async (m: Med) => {
+    const srcId = sourceExamIdOf(m);
+    if (!srcId) return;
+    const ok = await openExamFile(srcId);
+    if (!ok) notify('Não consegui abrir a receita — verifique sua conexão', { type: 'error' });
+  };
   // DELETE com DESFAZER (critique P1 2026-08-26: dado de saúde sumia num toquezinho
   // sem confirmação nem volta). Remove na hora (lista reage) + Snackbar próprio com
   // botão DESFAZER (5s) que re-cria o remédio com os mesmos dados — melhor que
@@ -562,6 +574,7 @@ export const MedicationsPage = () => {
         <Stack spacing={1.5} sx={{ mb: inactive.length ? 2 : 0 }}>
           {active.map((m, idx) => {
             const photo = m.priceSummary?.imageUrl ?? m.catalogPhotoUrl;
+            const srcId = sourceExamIdOf(m);
             return (
               <Card key={m.id} elevation={0} sx={{
                 p: 2.25, borderRadius: '20px', border: '1px solid', borderColor: 'divider',
@@ -627,6 +640,17 @@ export const MedicationsPage = () => {
                     <IconButton size="small" onClick={() => remove(m)} aria-label={`Excluir ${m.name}`} sx={{ width: 40, height: 40, '&:hover': { color: 'error.main' } }}><DeleteOutlineIcon fontSize="small" /></IconButton>
                   </Stack>
                 </Stack>
+                {/* Receita de origem (remédio cadastrado a partir de um documento enviado) — ação discreta, só quando existe */}
+                {srcId && (
+                  <Button
+                    size="small" variant="text" startIcon={<OpenInNewIcon />}
+                    aria-label={`Ver receita de ${m.name}`}
+                    onClick={() => void openSourceDoc(m)}
+                    sx={{ mt: 0.5, ml: -1, px: 1, minHeight: 44, textTransform: 'none', fontWeight: 700, color: (t) => tealText(t.palette.mode), '&:hover': { bgcolor: 'rgba(32,178,170,.07)' } }}
+                  >
+                    Ver receita
+                  </Button>
+                )}
                 {/* Feature D — farmacovigilância: expansível discreto por card */}
                 {signalsFirstIds.has(m.id) && <SignalsToggle medId={m.id} name={m.name} />}
               </Card>
@@ -666,6 +690,16 @@ export const MedicationsPage = () => {
                 <Button size="small" onClick={() => toggle(m)} sx={{ textTransform: 'none', py: 0.6 }}>Retomar</Button>
                 <IconButton size="small" onClick={() => remove(m)} aria-label={`Excluir ${m.name}`}><DeleteOutlineIcon fontSize="small" /></IconButton>
               </Stack>
+              {sourceExamIdOf(m) && (
+                <Button
+                  size="small" variant="text" startIcon={<OpenInNewIcon />}
+                  aria-label={`Ver receita de ${m.name}`}
+                  onClick={() => void openSourceDoc(m)}
+                  sx={{ mt: 0.5, ml: -1, px: 1, minHeight: 44, textTransform: 'none', fontWeight: 700, color: (t) => tealText(t.palette.mode), '&:hover': { bgcolor: 'rgba(32,178,170,.07)' } }}
+                >
+                  Ver receita
+                </Button>
+              )}
             </Card>
           ))}
         </Stack>

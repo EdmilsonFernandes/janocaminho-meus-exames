@@ -487,6 +487,9 @@ model Medication {
   priceStatus    String    @default("not_requested") // queued|searching|available|no_results|insufficient_data|provider_error
   priceCheckedAt DateTime?
   catalogPhotoUrl String? // foto do catálogo (copiada NO CADASTRO — o card mostra instantâneo, antes do worker)
+  // ── DESVIO (30/11/26): remédio nascido de uma receita enviada no lugar do exame. Id do exame
+  //    para o botão "Ver receita". Sem relation no banco (exame apagado → o botão só não abre).
+  sourceExamId String?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
 
@@ -960,6 +963,10 @@ model Reminder {
   // dado estruturado longitudinal (evolução por CID, dossiê/glosa futuro).
   cid10Code         String?
   cid10Desc         String?
+  // ── DESVIO (30/11/26): lembrete nascido de um documento enviado no lugar do exame (pedido,
+  //    comprovante, atestado...). Guarda o id do exame para o botão "Ver documento" na agenda.
+  //    Sem relation no banco (mesmo estilo de createdByDoctorId): exame apagado → o botão falha aviso.
+  sourceExamId      String?
   // ── Ciclo de vida END (22/10/26): encerramento REAL da teleconsulta. endedAt≠null →
   //    join bloqueado (403 TELECONSULTA_ENDED — fim da re-entrada infinita). Gravado por
   //    POST /end (paciente ou médico), pelo feedback 1-toque ou pelo auto-end do job
@@ -1113,6 +1120,7 @@ model Vaccine {
   nextDoseDate DateTime?
   lot          String?  // lote da vacina
   note         String?
+  sourceExamId String?  // DESVIO (30/11/26): vacina registrada a partir de um comprovante enviado no lugar do exame
   createdAt    DateTime @default(now())
 
   @@index([patientId, dateApplied])
@@ -1128,6 +1136,7 @@ model Expense {
   category    String   // Exame | Consulta | Remédio | Outro
   amount      Float
   spentAt     DateTime
+  sourceExamId String? // DESVIO (30/11/26): gasto lançado a partir de uma nota fiscal/recibo enviado no lugar do exame
   createdAt   DateTime @default(now())
 
   @@index([patientId, spentAt])

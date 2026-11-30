@@ -4,10 +4,13 @@ import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import { cn } from 'cn';
+import { detectExpenseCategory } from '../utils/expenseCategory';
 import { useNotify, useTranslate } from 'react-admin';
 import { confirmDialog } from '../components/ConfirmDialog';
 import { API_URL, apiHeaders, token } from '../config';
+import { openExamFile } from '../utils/examFile';
 import { useSelectedPatient } from '../patient-context';
 import { printPage } from '../utils/nativeDoc';
 import { PageContainer } from '../components/layout/PageContainer';
@@ -79,40 +82,6 @@ const CATEGORY_BAR_CLASS: Record<string, string> = {
   Outro: 'bg-muted-foreground',
 };
 
-function detectExpenseCategory(text: string): string | null {
-  const s = text.trim();
-  if (!s) return null;
-  if (
-    /farm[aá]cia|rem[eé]dio|medicamento|droga|drogaria|durateston|duratesteron|deposteron|cipionato|enantato|masteron|ozempic|mounjaro|comprimido|caixa|vitamina|suplemento/i.test(
-      s
-    )
-  ) {
-    return 'Farmácia';
-  }
-  if (
-    /endoscopia|colonoscopia|cirurgia|procedimento|bi[oó]psia|infiltra[çc][aã]o|laser|cauteriza/i.test(
-      s
-    )
-  ) {
-    return 'Procedimento';
-  }
-  if (
-    /consulta|retorno|m[eé]dico|psic[oó]log|nutricion|dentista|odonto|psiquiatra|cardiolog|endocrinolog|urolog|ginecolog|dermatolog/i.test(
-      s
-    )
-  ) {
-    return 'Consulta';
-  }
-  if (
-    /exame|raio.?x|resson[aâ]ncia|tomografia|ultrassom|hemograma|sangue|laborat[oó]rio|check.?up|eletro|ecocardiograma/i.test(
-      s
-    )
-  ) {
-    return 'Exame';
-  }
-  return null;
-}
-
 const brl = (n: number) => `R$ ${n.toFixed(2).replace('.', ',')}`;
 /** Meio-dia local: imune a TZ (o parse cru de date-only caía no dia anterior em UTC-3). */
 const fmtDate = (iso: string) =>
@@ -131,6 +100,14 @@ export const ExpensesPage = () => {
   const notify = useNotify();
   const themeClass = useReuiThemeSync();
   const [items, setItems] = useState<Expense[]>([]);
+
+  // Gasto lançado a partir de uma nota fiscal ou recibo enviado no lugar do exame (30/11): a API devolve
+  // `sourceExamId` (null nos lançados à mão). O botão abre o documento original.
+  const openProof = async (item: Expense) => {
+    const srcId = (item as { sourceExamId?: string | null }).sourceExamId;
+    if (!srcId) return;
+    if (!(await openExamFile(srcId))) notify('Não consegui abrir a nota — verifique sua conexão', { type: 'error' });
+  };
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [desc, setDesc] = useState('');
@@ -686,10 +663,21 @@ export const ExpensesPage = () => {
                           </div>
                         </div>
 
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="flex shrink-0 items-center gap-3">
                           <span className="mr-1 text-sm font-extrabold text-foreground tabular-nums">
                             {brl(item.amount)}
                           </span>
+                          {(item as { sourceExamId?: string | null }).sourceExamId && (
+                            <button
+                              type="button"
+                              aria-label={`Abrir a nota de ${item.description}`}
+                              title="Abrir a nota fiscal ou o recibo"
+                              onClick={() => void openProof(item)}
+                              className="relative inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-primary/10 hover:text-primary cursor-pointer after:absolute after:-inset-1.5 after:content-['']"
+                            >
+                              <OpenInNewIcon sx={{ fontSize: 16 }} />
+                            </button>
+                          )}
                           <button
                             type="button"
                             aria-label={`Corrigir ${item.description}`}
@@ -715,7 +703,7 @@ export const ExpensesPage = () => {
                               );
                               window.scrollTo({ top: 0, behavior: 'smooth' });
                             }}
-                            className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-primary/10 hover:text-primary cursor-pointer"
+                            className="relative inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-primary/10 hover:text-primary cursor-pointer after:absolute after:-inset-1.5 after:content-['']"
                           >
                             <EditOutlinedIcon sx={{ fontSize: 17 }} />
                           </button>
@@ -723,7 +711,7 @@ export const ExpensesPage = () => {
                             type="button"
                             aria-label={`Excluir ${item.description}`}
                             onClick={() => del(item.id)}
-                            className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive cursor-pointer"
+                            className="relative inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-destructive/10 hover:text-destructive cursor-pointer after:absolute after:-inset-1.5 after:content-['']"
                           >
                             <DeleteOutlineRoundedIcon sx={{ fontSize: 18 }} />
                           </button>

@@ -38,8 +38,7 @@ import { usePremium } from '../../components/PremiumGate';
 import { groupByYear } from '../../utils/groupByYear';
 import { categorizeExam, CATS } from '../../utils/medicalData';
 import { PageContainer } from '../../components/layout/PageContainer';
-import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
-import { ExamDetourDialog, DETOUR_CHIP, DETOUR_LINE, detourCtaLabel, type DetourKind } from '../../components/ExamDetour';
+import { ExamDetourDialog, DETOUR_CHIP, DETOUR_LINE, detourCtaLabel, detourIcon, type DetourKind } from '../../components/ExamDetour';
 import { PageHeader } from '../../components/layout/PageHeader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ListSkeleton } from '../../components/Skeleton';
@@ -977,7 +976,7 @@ const ExamCards = () => {
                   <DescriptionOutlinedIcon sx={{ fontSize: 16, flexShrink: 0, mt: '2px' }} aria-hidden="true" />
                   {DETOUR_LINE[r.detourKind as DetourKind] ?? 'Este documento não traz valores de exame.'}
                 </Typography>
-                <Button size="small" variant="contained" startIcon={<EventAvailableOutlinedIcon />} onClick={(e) => { e.stopPropagation(); setDetourExam(r); }} sx={{ mt: 0.75, textTransform: 'none', fontWeight: 800, minHeight: 44, px: 2, borderRadius: RADIUS.button }}>
+                <Button size="small" variant="contained" startIcon={detourIcon(r.detourKind)} onClick={(e) => { e.stopPropagation(); setDetourExam(r); }} sx={{ mt: 0.75, textTransform: 'none', fontWeight: 800, minHeight: 44, px: 2, borderRadius: RADIUS.button }}>
                   {detourCtaLabel(r.detourKind)}
                 </Button>
               </>
@@ -1061,9 +1060,9 @@ const ExamCards = () => {
           )}
           {detours.length > 0 && (
             <Box>
-              <GroupTitle icon={<DescriptionOutlinedIcon />} title="Não é um exame, mas dá para aproveitar" count={detours.length} />
+              <GroupTitle icon={<DescriptionOutlinedIcon />} title="Não é um resultado de exame" count={detours.length} />
               <Typography sx={{ mb: 1.25, fontSize: 13, lineHeight: 1.5, color: 'text.secondary' }}>
-                Pedido de exame, receita e comprovante não têm valores. Com um toque viram lembrete ou remédio, e saem daqui.
+                Estes documentos não têm valores de exame. Com um toque eles viram lembrete, remédio, vacina ou gasto, e saem daqui.
               </Typography>
               <Stack spacing={1.5}>{detours.map((r: any) => renderCard(r))}</Stack>
             </Box>
@@ -1212,9 +1211,9 @@ const ExamCards = () => {
       )}
       {detours.length > 0 && (
         <Box>
-          <GroupTitle icon={<DescriptionOutlinedIcon />} title="Não é um exame, mas dá para aproveitar" count={detours.length} />
+          <GroupTitle icon={<DescriptionOutlinedIcon />} title="Não é um resultado de exame" count={detours.length} />
           <Typography sx={{ mb: 1.25, fontSize: 13, lineHeight: 1.5, color: 'text.secondary' }}>
-            Pedido de exame, receita e comprovante não têm valores. Com um toque viram lembrete ou remédio, e saem daqui.
+            Estes documentos não têm valores de exame. Com um toque eles viram lembrete, remédio, vacina ou gasto, e saem daqui.
           </Typography>
           <Stack spacing={1.5}>{detours.map((r: any) => renderCard(r))}</Stack>
         </Box>

@@ -42,6 +42,7 @@ const MEDICATION_LIST_SELECT = {
   nameNormalized: true, activeIngredient: true, dosageValue: true, dosageUnit: true,
   form: true, packQty: true, lab: true, ean: true, productType: true,
   priceStatus: true, priceCheckedAt: true, catalogPhotoUrl: true,
+  sourceExamId: true, // documento enviado que originou o remédio (desvio 30/11) — null nos cadastrados à mão
   createdAt: true, updatedAt: true,
 } as const;
 

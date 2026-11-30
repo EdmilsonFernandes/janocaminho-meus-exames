@@ -42,6 +42,7 @@ import { PageHeader } from '../components/layout/PageHeader';
 import { tealText } from '../theme';
 import { openTelemedicinaRoom } from '../utils/telemedicina';
 import { copyText } from '../utils/copyText';
+import { openExamFile } from '../utils/examFile';
 import { Frame, FramePanel } from '@/components/reui/frame';
 import { IconTile } from '@/components/reui/patterns';
 import { useReuiThemeSync } from '@/components/reui/use-reui-theme';
@@ -84,6 +85,9 @@ const RECUR: { v: string | null; l: string }[] = [
 const recurLabel = (v?: string | null) => RECUR.find((r) => r.v === v)?.l ?? null;
 // Consulta particular (23/10): centavos → "R$ X,XX" (pt-BR, sem módulo de moeda).
 const fmtBrl = (c: number) => (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Lembrete nascido de um documento enviado (pedido de exame/receita convertido): a API devolve
+// `sourceExamId` = id do envio de origem (null nos lembretes normais). Campo novo → leitura defensiva.
+const sourceExamIdOf = (r: any): string | null => (r as { sourceExamId?: string | null })?.sourceExamId ?? null;
 
 const groupOf = (due: string): 'today' | 'tomorrow' | 'week' | 'later' => {
   const d = new Date(due);
@@ -254,6 +258,15 @@ export const RemindersPage = () => {
   const del = async (r: any) => {
     await fetch(`${API_URL}/reminders/${r.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token()}` } });
     load();
+  };
+
+  // "Ver documento": abre o PDF do envio que gerou este lembrete (mesmo caminho do laudo nos Exames).
+  const openSourceDoc = async (r: any) => {
+    const srcId = sourceExamIdOf(r);
+    if (!srcId) return;
+    hapticLight();
+    const ok = await openExamFile(srcId);
+    if (!ok) { hapticError(); snackbar({ message: 'Não consegui abrir o documento — verifique sua conexão.', severity: 'error' }); }
   };
 
   const fmtDate = (d: string) => new Date(d).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -1178,6 +1191,7 @@ export const RemindersPage = () => {
 
   // 2. RENDERIZADOR DE MEDICAMENTO (Adesão de Tratamento e Dosagem)
   const renderMedicationCard = (r: any) => {
+    const srcId = sourceExamIdOf(r);
     return (
       <Card
         key={r.id}
@@ -1223,6 +1237,17 @@ export const RemindersPage = () => {
                   {!r.done && new Date(r.dueDate) < now && <Box component="span" sx={{ color: '#e11d48', fontWeight: 700 }}> · Atrasado</Box>}
                 </Typography>
               </Stack>
+              {/* Documento de origem: só em lembrete criado a partir de um envio */}
+              {srcId && (
+                <Button
+                  size="small" variant="text" startIcon={<OpenInNewIcon />}
+                  aria-label={`Ver documento de origem: ${r.title}`}
+                  onClick={() => void openSourceDoc(r)}
+                  sx={{ mt: 0.25, ml: -1, px: 1, minHeight: 44, textTransform: 'none', fontWeight: 700, color: (t) => tealText(t.palette.mode), '&:hover': { bgcolor: 'rgba(32,178,170,.07)' } }}
+                >
+                  Ver documento
+                </Button>
+              )}
             </Box>
 
             <Button
@@ -1270,6 +1295,7 @@ export const RemindersPage = () => {
     const rl = recurLabel(r.recurrence);
     const nOffsets = Array.isArray(r.notifyOffsetsMin) ? r.notifyOffsetsMin.length : 0;
     const offsetsTitle = nOffsets ? r.notifyOffsetsMin.map((o: number) => offsetShort(o)).join(', ') : '';
+    const srcId = sourceExamIdOf(r);
 
     return (
       <Card
@@ -1316,6 +1342,17 @@ export const RemindersPage = () => {
                   {' · '}{rl ?? 'Não repete'}
                 </Typography>
               </Stack>
+              {/* Documento de origem: só em lembrete criado a partir de um envio */}
+              {srcId && (
+                <Button
+                  size="small" variant="text" startIcon={<OpenInNewIcon />}
+                  aria-label={`Ver documento de origem: ${r.title}`}
+                  onClick={() => void openSourceDoc(r)}
+                  sx={{ mt: 0.25, ml: -1, px: 1, minHeight: 44, textTransform: 'none', fontWeight: 700, color: (t) => tealText(t.palette.mode), '&:hover': { bgcolor: 'rgba(32,178,170,.07)' } }}
+                >
+                  Ver documento
+                </Button>
+              )}
             </Box>
 
             <IconButton
