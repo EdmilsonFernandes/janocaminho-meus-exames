@@ -68,9 +68,19 @@ export const SCREENS: Record<string, { label: string; area: ScreenArea }> = {
   '/admin': { label: 'Painel admin', area: 'admin' },
 };
 
-/** Telas do paciente que entram na lista "ninguém abriu" (admin e rotas com id ficam fora). */
+/** Telas que a lista "ninguém abriu" NÃO conta (30/11): página de marketing fora do app logado ou rota
+ *  antiga. Continuam com rótulo — se alguém abrir, aparecem na tabela normalmente. */
+export const NOT_IN_APP_SCREENS: Record<string, string> = {
+  '/patients': 'rota antiga — hoje é Família',
+  '/simulador-hormonal': 'página de marketing',
+  '/saude-esportiva': 'página de marketing',
+  '/features': 'página de marketing',
+  '/como-funciona': 'página de marketing',
+};
+
+/** Telas do paciente que entram na lista "ninguém abriu" (admin, rotas com id e páginas fora do app ficam de fora). */
 export const PATIENT_SCREENS: string[] = Object.entries(SCREENS)
-  .filter(([path, s]) => s.area !== 'admin' && !path.includes(':id'))
+  .filter(([path, s]) => s.area !== 'admin' && !path.includes(':id') && !NOT_IN_APP_SCREENS[path])
   .map(([path]) => path);
 
 export function screenLabel(path: string): string {
@@ -103,4 +113,142 @@ export function byArea(rows: ScreenRow[]): { area: ScreenArea; label: string; vi
     acc.set(a, { views: cur.views + r.views, topUsers: Math.max(cur.topUsers, r.users), screens: cur.screens + 1 });
   }
   return [...acc.entries()].map(([area, v]) => ({ area, label: AREA_LABEL[area], ...v })).sort((x, y) => y.views - x.views);
+}
+
+/** Onde a tela fica no app. 0 = barra de baixo · 1 = um toque (atalho da Home, sino, item direto da gaveta) ·
+ *  2 = dois toques (gaveta "Mais" + grupo fechado) · 3 = sem entrada no menu. */
+export type ScreenDepth = 0 | 1 | 2 | 3;
+export const SCREEN_WHERE: Record<string, { depth: ScreenDepth; path: string }> = {
+  '/': { depth: 0, path: 'barra de baixo' },
+  '/exams': { depth: 0, path: 'barra de baixo' },
+  '/chat': { depth: 0, path: 'barra de baixo (robô)' },
+  '/lembretes': { depth: 0, path: 'barra de baixo' },
+  '/exams/create': { depth: 1, path: 'botão Enviar exame (Início e lista)' },
+  '/notificacoes': { depth: 1, path: 'sino do topo' },
+  '/emergencia': { depth: 1, path: 'Mais › rodapé do menu' },
+  '/faq': { depth: 1, path: 'Mais › Suporte' },
+  '/familia': { depth: 1, path: 'Mais › pílula da família' },
+  '/alterados': { depth: 1, path: 'atalho na Home · ou Mais › Meus exames' },
+  '/evolucao': { depth: 1, path: 'atalho na Home · ou Mais › Meus exames' },
+  '/relatorio': { depth: 1, path: 'atalho na Home · ou Mais › Meus exames' },
+  '/tendencias': { depth: 2, path: 'Mais › Meus exames' },
+  '/linha-do-tempo': { depth: 2, path: 'Mais › Meus exames' },
+  '/consultas': { depth: 2, path: 'Mais › Consultas e médicos' },
+  '/medicos': { depth: 2, path: 'Mais › Consultas e médicos' },
+  '/encontrar': { depth: 2, path: 'Mais › Consultas e médicos' },
+  '/perguntas': { depth: 2, path: 'Mais › Consultas e médicos' },
+  '/diario': { depth: 2, path: 'Mais › Rotina de saúde › Dia a dia e bem-estar' },
+  '/saude-mental': { depth: 2, path: 'Mais › Rotina de saúde › Dia a dia e bem-estar' },
+  '/alimentacao': { depth: 2, path: 'Mais › Rotina de saúde › Dia a dia e bem-estar' },
+  '/medicamentos': { depth: 2, path: 'Mais › Rotina de saúde › Dia a dia e bem-estar' },
+  '/composicao': { depth: 2, path: 'Mais › Rotina de saúde › Corpo e métricas' },
+  '/sinais': { depth: 2, path: 'Mais › Rotina de saúde › Corpo e métricas' },
+  '/medicoes': { depth: 2, path: 'Mais › Rotina de saúde › Corpo e métricas' },
+  '/radar-hormonal': { depth: 2, path: 'Mais › Rotina de saúde › Corpo e métricas' },
+  '/vacinas': { depth: 2, path: 'Mais › Rotina de saúde › Histórico e utilidades' },
+  '/despesas': { depth: 2, path: 'Mais › Rotina de saúde › Histórico e utilidades' },
+  '/conquistas': { depth: 2, path: 'Mais › Rotina de saúde › Histórico e utilidades' },
+  '/perfil': { depth: 2, path: 'Mais › Conta e planos' },
+  '/carteira': { depth: 2, path: 'Mais › Conta e planos › Créditos' },
+  '/planos': { depth: 2, path: 'Mais › Conta e planos › Créditos' },
+  '/indique': { depth: 2, path: 'Mais › Conta e planos › Créditos' },
+  '/seguranca': { depth: 2, path: 'Mais › Conta e planos › Proteção' },
+};
+
+const NOWHERE: { depth: ScreenDepth; path: string } = { depth: 3, path: 'sem entrada no menu' };
+export function screenWhere(path: string): { depth: ScreenDepth; path: string } {
+  return SCREEN_WHERE[path] ?? NOWHERE;
+}
+
+/** Caminho que o medidor mandou mas não é tela do app (visto em 25/11: "/:id/:id/git/exams") fica fora da tabela. */
+export function isKnownScreen(path: string): boolean {
+  if (SCREENS[path]) return true;
+  const base = '/' + path.split('/').filter((s) => s && s !== ':id').join('/');
+  return base.length > 1 && Object.keys(SCREENS).some((k) => k !== '/' && base.startsWith(k + '/'));
+}
+
+export interface UnusedItem { path: string; label: string; where: string }
+export interface UnusedGroup { key: 'two' | 'one' | 'none'; title: string; sub: string; items: UnusedItem[] }
+const UNUSED_GROUPS: { key: UnusedGroup['key']; title: string; sub: string; depths: ScreenDepth[] }[] = [
+  { key: 'two', title: 'A 2 toques de profundidade', sub: 'Dentro da gaveta “Mais”, ainda dentro de um grupo fechado.', depths: [2] },
+  { key: 'one', title: 'A 1 toque', sub: 'Na barra de baixo ou atrás de um toque simples.', depths: [0, 1] },
+  { key: 'none', title: 'Sem entrada no menu', sub: 'Só chegam por outro caminho (dúvidas, perfil, link).', depths: [3] },
+];
+/** "Ninguém abriu" separado por quanto custa chegar na tela — é o que explica a maioria dos zeros. */
+export function neverOpenedGroups(rows: ScreenRow[]): UnusedGroup[] {
+  const unused = neverOpened(rows);
+  return UNUSED_GROUPS.map((g) => ({ ...g, items: unused.filter((p) => g.depths.includes(screenWhere(p).depth)).map((p) => ({ path: p, label: screenLabel(p), where: screenWhere(p).path })) }))
+    .filter((g) => g.items.length > 0);
+}
+
+/* ── Quem abriu (30/11): nomes por tela e o mapa pessoas × telas ───────────────────────── */
+export interface ScreenPerson { id: string; name: string; views: number; lastDay: string; android: boolean }
+export interface PersonRow extends ScreenPerson { screens: number }
+export interface PeopleData {
+  days: number; since: string; activeReal: number; peopleTotal: number; truncatedPeople: boolean;
+  people: PersonRow[]; screens: Record<string, ScreenPerson[]>;
+}
+
+/** Colunas do mapa: as 9 primeiras são telas; as 3 últimas juntam o resto por grupo (sai da lista de telas, então
+ *  tela nova entra sozinha). */
+const areaScreens = (area: ScreenArea, except: string[] = []): string[] =>
+  Object.entries(SCREENS).filter(([p, s]) => s.area === area && !p.includes(':id') && !except.includes(p) && !NOT_IN_APP_SCREENS[p]).map(([p]) => p);
+export const MATRIX_COLUMNS: { key: string; label: string; screens: string[] }[] = [
+  { key: 'inicio', label: 'Início', screens: ['/'] },
+  { key: 'enviar', label: 'Enviar', screens: ['/exams/create'] },
+  { key: 'lista', label: 'Lista', screens: ['/exams'] },
+  { key: 'exame', label: 'Exame', screens: ['/exams/:id/show'] },
+  { key: 'chat', label: 'Chat', screens: ['/chat'] },
+  { key: 'panorama', label: 'Panorama', screens: ['/relatorio'] },
+  { key: 'consultas', label: 'Consultas', screens: ['/consultas'] },
+  { key: 'tendencias', label: 'Tendências', screens: ['/tendencias'] },
+  { key: 'lembretes', label: 'Lembretes', screens: ['/lembretes'] },
+  { key: 'analises', label: 'Análises', screens: ['/alterados', '/evolucao', '/linha-do-tempo'] },
+  { key: 'rotina', label: 'Rotina', screens: [...areaScreens('rotina', ['/lembretes']), '/alimentacao'] },
+  { key: 'conta', label: 'Conta', screens: areaScreens('conta', ['/faq']) },
+];
+export const MATRIX_GROUPS: { label: string; keys: string[] }[] = [
+  { label: 'Caminho do exame', keys: ['inicio', 'enviar', 'lista', 'exame'] },
+  { label: 'IA', keys: ['chat', 'panorama'] },
+  { label: 'Uso', keys: ['consultas', 'tendencias', 'lembretes'] },
+  { label: 'Grupos', keys: ['analises', 'rotina', 'conta'] },
+];
+/** No celular só cabem as colunas do caminho principal + Chat e Consultas. */
+export const MATRIX_MOBILE_KEYS: string[] = ['inicio', 'enviar', 'lista', 'exame', 'chat', 'consultas'];
+export const MATRIX_MAX_ROWS = 25;
+
+export interface MatrixRow { id: string; name: string; total: number; counts: number[] }
+/** Uma linha por pessoa (as que mais exploram primeiro), quantas telas de cada coluna ela abriu (0 = não abriu). */
+export function matrixRows(data: Pick<PeopleData, 'people' | 'screens'>, max = MATRIX_MAX_ROWS): { rows: MatrixRow[]; hidden: number } {
+  const byPerson = new Map<string, Set<string>>();
+  for (const [screen, list] of Object.entries(data.screens)) {
+    for (const p of list) {
+      if (!byPerson.has(p.id)) byPerson.set(p.id, new Set());
+      byPerson.get(p.id)!.add(screen);
+    }
+  }
+  const all = data.people.map((p) => {
+    const set = byPerson.get(p.id) ?? new Set<string>();
+    return { id: p.id, name: p.name, total: set.size, counts: MATRIX_COLUMNS.map((c) => c.screens.filter((s) => set.has(s)).length) };
+  });
+  return { rows: all.slice(0, max), hidden: Math.max(0, all.length - max) };
+}
+
+export function firstName(name: string): string {
+  const f = (name || '').trim().split(/\s+/)[0] || '?';
+  return f.length > 16 ? `${f.slice(0, 15)}…` : f;
+}
+export function initials(name: string): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  return (parts.length ? parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : '') : '?').toUpperCase();
+}
+
+/** Dias de medição até hoje (inclusive), a partir da 1ª abertura registrada. 0 se ainda não começou. */
+export function daysMeasuring(trackingSince: string | null | undefined, today = new Date()): number {
+  if (!trackingSince) return 0;
+  const [y, m, d] = trackingSince.slice(0, 10).split('-').map(Number);
+  if (!y || !m || !d) return 0;
+  const start = Date.UTC(y, m - 1, d);
+  const end = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  return Math.max(0, Math.round((end - start) / 86400000) + 1);
 }

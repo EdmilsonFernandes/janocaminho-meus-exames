@@ -1,7 +1,7 @@
 // Medidor de telas (25/11/26): o app manda as telas abertas em lote e o admin vê a adoção.
 // Cobre: soma por conta+tela+dia, recusa de lixo/ids crus, isolamento por login,
 // e o painel do admin (só contas reais; conta de teste e admin ficam de fora).
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { prisma } from '../src/prisma';
 import { createUser, api, authHeader, resetDb } from './helpers';
 import { cleanScreen } from '../src/routes/usage.routes';
@@ -76,6 +76,42 @@ describe('medidor de telas', () => {
     expect(r.body.daily[6]).toMatchObject({ users: 2, views: 6 }); // hoje é o último ponto
     expect(r.body.daily[0]).toMatchObject({ users: 0, views: 0 }); // dia sem uso vem como zero
     expect(r.body.trackingSince).toBe(r.body.daily[6].day);
+  });
+
+  it('quem abriu: só contas reais, nome por tela na ordem de aberturas, e fica no AuditLog', async () => {
+    const a = await createUser({ name: 'Ana Souza' });
+    const b = await createUser({ name: 'Bruno Lima' });
+    const teste = await createUser({ name: 'Conta Teste' });
+    await prisma.user.update({ where: { id: teste.user.id }, data: { isTest: true } });
+    const admin = await createUser({ role: 'ADMIN' });
+    // conta ativa que não abriu tela nenhuma: entra na base "pessoas ativas" do aviso de amostra
+    const carla = await createUser({ name: 'Carla Mendes' });
+    await prisma.user.update({ where: { id: carla.user.id }, data: { lastActiveDay: new Date().toISOString().slice(0, 10) } });
+
+    const send = (t: string, views: { screen: string; n: number }[]) =>
+      api().post('/api/usage/screens').set(authHeader(t)).send({ platform: 'android', views });
+    await send(a.token, [{ screen: '/tendencias', n: 4 }]);
+    await send(b.token, [{ screen: '/tendencias', n: 1 }, { screen: '/chat', n: 2 }]);
+    await send(teste.token, [{ screen: '/tendencias', n: 50 }]);
+
+    expect((await api().get('/api/admin/screen-usage/people').set(authHeader(a.token))).status).toBe(403);
+
+    const r = await api().get('/api/admin/screen-usage/people?days=7').set(authHeader(admin.token));
+    expect(r.status).toBe(200);
+    expect(r.body.activeReal).toBe(3); // Ana, Bruno e Carla; a de teste e a do admin ficam de fora
+    expect(r.body.peopleTotal).toBe(2);
+    expect(r.body.truncatedPeople).toBe(false);
+    expect(r.body.people.map((p: { name: string; screens: number; views: number; android: boolean }) => [p.name, p.screens, p.views, p.android]))
+      .toEqual([['Bruno Lima', 2, 3, true], ['Ana Souza', 1, 4, true]]);
+    expect(r.body.screens['/tendencias'].map((p: { name: string; views: number }) => [p.name, p.views])).toEqual([['Ana Souza', 4], ['Bruno Lima', 1]]);
+    expect(r.body.screens['/chat'].map((p: { name: string }) => p.name)).toEqual(['Bruno Lima']);
+    // a auditoria é "best-effort" (não bloqueia a resposta): esperar ela chegar, como no teste do Usuário 360
+    let log: { targetType: string | null }[] = [];
+    await vi.waitFor(async () => {
+      log = await prisma.auditLog.findMany({ where: { action: 'ADMIN_VIEW_SCREEN_PEOPLE' }, select: { targetType: true } });
+      expect(log).toHaveLength(1);
+    }, { timeout: 4000 });
+    expect(log[0].targetType).toBe('SCREEN_USAGE');
   });
 
   it('painel vazio (ninguém abriu nada) responde 200 com zeros', async () => {

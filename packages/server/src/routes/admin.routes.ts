@@ -911,6 +911,78 @@ router.get('/screen-usage', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// QUEM ABRIU (30/11/26, pedido do dono) — nomes de quem abriu cada tela, para o painel "Telas abertas".
+// Mesma fonte e mesmas regras do /screen-usage (contas reais). Sai só id + nome (sem e-mail); abrir fica
+// no AuditLog. Teto: 300 pessoas (as que mais abriram) e 60 por tela — acima disso `truncatedPeople` avisa.
+// Tabela ausente/sem dado → resposta vazia, nunca 500.
+router.get('/screen-usage/people', async (req: AuthedRequest, res, next) => {
+  try {
+    const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+    const fmtDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(d);
+    const today = new Date();
+    const since = fmtDay(new Date(today.getTime() - (days - 1) * 86400000));
+    const REAL = Prisma.sql`u."role" = 'OWNER' AND COALESCE(u."isTest", false) = false`;
+    const MAX_PEOPLE = 300, MAX_PER_SCREEN = 60;
+    type PersonRow = { userId: string; name: string | null; screen: string; views: number; lastDay: string; android: boolean };
+    const empty = { rows: [] as PersonRow[], peopleTotal: [{ n: 0 }], activeReal: [{ n: 0 }] };
+    const data = await Promise.all([
+      prisma.$queryRaw<PersonRow[]>`
+        WITH who AS (
+          SELECT s."userId"
+          FROM screen_views s JOIN users u ON u.id = s."userId"
+          WHERE ${REAL} AND s."day" >= ${since}
+          GROUP BY s."userId"
+          ORDER BY SUM(s."views") DESC, s."userId"
+          LIMIT ${MAX_PEOPLE}
+        )
+        SELECT s."userId", u.name, s."screen", SUM(s."views")::int AS views, MAX(s."day") AS "lastDay",
+               BOOL_OR(COALESCE(s."platform", '') <> 'web') AS android
+        FROM screen_views s
+          JOIN who w ON w."userId" = s."userId"
+          JOIN users u ON u.id = s."userId"
+        WHERE s."day" >= ${since}
+        GROUP BY s."userId", u.name, s."screen"
+        ORDER BY s."screen", views DESC, s."userId"`,
+      prisma.$queryRaw<{ n: number }[]>`
+        SELECT COUNT(DISTINCT s."userId")::int AS n
+        FROM screen_views s JOIN users u ON u.id = s."userId"
+        WHERE ${REAL} AND s."day" >= ${since}`,
+      // base do aviso de amostra: contas reais que usaram o app no período, mesmo em versão que não mede telas
+      prisma.$queryRaw<{ n: number }[]>`
+        SELECT COUNT(*)::int AS n FROM users u
+        WHERE ${REAL} AND u."lastActiveDay" >= ${since}`,
+    ]).then(([rows, peopleTotal, activeReal]) => ({ rows, peopleTotal, activeReal })).catch(() => empty);
+
+    type ScreenPerson = { id: string; name: string; views: number; lastDay: string; android: boolean };
+    type Person = ScreenPerson & { screens: number };
+    const byPerson = new Map<string, Person>();
+    const byScreen: Record<string, ScreenPerson[]> = {};
+    for (const r of data.rows) {
+      const nm = (r.name || '').trim() || 'Sem nome';
+      const last = String(r.lastDay).slice(0, 10);
+      const isAndroid = Boolean(r.android);
+      let p = byPerson.get(r.userId);
+      if (!p) byPerson.set(r.userId, { id: r.userId, name: nm, views: 0, screens: 0, lastDay: last, android: isAndroid });
+      p = byPerson.get(r.userId)!;
+      p.views += Number(r.views); p.screens += 1;
+      if (last > p.lastDay) p.lastDay = last;
+      p.android = p.android || isAndroid;
+      const list = byScreen[r.screen] ?? (byScreen[r.screen] = []);
+      if (list.length < MAX_PER_SCREEN) list.push({ id: r.userId, name: nm, views: Number(r.views), lastDay: last, android: isAndroid });
+    }
+    const peopleTotal = Number(data.peopleTotal[0]?.n ?? 0);
+    void audit('ADMIN_VIEW_SCREEN_PEOPLE', req, { targetType: 'SCREEN_USAGE', targetId: `days=${days}` });
+    res.json({
+      days, since,
+      activeReal: Number(data.activeReal[0]?.n ?? 0),
+      peopleTotal,
+      truncatedPeople: peopleTotal > MAX_PEOPLE,
+      people: [...byPerson.values()].sort((a, b) => b.screens - a.screens || b.views - a.views || a.name.localeCompare(b.name)),
+      screens: byScreen,
+    });
+  } catch (e) { next(e); }
+});
+
 // PRESENÇA LEVE (19/11) — só os contadores p/ o chip "🟢 N online" do topbar (mobile+web).
 // Separado do /feature-usage (pesado) p/ poder fazer polling a cada 60s sem custo.
 router.get('/presence', async (_req, res, next) => {
