@@ -37,6 +37,11 @@ describe('fichaModel', () => {
     expect(parseConditions(null)).toEqual([]);
     expect(parseAllergy('Não')).toEqual({ has: false, text: '' });
     expect(parseAllergy('Dipirona (urticária)').has).toBe(true);
+    expect(parseAllergy('Não tenho').has).toBe(false);
+    expect(parseAllergy('nenhuma conhecida.').has).toBe(false);
+    expect(parseAllergy('Não sei').has).toBe(false);
+    expect(parseAllergy('Sim, dipirona').text).toBe('Dipirona');
+    expect(parseAllergy('Alergia a penicilina\nfrutos do mar').text).toBe('Penicilina, frutos do mar');
   });
 
   it('datas, números e PA', () => {

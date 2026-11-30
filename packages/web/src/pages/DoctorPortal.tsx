@@ -1177,7 +1177,9 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
   backRef.current = () => {
     if (selExam || selected || view !== 'overview') { goBack(); return; }
     // Topo do portal: NÃO faz history.back (vai pra blank/exit = "mata o app" no gesto).
-    // Fica no portal; o médico sai pela opção Sair do menu.
+    // Antes o voltar era engolido e o médico ficava "preso" no portal (30/11/26). Agora o app
+    // vai p/ segundo plano, como todo app Android — não desloga nem perde nada.
+    void import('@capacitor/app').then(({ App }) => App.minimizeApp()).catch(() => { /* web/versão sem o método */ });
   };
   // Escuta o evento global 'app:back' (dispatchado pelo handler central no App.tsx).
   // Trata o back por estado (fecha exame → paciente → lista) e cancela o default p/ o App não sair do app.
@@ -1292,7 +1294,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
         </ListItemButton>
         <FeedbackMenuItem onNav={onNav} />
         <ListItemButton
-          onClick={() => { onLogout(); onNav(); }}
+          onClick={async () => { onNav(); if (await confirmDialog({ title: 'Sair da conta?', message: 'Você vai precisar entrar de novo com e-mail ou CRM.', confirmLabel: 'Sair' })) onLogout(); }}
           sx={{
             color: 'error.main',
             '&:hover': { bgcolor: (t: Theme) => alpha(t.palette.error.main, 0.08) },

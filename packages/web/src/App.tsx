@@ -31,6 +31,7 @@ import PsychologyOutlinedIcon from '@mui/icons-material/PsychologyOutlined';
 import FavoriteBorderOutlinedIcon from '@mui/icons-material/FavoriteBorderOutlined';
 import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
 import EmergencyOutlinedIcon from '@mui/icons-material/EmergencyOutlined';
+import StraightenOutlinedIcon from '@mui/icons-material/StraightenOutlined';
 import BoltOutlinedIcon from '@mui/icons-material/BoltOutlined';
 import CardGiftcardOutlinedIcon from '@mui/icons-material/CardGiftcardOutlined';
 import EmojiEventsOutlinedIcon from '@mui/icons-material/EmojiEventsOutlined';
@@ -125,6 +126,7 @@ import { HeaderIconButton, HeaderWordmark } from '@/components/reui/app-header';
 import { HormoneRadarIcon } from '@/components/reui/icons';
 import { useReuiThemeSync } from '@/components/reui/use-reui-theme';
 import { BootSplash } from './components/BootSplash';
+import { SplashIntro, pickSplashMode, SPLASH_HOLD_MS } from './components/SplashIntro';
 import { AppCrashPage } from './components/AppCrashPage';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { ExamCreateFab } from './components/ExamCreateFab';
@@ -521,32 +523,16 @@ const MenuSectionAccordion = ({
   );
 };
 
-/** Marca "aqui" no item da tela atual: responde "onde eu estou?" com texto, não só com cor. */
-const HereMark = () => (
-  <Box
-    component="span"
-    aria-hidden
-    sx={{
-      flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 0.5, mx: 0.25,
-      fontSize: 10.5, fontWeight: 800, letterSpacing: '0.05em', textTransform: 'uppercase', lineHeight: 1,
-      color: (t) => (t.palette.mode === 'dark' ? '#5eead4' : '#0f766e'),
-    }}
-  >
-    <Box component="span" sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: 'currentColor' }} />
-    aqui
-  </Box>
-);
-
 // Item de navegação Dr. Exame:
 // Ativo = fundo translúcido teal, texto destacado, acento lateral indicador na cor oficial #0d9488.
 const NavItem = ({
   to,
   primaryText,
   icon,
-  highlight,
   badge,
   isSos,
   tile,
+  dot,
 }: {
   to: string;
   primaryText: string;
@@ -556,6 +542,8 @@ const NavItem = ({
   isSos?: boolean;
   /** Item de topo no estilo "azulejo" do mock A (ícone em tile 34px, pílula elevada quando ativo). */
   tile?: boolean;
+  /** Ponto teal sutil (novidade discreta) — no lugar de mais uma pílula "Novo". */
+  dot?: boolean;
 }) => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -570,50 +558,49 @@ const NavItem = ({
   };
 
   if (isSos) {
-    // Cartão SOS (mock A): gradiente vermelho suave com aro interno e tile do ícone em relevo —
-    // para de competir com a lista e lê como "cartão de emergência" de verdade.
+    // Cartão de emergência FIXO no rodapé do menu (30/11/26): sempre à mão, mesmo com a sanfona
+    // "Rotina de saúde" fechada. Vermelho suave (não grita) + selo SOS; 48px de toque.
     return (
       <ListItemButton
         onClick={go}
         selected={active}
-      aria-current={active ? 'page' : undefined}
+        aria-current={active ? 'page' : undefined}
+        aria-label="Cartão de emergência (SOS)"
         sx={{
-          borderRadius: '18px',
-          m: '6px 8px',
-          py: 1.1,
+          borderRadius: '14px',
+          m: '0 8px',
+          py: 0.75,
           px: 1.25,
-          minHeight: 56,
-          background: (t) => t.palette.mode === 'dark'
-            ? 'linear-gradient(135deg, rgba(127,29,29,0.55), rgba(80,20,20,0.45))'
-            : 'linear-gradient(135deg, #fee6e2, #fdf1ef)',
-          boxShadow: (t) => t.palette.mode === 'dark'
-            ? 'inset 1px 1px 0 rgba(255,255,255,0.10), inset 0 0 0 1px rgba(248,113,113,0.32), 0 14px 26px -16px rgba(0,0,0,0.7)'
-            : 'inset 1px 1px 0 rgba(255,255,255,0.9), inset 0 0 0 1px rgba(217,45,32,0.22), 0 14px 26px -16px rgba(217,45,32,0.5)',
-          color: (t) => t.palette.mode === 'dark' ? '#ffb4ab' : '#b42318',
-          transition: 'all .15s ease',
-          '&:hover': {
-            background: (t) => t.palette.mode === 'dark'
-              ? 'linear-gradient(135deg, rgba(127,29,29,0.7), rgba(80,20,20,0.6))'
-              : 'linear-gradient(135deg, #fdd9d3, #fcebe8)',
-            transform: 'translateX(2px)',
+          minHeight: 48,
+          border: '1px solid',
+          borderColor: (t) => t.palette.mode === 'dark' ? 'rgba(248,113,113,0.32)' : 'rgba(225,29,72,0.18)',
+          bgcolor: (t) => t.palette.mode === 'dark' ? 'rgba(127,29,29,0.28) !important' : 'rgba(255,241,242,0.9) !important',
+          color: (t) => t.palette.mode === 'dark' ? '#fecdd3' : '#9f1239',
+          transition: 'background-color .15s ease',
+          '@media (hover: hover)': {
+            '&:hover': { bgcolor: (t: any) => t.palette.mode === 'dark' ? 'rgba(127,29,29,0.42) !important' : 'rgba(255,228,230,1) !important' },
           },
         }}
       >
-        <Box component="span" sx={{
-          width: 40, height: 40, mr: 1.5, flexShrink: 0, borderRadius: '13px', display: 'grid', placeItems: 'center',
-          background: 'linear-gradient(135deg, #ef4444, #b42318)', color: '#fff',
-          boxShadow: 'inset 1px 1px 0 rgba(255,255,255,0.35), 0 8px 16px -6px rgba(180,35,24,0.6)',
-          '& svg': { fontSize: 22 },
-        }}>
+        <ListItemIcon sx={{ minWidth: 32, color: (t) => t.palette.mode === 'dark' ? '#fb7185' : '#e11d48', '& svg': { fontSize: 20 } }}>
           {icon}
-        </Box>
+        </ListItemIcon>
         <ListItemText
           primary={primaryText}
-          secondary="Acesso rápido para socorristas"
-          primaryTypographyProps={{ fontSize: 14, fontWeight: 700, color: 'inherit' }}
-          secondaryTypographyProps={{ fontSize: 11.5, sx: { color: (t: any) => t.palette.mode === 'dark' ? '#fecaca' : '#912018' } }}
+          primaryTypographyProps={{ fontSize: 13.5, fontWeight: 650, color: 'inherit', noWrap: true }}
+          sx={{ minWidth: 0, my: 0, mr: 0.75 }}
         />
-        <ChevronRightIcon sx={{ fontSize: 18, color: 'inherit', opacity: 0.85, flexShrink: 0 }} />
+        <Chip
+          size="small"
+          label="SOS"
+          sx={{
+            height: 20, flexShrink: 0, fontSize: 10, fontWeight: 800, borderRadius: '99px',
+            bgcolor: (t) => t.palette.mode === 'dark' ? 'rgba(244,63,94,0.18)' : '#fff1f2',
+            color: (t) => t.palette.mode === 'dark' ? '#fecdd3' : '#be123c',
+            border: '1px solid', borderColor: (t) => t.palette.mode === 'dark' ? 'rgba(244,63,94,0.4)' : '#fecdd3',
+            '& .MuiChip-label': { px: 0.8, py: 0, lineHeight: 1 },
+          }}
+        />
       </ListItemButton>
     );
   }
@@ -688,7 +675,6 @@ const NavItem = ({
             }}
           />
         )}
-        {active && <HereMark />}
       </ListItemButton>
     );
   }
@@ -704,7 +690,7 @@ const NavItem = ({
         py: 0.65,
         pl: 1.25,
         pr: 1,
-        minHeight: 40,
+        minHeight: 44,
         flex: '0 0 auto',
         transition: 'all .15s ease, transform .15s ease',
         color: (t) => {
@@ -712,11 +698,12 @@ const NavItem = ({
           if (active) return isDark ? '#2dd4bf' : '#0f766e';
           return isDark ? 'rgba(241, 245, 249, 0.78)' : '#334155';
         },
-        borderLeft: active ? '3.5px solid #0d9488' : '3.5px solid transparent',
+        // Ativo (30/11/26): fundo teal suave + barra à esquerda + texto semibold + ícone teal.
+        // Sem sombra (sombra é só do que flutua) e sem o "• AQUI" — a barra já diz onde estou.
+        borderLeft: active ? '4px solid #0d9488' : '4px solid transparent',
         ...(active
           ? {
-            bgcolor: (t) => t.palette.mode === 'dark' ? 'rgba(13, 148, 136, 0.16) !important' : 'rgba(13, 148, 136, 0.08) !important',
-            boxShadow: (t) => t.palette.mode === 'dark' ? '0 4px 14px rgba(0,0,0,0.25)' : '0 2px 8px rgba(13,148,136,0.06)',
+            bgcolor: (t) => t.palette.mode === 'dark' ? 'rgba(13, 148, 136, 0.18) !important' : 'rgba(13, 148, 136, 0.09) !important',
           }
           : {
             bgcolor: 'transparent',
@@ -733,12 +720,11 @@ const NavItem = ({
           minWidth: 30,
           color: (t) => {
             const isDark = t.palette.mode === 'dark';
-            if (active) return '#0d9488';
-            if (highlight) return isDark ? '#2dd4bf' : '#0d9488';
+            // Inativo: TODOS na mesma cor neutra (antes metade teal via highlight, metade cinza).
+            if (active) return isDark ? '#2dd4bf' : '#0d9488';
             return isDark ? 'rgba(241, 245, 249, 0.55)' : '#64748b';
           },
-          '& svg': { fontSize: 19, transition: 'transform .2s ease' },
-          ...(active ? { '& svg': { fontSize: 19, transform: 'scale(1.12)' } } : {}),
+          '& svg': { fontSize: 19 },
         }}
       >
         {icon}
@@ -747,7 +733,7 @@ const NavItem = ({
         primary={primaryText}
         primaryTypographyProps={{
           fontSize: 13,
-          fontWeight: active ? 750 : 500,
+          fontWeight: active ? 650 : 500,
           color: 'inherit',
           noWrap: true,
         }}
@@ -779,7 +765,10 @@ const NavItem = ({
           }}
         />
       )}
-      {active ? <HereMark /> : (
+      {dot && !badge && (
+        <Box component="span" aria-label="novidade" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: '#14b8a6', flexShrink: 0, mr: 0.75 }} />
+      )}
+      {!active && (
         <ChevronRightIcon
           sx={{
             fontSize: 17,
@@ -821,6 +810,21 @@ const MenuSubLabel = ({ children }: { children: React.ReactNode }) => (
   >
     {children}
   </Typography>
+);
+
+/** Rodapé fixo do menu com o Cartão de emergência. `sticky` = dentro de um container que
+ *  rola (sidebar do desktop); no drawer do celular ele fica FORA da área que rola. */
+const EmergencyMenuFooter = ({ sticky }: { sticky?: boolean }) => (
+  <Box sx={{
+    flexShrink: 0, pt: 1, pb: sticky ? 1 : 'calc(10px + env(safe-area-inset-bottom, 0px))',
+    borderTop: '1px solid', borderColor: (t) => t.palette.mode === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(226,232,240,0.8)',
+    ...(sticky ? {
+      position: 'sticky', bottom: 0, zIndex: 2, mt: 'auto',
+      bgcolor: (t) => alpha(t.palette.background.paper, 0.96),
+    } : {}),
+  }}>
+    <NavItem to="/emergencia" primaryText="Cartão de emergência" icon={<EmergencyOutlinedIcon />} isSos />
+  </Box>
 );
 
 /**
@@ -1166,7 +1170,9 @@ const AppMenu = () => {
         containerType: 'inline-size',
         overflowX: 'hidden',
         overflowY: isDesktop ? 'auto' : 'visible',
-        maxHeight: isDesktop ? '100dvh' : 'none',
+        // 65px = barra do topo (o menu começa abaixo dela): sem descontar, o pé do menu — onde mora o
+        // Cartão de emergência fixo — ficava 65px abaixo da tela (medido no Playwright, 30/11/26).
+        maxHeight: isDesktop ? 'calc(100dvh - 65px)' : 'none',
         color: (t) => t.palette.mode === 'dark' ? '#f1f5f9' : '#0f172a',
         '& .MuiListItemButton-root, & .MuiMenuItem-root': { flex: '0 0 auto' },
       }}
@@ -1233,24 +1239,28 @@ const AppMenu = () => {
         <NavItem to="/perguntas" primaryText={translate('menu.questions', { _: 'Perguntas para o médico' })} icon={<QuestionAnswerOutlinedIcon />} />
       </MenuSectionAccordion>
 
-      {/* Grupo 3: Rotina de Saúde */}
+      {/* Grupo 3: Rotina de Saúde — 3 subgrupos (30/11/26): 11 itens numa lista plana viravam
+          carga cognitiva. Só o Radar leva "Novo"; Diário leva um ponto teal discreto. O Cartão de
+          emergência saiu daqui e mora FIXO no rodapé do menu (EmergencyMenuFooter). */}
       <MenuSectionAccordion
         title="Rotina de saúde"
         icon={<MonitorHeartOutlinedIcon />}
-        routes={['/diario', '/medicamentos', '/radar-hormonal', '/sinais', '/medicoes', '/composicao', '/alimentacao', '/saude-mental', '/vacinas', '/despesas', '/conquistas', '/emergencia']}
+        routes={['/diario', '/medicamentos', '/radar-hormonal', '/sinais', '/medicoes', '/composicao', '/alimentacao', '/saude-mental', '/vacinas', '/despesas', '/conquistas']}
       >
-        <NavItem to="/alimentacao" primaryText="Alimentação e exames" icon={<RestaurantOutlinedIcon />} badge="Novo" highlight />
-        <NavItem to="/saude-mental" primaryText="Saúde Mental & Humor" icon={<PsychologyOutlinedIcon />} highlight />
-        <NavItem to="/diario" primaryText="Diário de Saúde" icon={<FavoriteBorderOutlinedIcon />} badge="Novo" highlight />
+        <MenuSubLabel>Dia a dia e bem-estar</MenuSubLabel>
+        <NavItem to="/diario" primaryText="Diário de Saúde" icon={<FavoriteBorderOutlinedIcon />} dot />
+        <NavItem to="/saude-mental" primaryText="Saúde Mental & Humor" icon={<PsychologyOutlinedIcon />} />
+        <NavItem to="/alimentacao" primaryText="Alimentação e exames" icon={<RestaurantOutlinedIcon />} />
         <NavItem to="/medicamentos" primaryText="Medicamentos e receitas" icon={<MedicationOutlinedIcon />} />
-        <NavItem to="/radar-hormonal" primaryText="Radar Hormonal" icon={<HormoneRadarIcon size={20} />} badge="Novo" />
-        <NavItem to="/sinais" primaryText="Sinais Vitais" icon={<MonitorHeartOutlinedIcon />} />
-        <NavItem to="/medicoes" primaryText={translate('menu.measurements', { _: 'Medições corporais' })} icon={<MonitorHeartOutlinedIcon />} />
+        <MenuSubLabel>Corpo e métricas</MenuSubLabel>
         <NavItem to="/composicao" primaryText="Composição corporal" icon={<AccessibilityNewOutlinedIcon />} />
+        <NavItem to="/sinais" primaryText="Sinais Vitais" icon={<MonitorHeartOutlinedIcon />} />
+        <NavItem to="/medicoes" primaryText={translate('menu.measurements', { _: 'Medições corporais' })} icon={<StraightenOutlinedIcon />} />
+        <NavItem to="/radar-hormonal" primaryText="Radar Hormonal" icon={<HormoneRadarIcon size={20} />} badge="Novo" />
+        <MenuSubLabel>Histórico e utilidades</MenuSubLabel>
         <NavItem to="/vacinas" primaryText={translate('menu.vaccines', { _: 'Vacinas' })} icon={<VaccinesOutlinedIcon />} />
         <NavItem to="/despesas" primaryText={translate('menu.expenses', { _: 'Despesas médicas' })} icon={<AccountBalanceWalletOutlinedIcon />} />
         <NavItem to="/conquistas" primaryText={translate('menu.achievements', { _: 'Conquistas' })} icon={<EmojiEventsOutlinedIcon />} />
-        <NavItem to="/emergencia" primaryText="Cartão de emergência" icon={<EmergencyOutlinedIcon />} badge="SOS" />
       </MenuSectionAccordion>
 
       {/* Grupo 4: Família e Dependentes — pílula roxa (mock-nav-menu-redesign ③) */}
@@ -1333,6 +1343,10 @@ const AppMenu = () => {
           </Typography>
         </Box>
       </Box>
+
+      {/* Desktop: Cartão de emergência grudado no pé da sidebar (que rola). No celular ele mora
+          fora da área que rola do drawer (ver AppDrawer). */}
+      {isDesktop && <EmergencyMenuFooter sticky />}
 
       <Dialog open={aboutOpen} onClose={() => setAboutOpen(false)} maxWidth="xs" fullWidth PaperProps={{ sx: { borderRadius: '22px', p: 0.5 } }}>
         <DialogTitle sx={{ textAlign: 'center', pb: 0.5 }}>
@@ -1478,6 +1492,7 @@ const AppDrawer = () => {
           </Activity>
         </MenuSyncContext.Provider>
       </Box>
+      <EmergencyMenuFooter />
     </SwipeableDrawer>
   );
 };
@@ -1770,6 +1785,8 @@ if (typeof window !== 'undefined' && !(window as any).__navPatched) {
 export const App = () => {
   const [booted, setBooted] = useState(false);
   const [bootExiting, setBootExiting] = useState(false);
+  // Abertura "o pulso que vira nome": completa na 1ª abertura do dia, curta nas demais.
+  const [splashMode] = useState(pickSplashMode);
   const [forceUpdate, setForceUpdate] = useState<string | null>(null);
   const isNativeApp = Capacitor.isNativePlatform();
   // G2 — App Links https abrem o app direto na rota (convite de médico, e-mails).
@@ -1828,7 +1845,7 @@ export const App = () => {
         setBootExiting(true);
         setTimeout(() => { if (!cancelled) setBooted(true); }, 420);
       }
-    }, 1100); // splash visível na abertura
+    }, SPLASH_HOLD_MS[splashMode]); // splash visível na abertura (completa 2,6 s · curta 1,1 s)
     void initPush();
     void checkAppUpdate().then((r) => { if (!cancelled && r.required) setForceUpdate(r.latest); }); // força-update se versão instalada < mínima
     void checkPlayUpdate(); // in-app update NATIVO do Google Play (baixa e atualiza sozinho) — só em builds da Play Store
@@ -1904,7 +1921,7 @@ export const App = () => {
   if (forceUpdate) return <ForceUpdate latest={forceUpdate} />;
   return (
     <>
-      {!booted && <BootSplash isExiting={bootExiting} messages={['Iniciando o Dr. Exame…', 'Carregando seus exames…', 'Preparando seu painel…', 'Quase lá…']} />}
+      {!booted && <SplashIntro mode={splashMode} isExiting={bootExiting} />}
       <Admin
         dataProvider={dataProvider}
         authProvider={authProvider}
@@ -1942,7 +1959,12 @@ export const App = () => {
           {/* Cartão de emergência PÚBLICO (socorrista sem login): lê o QR impresso do paciente.
               Estudo Guava gap #3 — payload mínimo via /api/public/emergency/:token. */}
           <Route path="/emergencia/:token" element={<Suspense fallback={<PageSkeleton />}><EmergencyPublicPage /></Suspense>} />
-          <Route path="/faq" element={<Suspense fallback={<PageSkeleton />}><FaqPage /></Suspense>} />
+          {/* FAQ PÚBLICO (tela solta) só p/ visitante da web. No app e p/ quem está logado, a rota
+              noLayout NÃO pode existir: ela vence a do layout e a tela ficava "solta" (sem barra,
+              sem voltar, sem menu). Aí quem atende é a /faq de dentro do layout, mais abaixo. */}
+          {!isNativeApp && !localStorage.getItem('token') && (
+            <Route path="/faq" element={<Suspense fallback={<PageSkeleton />}><FaqPage /></Suspense>} />
+          )}
           <Route path="/como-validamos" element={<Suspense fallback={<PageSkeleton />}><HowWeValidatePage /></Suspense>} />
           {/* Portal de documentação da API: PÚBLICO (prospects leem antes de solicitar) — fora do shell autenticado. */}
           <Route path="/api-docs" element={<Suspense fallback={<PageSkeleton />}><ApiDocsPage /></Suspense>} />

@@ -135,6 +135,7 @@ export const ConsultaFicha = (p: Props) => {
   const [switcher, setSwitcher] = useState(false);
   const [teleMenu, setTeleMenu] = useState<HTMLElement | null>(null);
   const [condOpen, setCondOpen] = useState(false);
+  const [allergyOpen, setAllergyOpen] = useState(false);
   const [added, setAdded] = useState<Record<string, boolean>>({});
 
   // marcadores FORA da faixa no resultado mais recente de cada um (régua "agora")
@@ -286,8 +287,17 @@ export const ConsultaFicha = (p: Props) => {
         {ctx == null && loadingExtra ? (
           <Skeleton variant="rounded" width={170} height={28} sx={{ borderRadius: '8px' }} />
         ) : allergy.has ? (
-          <Chip icon={<WarningRoundedIcon />} label={`Alergia: ${allergy.text}`}
-            sx={{ height: 28, maxWidth: '100%', fontWeight: 700, fontSize: 13, borderRadius: '8px', color: '#fff', bgcolor: SEM.bad.light, '& .MuiChip-icon': { color: '#fff', fontSize: 17 } }} />
+          /* Linha compacta (não faixa vermelha cheia): rótulo vermelho + texto do paciente em até
+             2 linhas; toque abre o texto inteiro. Alergia longa não estoura mais o topo fixo. */
+          <ButtonBase onClick={() => setAllergyOpen((v) => !v)} aria-expanded={allergyOpen} aria-label={`Alergia: ${allergy.text}`}
+            sx={{ flexBasis: '100%', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 0.75, textAlign: 'left', borderRadius: '10px', px: 1, py: 0.6, minHeight: 32,
+              bgcolor: alpha(SEM.bad[t.palette.mode], dark ? 0.14 : 0.06), border: '1px solid', borderColor: alpha(SEM.bad[t.palette.mode], 0.3) }}>
+            <WarningRoundedIcon sx={{ fontSize: 16, mt: '2px', color: sem('bad'), flexShrink: 0 }} />
+            <Typography sx={{ fontSize: 13, lineHeight: 1.4, color: 'text.primary', minWidth: 0, overflowWrap: 'anywhere',
+              ...(allergyOpen ? {} : { display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }) }}>
+              <Box component="span" sx={{ fontWeight: 800, color: sem('bad') }}>Alergia: </Box>{allergy.text}
+            </Typography>
+          </ButtonBase>
         ) : (
           <Chip label="Sem alergia informada" variant="outlined" sx={{ height: 28, fontSize: 12.5, fontWeight: 600, borderRadius: '8px', color: 'text.secondary' }} />
         )}

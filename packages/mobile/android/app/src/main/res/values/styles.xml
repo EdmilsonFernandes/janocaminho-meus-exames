@@ -27,10 +27,10 @@
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@color/splash_bg</item>
         <item name="windowSplashScreenBackground">@color/splash_bg</item>
-        <!-- Ícone do splash (Android 12+): o ADAPTIVO do launcher na máscara circular —
-             antes era a arte full-screen 320×480, que o sistema espremia no círculo
-             ("robô desorientado" no Samsung). ic_launcher é feito p/ essa máscara. -->
-        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <!-- Ícone do splash (Android 12+): TRANSPARENTE desde 30/11/26 — o splash nativo é só o
+             teal liso e a abertura animada do app (SplashIntro.tsx) começa nesse mesmo teal.
+             Antes: robô parado aqui e depois a animação = duas aberturas em sequência. -->
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon_blank</item>
         <!-- MIUI/Xiaomi (02/11): launch theme pode ser ignorado no boot frio — o
              windowBackground teal segura o flash branco até o WebView pintar. -->
         <item name="android:windowBackground">@color/splash_bg</item>

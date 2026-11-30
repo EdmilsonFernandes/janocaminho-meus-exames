@@ -15,7 +15,7 @@
  * chart-8 (célula de indicador: título + selo, valor, fatos), timeline (histórico — o mesmo
  * componente da linha do tempo dos exames).
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useNotify } from 'react-admin';
 import { Activity, ArrowDownRight, ArrowUpRight, ChartLine, ChevronDown, ChevronLeft, ChevronRight, History, Minus, Pause, Play, Plus, RotateCw, Scale, Trash2, TriangleAlert } from 'lucide-react';
 import { cn } from 'cn';
@@ -155,6 +155,9 @@ const RING_STROKE: Record<string, string> = {
   lean: 'stroke-sky-600 dark:stroke-sky-400',
   rest: 'stroke-muted-foreground/35',
 };
+
+/** Rótulo curto do período no cabeçalho do gráfico (o longo vai no aria-label). */
+const RANGE_SHORT: Record<ChartRange, string> = { '3m': '3M', '6m': '6M', '1a': '1A', tudo: 'Tudo' };
 
 /** Quantos indicadores aparecem antes do "ver todos" (os fora da faixa sempre aparecem). */
 const INDICATORS_SHORT = 4;
@@ -437,6 +440,44 @@ export const BodyCompositionPage = () => {
       if (at >= steps.length - 1) stopPlay();
     }, PLAY_STEP_MS);
   };
+  // Avaliação vizinha (setas, deslizar o card): "mais antiga" = à esquerda, "mais nova" = à direita.
+  const canOlder = currentIndex < items.length - 1;
+  const canNewer = currentIndex > 0;
+  const goOlder = () => { if (canOlder) select(items[currentIndex + 1].id); };
+  const goNewer = () => { if (canNewer) select(currentIndex === 1 ? null : items[currentIndex - 1].id); };
+  // Deslizar o card na horizontal troca de avaliação; a rolagem vertical segue com o navegador
+  // (touch-action: pan-y). O card acompanha o dedo um pouco (com resistência) para o gesto ter resposta.
+  const swipe = useRef<{ x: number; y: number; id: number } | null>(null);
+  const [dragX, setDragX] = useState(0);
+  const onSwipeStart = (event: ReactPointerEvent) => {
+    if (items.length < 2 || event.pointerType === 'mouse') return;
+    swipe.current = { x: event.clientX, y: event.clientY, id: event.pointerId };
+  };
+  const onSwipeMove = (event: ReactPointerEvent) => {
+    const start = swipe.current;
+    if (!start || start.id !== event.pointerId) return;
+    const dx = event.clientX - start.x;
+    if (Math.abs(dx) < Math.abs(event.clientY - start.y)) return;
+    // Sem vizinha naquela direção: quase não anda (sinal de "fim").
+    const blocked = (dx > 0 && !canOlder) || (dx < 0 && !canNewer);
+    setDragX(dx * (blocked ? 0.08 : 0.35));
+  };
+  const onSwipeEnd = (event: ReactPointerEvent) => {
+    const start = swipe.current;
+    swipe.current = null;
+    setDragX(0);
+    if (!start || start.id !== event.pointerId || event.type === 'pointercancel') return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    if (dx > 0) goOlder(); else goNewer();
+  };
+  // Bolinhas: uma por avaliação (da mais antiga à mais nova); com muitas, uma janela de 9 em volta.
+  const position = items.length - 1 - currentIndex;
+  const DOTS = 9;
+  const dotFrom = Math.max(0, Math.min(position - Math.floor(DOTS / 2), items.length - DOTS));
+  const dotIndexes = Array.from({ length: Math.min(DOTS, items.length) }, (_, i) => dotFrom + i);
+
   /** Abre uma avaliação a partir do histórico: o gráfico volta a mostrar tudo e a tela sobe até ela. */
   const openFromHistory = (id: string | null) => {
     select(id);
@@ -571,15 +612,24 @@ export const BodyCompositionPage = () => {
   );
 
   return (
-    <PageContainer width="content" sx={{ pb: { xs: 10, sm: 5 } }}>
+    // pb 112px no celular: nada fica atrás da barra inferior (nem o fim do gráfico/histórico).
+    <PageContainer width="content" sx={{ pb: { xs: 14, sm: 5 } }}>
+      {/* Título com a largura toda no celular; o botão vai para a linha de baixo (largura total)
+          e só fica à direita do título a partir de md. */}
       <PageHeader
         icon={<Scale className="size-6" />}
         title="Composição corporal"
         subtitle="Gordura, músculo e água do seu corpo, avaliação por avaliação."
-        actions={items.length > 0 ? <div className="dx-island [&_button]:font-[inherit]">{newButton}</div> : undefined}
+        actions={items.length > 0 ? <div className="dx-island hidden md:block [&_button]:font-[inherit]">{newButton}</div> : undefined}
       />
 
       <div className="dx-island flex flex-col gap-4 [&_button]:font-[inherit]">
+        {items.length > 0 ? (
+          <Button size="lg" className="h-11 w-full md:hidden" onClick={() => setDialogOpen(true)}>
+            <Plus aria-hidden="true" />
+            Nova avaliação
+          </Button>
+        ) : null}
         {failed ? (
           <Alert variant="destructive">
             <TriangleAlert aria-hidden="true" />
@@ -618,8 +668,18 @@ export const BodyCompositionPage = () => {
             ) : null}
 
             {/* Avaliação em exibição */}
-            <div ref={heroRef} className="scroll-mt-24">
-              <Frame>
+            <div
+              ref={heroRef}
+              className="scroll-mt-24 touch-pan-y"
+              onPointerDown={onSwipeStart}
+              onPointerMove={onSwipeMove}
+              onPointerUp={onSwipeEnd}
+              onPointerCancel={onSwipeEnd}
+            >
+              <Frame
+                style={dragX ? { transform: `translateX(${dragX}px)` } : undefined}
+                className={cn(!dragX && 'transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none')}
+              >
                 <FrameHeader className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-2">
                   <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
                     <IconTile variant="frame" size="sm" aria-hidden="true">
@@ -698,28 +758,46 @@ export const BodyCompositionPage = () => {
                 ) : null}
 
                 {/* De uma avaliação para a outra, sem sair do topo */}
+                {/* Paginação: setas de 44px, "25 nov · 6 de 6" e bolinhas. O card também desliza. */}
                 {items.length >= 2 ? (
                   <FramePanel className="flex items-center justify-between gap-2 p-1.5!">
                     <Button
                       variant="ghost"
                       size="icon-lg"
-                      className="size-11 bg-transparent"
-                      aria-label="Avaliação anterior"
-                      disabled={currentIndex >= items.length - 1}
-                      onClick={() => select(items[currentIndex + 1].id)}
+                      className="size-11 min-h-11 min-w-11 bg-transparent"
+                      aria-label="Avaliação mais antiga"
+                      disabled={!canOlder}
+                      onClick={goOlder}
                     >
                       <ChevronLeft aria-hidden="true" />
                     </Button>
-                    <span className="text-sm text-muted-foreground tabular-nums">
-                      Avaliação <span className="font-medium text-foreground">{items.length - currentIndex}</span> de {items.length}
-                    </span>
+                    <div className="flex min-w-0 flex-col items-center gap-1.5">
+                      <span className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
+                        <span className="font-medium text-foreground">{formatDayMonth(current.measuredAt)}</span> · {position + 1} de {items.length}
+                      </span>
+                      <span aria-hidden="true" className="flex items-center gap-1.5">
+                        {dotIndexes.map((at) => {
+                          const edge = items.length > DOTS && ((at === dotIndexes[0] && at > 0) || (at === dotIndexes[dotIndexes.length - 1] && at < items.length - 1));
+                          return (
+                            <span
+                              key={at}
+                              className={cn(
+                                'block rounded-full transition-all duration-200 motion-reduce:transition-none',
+                                at === position ? 'h-1.5 w-4 bg-primary' : 'size-1.5 bg-muted-foreground/30',
+                                edge && 'size-1 opacity-60',
+                              )}
+                            />
+                          );
+                        })}
+                      </span>
+                    </div>
                     <Button
                       variant="ghost"
                       size="icon-lg"
-                      className="size-11 bg-transparent"
-                      aria-label="Avaliação seguinte"
-                      disabled={currentIndex === 0}
-                      onClick={() => select(currentIndex === 1 ? null : items[currentIndex - 1].id)}
+                      className="size-11 min-h-11 min-w-11 bg-transparent"
+                      aria-label="Avaliação mais recente"
+                      disabled={!canNewer}
+                      onClick={goNewer}
                     >
                       <ChevronRight aria-hidden="true" />
                     </Button>
@@ -755,36 +833,36 @@ export const BodyCompositionPage = () => {
                 <TrendTiles keys={TREND_KEYS} active={metric} latest={current} previous={compareTo} onSelect={(key) => { stopPlay(); setMetric(key); }} />
               </FramePanel>
               <FramePanel className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1.5">
-                    <span aria-hidden="true" className={cn('size-2 rounded-full', METRICS[metric].swatch)} />
-                    {METRICS[metric].label}{METRICS[metric].unit ? `, em ${METRICS[metric].unit}` : ''}
+                {/* Cabeçalho do gráfico: o que está plotado à esquerda; período e ▶ à direita (antes no rodapé). */}
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                  <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
+                    <span aria-hidden="true" className={cn('size-2 shrink-0 rounded-full', METRICS[metric].swatch)} />
+                    <span className="truncate">{METRICS[metric].label}{METRICS[metric].unit ? <span className="font-normal text-muted-foreground">, em {METRICS[metric].unit}</span> : null}</span>
                   </span>
-                  {trendBand ? (
-                    <span className="flex items-center gap-1.5 tabular-nums">
-                      <span aria-hidden="true" className="h-2 w-3 rounded-sm border border-dashed border-success/60 bg-success/15" />
-                      Faixa de referência: {formatNumber(trendBand.low, 1)} a {formatNumber(trendBand.high, 1)} %
-                    </span>
+                  {ranges.length > 0 || plotIds.length >= 3 ? (
+                    <div className="ms-auto flex items-center gap-1.5">
+                      {ranges.length > 0 ? (
+                        <ToggleGroup value={[activeRange]} onValueChange={(next) => { if (next[0]) { stopPlay(); setRange(next[0] as ChartRange); } }} variant="outline" size="sm" spacing={0} aria-label="Período do gráfico">
+                          {ranges.map((option) => (
+                            <ToggleGroupItem key={option} value={option} aria-label={RANGE_LABEL[option]} className="h-11 min-w-11 px-2.5">{RANGE_SHORT[option]}</ToggleGroupItem>
+                          ))}
+                        </ToggleGroup>
+                      ) : null}
+                      {plotIds.length >= 3 ? (
+                        <Button variant="outline" size="icon-lg" className="size-11" aria-pressed={playing} aria-label={playing ? 'Pausar' : 'Reproduzir a evolução'} onClick={togglePlay}>
+                          {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
+                        </Button>
+                      ) : null}
+                    </div>
                   ) : null}
                 </div>
-                <TrendPlot readings={plotReadings} metric={metric} band={trendBand} selectedId={current.id} onSelect={(id) => select(id === latest.id ? null : id)} />
-                {plotIds.length >= 3 || ranges.length > 0 ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    {ranges.length > 0 ? (
-                      <ToggleGroup value={[activeRange]} onValueChange={(next) => { if (next[0]) { stopPlay(); setRange(next[0] as ChartRange); } }} variant="outline" size="sm" spacing={0} aria-label="Período do gráfico">
-                        {ranges.map((option) => (
-                          <ToggleGroupItem key={option} value={option} className="h-10 px-3">{RANGE_LABEL[option]}</ToggleGroupItem>
-                        ))}
-                      </ToggleGroup>
-                    ) : <span />}
-                    {plotIds.length >= 3 ? (
-                      <Button variant="outline" size="lg" className="h-10" aria-pressed={playing} onClick={togglePlay}>
-                        {playing ? <Pause aria-hidden="true" /> : <Play aria-hidden="true" />}
-                        {playing ? 'Pausar' : 'Reproduzir'}
-                      </Button>
-                    ) : null}
-                  </div>
+                {trendBand ? (
+                  <span className="-mt-1 flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                    <span aria-hidden="true" className="h-2 w-3 rounded-sm border border-dashed border-success/60 bg-success/15" />
+                    Faixa de referência: {formatNumber(trendBand.low, 1)} a {formatNumber(trendBand.high, 1)} %
+                  </span>
                 ) : null}
+                <TrendPlot readings={plotReadings} metric={metric} band={trendBand} selectedId={current.id} onSelect={(id) => select(id === latest.id ? null : id)} />
                 {plotIds.length >= 2 ? (
                   <p className="m-0 text-xs text-muted-foreground">Toque num ponto ou arraste o dedo no gráfico para ver aquela avaliação.</p>
                 ) : null}

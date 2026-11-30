@@ -38,7 +38,7 @@ const config: CapacitorConfig = {
       fadeOutDuration: 350,
       showSpinner: false,
       backgroundColor: '#20B2AA',
-      androidSplashResourceName: 'splash_art',
+      androidSplashResourceName: 'splash_blank', // liso: a cena animada (SplashIntro) faz a abertura
       androidScaleType: 'FIT_CENTER',
     },
   },

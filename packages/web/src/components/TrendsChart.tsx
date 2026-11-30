@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Card, CardContent, Box, Stack, Typography, Tooltip as MuiTooltip, useMediaQuery, useTheme } from '@mui/material';
+import { Card, CardContent, Box, Stack, Typography, Tooltip as MuiTooltip, ToggleButton, ToggleButtonGroup, useMediaQuery, useTheme } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ReferenceArea, ReferenceLine } from 'recharts';
 import { displayStatus } from '../utils/examStatus';
@@ -7,9 +7,9 @@ import { ExplainButton } from './ExplainItem';
 import { UnitLabel } from './UnitLabel';
 import { Flag } from './Flag';
 import { RADIUS, tealText } from '../theme';
+import { prettyName } from '../utils/prettyName';
 import { goalRangeText, withinGoal, withinRef, dualStatusText, hasMixedMethods, lineBreakFlags } from '../utils/clinicalGoals';
 import { TodayMarker } from './charts/TodayMarker';
-import { LastDataLabel } from './charts/LastDataLabel';
 import { LAB_STALE_AFTER_DAYS, planTodayAxis } from './charts/recency';
 import type { ClinicalGoalView } from '@meus-exames/shared';
 import type { Theme } from '@mui/material/styles';
@@ -45,11 +45,43 @@ export interface TrendsGoalBand {
 
 /** Cobre da marca (DESIGN_SYSTEM) — cor da meta clínica, distinta do teal e do verde da régua. */
 const GOAL_COLOR = '#d4a574';
-const prettyName = (n: string) => (n || '').toLowerCase().replace(/_/g, ' ').replace(/(^|\s)\w/g, (m) => m.toUpperCase());
 const fmtNum = (n: number | null | undefined) => n == null ? '—' : String(Number(n.toFixed(4))).replace('.', ',');
 /** Limite de faixa em pt-BR premium: 57.11→"57,11", 15.8→"15,8", 12→"12" (sem zeros à toa). */
 const fmtRef = (n: number | null | undefined) => n == null ? '—' : n.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 const fmt2 = (d?: string | null) => (d ? new Date(d).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }) : 's/d');
+const fmt4 = (d?: string | null) => (d ? new Date(d).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : 's/d');
+
+/** Eixo Y com degraus "redondos" (1·2·2,5·5 × 10ⁿ) cobrindo dados + faixa + meta:
+ *  130/210/290/370/450 virava 100/200/300/400/500 — leitura de relance, espaçamento regular. */
+export const niceTicks = (lo: number, hi: number, target = 5): { domain: [number, number]; ticks: number[] } => {
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return { domain: [0, 1], ticks: [0, 1] };
+  if (hi === lo) { const pad = Math.abs(hi) * 0.1 || 1; lo -= pad; hi += pad; }
+  const raw = (hi - lo) / Math.max(1, target - 1);
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((st) => st >= raw) ?? 10 * mag;
+  const start = Math.floor(lo / step) * step;
+  const end = Math.ceil(hi / step) * step;
+  const ticks: number[] = [];
+  for (let v = start; v <= end + step / 1e6; v += step) ticks.push(Number(v.toFixed(10)));
+  return { domain: [start, end], ticks };
+};
+
+/** Selo "💊 Nome" no topo da linha do marco (SVG puro — vive dentro do recharts). */
+const MarkerBadge = ({ viewBox, text, row, dark }: { viewBox?: { x?: number; y?: number }; text: string; row: number; dark: boolean }) => {
+  if (!viewBox || viewBox.x == null || viewBox.y == null) return null;
+  const label = `💊 ${text.length > 18 ? `${text.slice(0, 17)}…` : text}`;
+  const w = Math.round(label.length * 6.4 + 16);
+  const y = viewBox.y - 24 - row * 22;
+  return (
+    <g pointerEvents="none">
+      <rect x={viewBox.x - w / 2} y={y} width={w} height={20} rx={10} fill={dark ? '#2a2118' : '#fff8f0'} stroke={GOAL_COLOR} strokeOpacity={0.8} />
+      <text x={viewBox.x} y={y + 14} textAnchor="middle" fontSize={11} fontWeight={700} fill={dark ? '#e0bc97' : '#8a6240'}>{label}</text>
+    </g>
+  );
+};
+
+/** "[Hormônio] Durateston" → "Durateston" (rótulo cru do cadastro de medicação). */
+export const cleanMarkerLabel = (l: string) => l.replace(/^\s*\[[^\]]*\]\s*/, '').trim() || l;
 
 /** Marcos de tratamento sobre a curva (lote ReUI — chart-6): "início de remédio" no
  *  dia em que a medicação começou. A promessa "vi o efeito do tratamento" vira visível. */
@@ -72,7 +104,10 @@ export const TrendsChart = ({ ts, action, goal, markers, todayMarker = false }: 
   const [todayMs] = useState(() => Date.now());
   const winMs = win === '6m' ? 183 * 86400e3 : win === '12m' ? 365 * 86400e3 : Infinity;
   const winStart = Date.now() - winMs;
-  const inWin = (p: any) => win === 'all' || !p.performedAt || new Date(p.performedAt).getTime() >= winStart;
+  // Quem passa `action` (portal médico) traz o PRÓPRIO seletor de período e já entrega a série
+  // recortada — aqui a janela interna fica em "Tudo" e o segmentado interno não aparece.
+  const ownWindow = !action;
+  const inWin = (p: any) => !ownWindow || win === 'all' || !p.performedAt || new Date(p.performedAt).getTime() >= winStart;
   // 28/09 bug bash (dark): shades `.dark` de palette CUSTOM (BRAND) não flipam no dark do
   // MUI — error.dark/info.dark/success.dark = darken(main,30%) nos DOIS modos → ~2:1 sobre
   // paper escuro (valor grande, tendência e "estável" ficavam invisíveis no dark).
@@ -122,7 +157,7 @@ export const TrendsChart = ({ ts, action, goal, markers, todayMarker = false }: 
     const t = new Date(p.performedAt).getTime();
     return t >= winStart - winMs && t < winStart; // janela anterior
   });
-  const hasGhost = prevYearData.length >= 2 && win !== 'all';
+  const hasGhost = ownWindow && prevYearData.length >= 2 && win !== 'all';
 
   const data = (ts.points ?? []).filter(inWin).map((p, i) => ({
     t: p.performedAt ? new Date(p.performedAt).getTime() : i,
@@ -212,7 +247,6 @@ export const TrendsChart = ({ ts, action, goal, markers, todayMarker = false }: 
     }
   }
 
-  const firstPt = pts[0];
   const lastPt = pts[pts.length - 1];
   // MAGNITUDE como delta absoluto (sem seta/% própria): o % primeiro→último exibia seta
   // OPOSTA à da regressão no mesmo card (↑105% vs ↓queda — bug de confiança clínica
@@ -223,150 +257,120 @@ export const TrendsChart = ({ ts, action, goal, markers, todayMarker = false }: 
   const lastV = lastPt?.valueNumeric;
   const lastHigh = !!lastPt && ((lastPt as any).flag === 'HIGH' || (uniHigh != null && lastV != null && lastV > uniHigh));
   const lastLow = !!lastPt && !lastHigh && ((lastPt as any).flag === 'LOW' || (uniLow != null && lastV != null && lastV < uniLow));
-  const absDelta = firstPt && lastPt && firstPt.valueNumeric != null && lastPt.valueNumeric != null ? Math.abs(lastPt.valueNumeric - firstPt.valueNumeric) : null;
+
+  // Eixo Y: dados da janela + faixa + meta, em degraus redondos (domínio fixo → a banda da
+  // faixa e a meta nunca são descartadas pelo recharts, mesmo fora dos dados).
+  const yVals = [
+    ...data.map((d) => d.valorDot).filter((v): v is number => typeof v === 'number' && Number.isFinite(v)),
+    ...[uniLow, uniHigh, gLow, gHigh].filter((v): v is number => v != null && Number.isFinite(v)),
+  ];
+  const yScale = yVals.length ? niceTicks(Math.min(...yVals), Math.max(...yVals), isMobile ? 4 : 5) : { domain: ['auto', 'auto'] as any, ticks: undefined as number[] | undefined };
+
+  // Marcos de tratamento DENTRO do eixo de tempo visível (fora dele não há onde desenhar).
+  const xStart = data.length ? data[0].t : 0;
+  const xEnd = data.length ? (showToday && todayPlan?.domainEnd != null ? todayPlan.domainEnd : data[data.length - 1].t) : 0;
+  const chartMarkers = allDated
+    ? (markers ?? [])
+      .map((m) => ({ t: new Date(m.date).getTime(), label: cleanMarkerLabel(m.label) }))
+      .filter((m) => Number.isFinite(m.t) && m.t >= xStart && m.t <= xEnd)
+      .slice(0, 4)
+    : [];
 
   return (
     <Card sx={{ borderRadius: RADIUS.sectionCard }}><CardContent sx={{ p: { xs: 1.5, md: 3 } }}>
-      {/* Título do analito — minWidth:0 + truncation evita cortar o nome no mobile.
-          `action` = slot opcional à direita (ex.: segmented de período do portal médico). */}
-      <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 1, minWidth: 0 }}>
+      {/* LINHA 1 — nome + ajuda à esquerda; período (6M|12M|Tudo) à direita, na MESMA altura
+          do título (redesign 30/11: o segmentado solto acima do gráfico custava ~45px).
+          `action` (portal médico) ocupa esse lugar com o período dele. */}
+      <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.75, minWidth: 0 }}>
         <Typography variant="subtitle1" sx={{ fontWeight: 800, color: titleText, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{prettyName(ts.nameCanonical)}</Typography>
         <ExplainButton name={ts.nameCanonical} nameCanonical={ts.nameCanonical} />
-        {action && <Box sx={{ ml: 'auto', flexShrink: 0 }}>{action}</Box>}
-      </Stack>
-
-      {/* Cabeçalho empilhado: valor → tendência → última data → referência. */}
-      <Box sx={{ mb: 1.5, minWidth: 0 }}>
-        <Stack direction="row" alignItems="baseline" spacing={1.25} flexWrap="wrap" sx={{ minWidth: 0 }}>
-          <Typography sx={{ fontSize: 30, fontWeight: 800, lineHeight: 1, color: lastHigh ? errText : lastLow ? infoText : titleText }}>
-            {fmtNum(lastPt?.valueNumeric)} {ts.unit ? <UnitLabel unit={ts.unit} fontSize="1.875rem" /> : null}
-          </Typography>
-          {absDelta != null && absDelta > 0 && ts.unit && (
-            <Typography sx={{ fontWeight: 700, color: 'text.secondary' }}>
-              Δ {fmtNum(absDelta)} <UnitLabel unit={ts.unit} />
-            </Typography>
+        <Box sx={{ ml: 'auto', flexShrink: 0 }}>
+          {action ?? (
+            <ToggleButtonGroup
+              exclusive size="small" value={win} aria-label="Período do gráfico"
+              onChange={(_, v: '6m' | '12m' | 'all' | null) => { if (v) setWin(v); }}
+              sx={{
+                bgcolor: isDark ? 'rgba(255,255,255,.05)' : '#f1f5f5', borderRadius: '999px', p: '3px', gap: '2px',
+                '& .MuiToggleButton-root': {
+                  border: 0, borderRadius: '999px !important', px: { xs: 1.25, sm: 1.6 }, minHeight: { xs: 38, sm: 32 }, minWidth: 44,
+                  fontSize: 12.5, fontWeight: 800, textTransform: 'none', color: 'text.secondary',
+                  '&.Mui-selected, &.Mui-selected:hover': { bgcolor: 'primary.main', color: '#fff' },
+                },
+              }}
+            >
+              <ToggleButton value="6m">6M</ToggleButton>
+              <ToggleButton value="12m">12M</ToggleButton>
+              <ToggleButton value="all">Tudo</ToggleButton>
+            </ToggleButtonGroup>
           )}
-        </Stack>
-        <Typography sx={{ fontWeight: 700, mt: 0.25, color: 'text.secondary' }}>
-          {predict?.dir === 'up' ? '↑ Tendência de alta' : predict?.dir === 'down' ? '↓ Tendência de queda' : '→ Estável'} · {data.length} {data.length === 1 ? 'medição' : 'medições'}
-        </Typography>
-        {/* E2.5 — métodos diferentes entre coletas: NÃO comparam (pontos isolados no gráfico). */}
-        {mixedMethods && (
-          <MuiTooltip title="Os exames desta série usam métodos de ensaio diferentes. Valores entre métodos não são diretamente comparáveis — os pontos aparecem isolados, sem linha conectando." arrow>
-            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, mt: 0.5, px: 1, py: 0.25, borderRadius: '999px', bgcolor: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.35)', cursor: 'help' }}>
-              <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 700, color: isDark ? '#fbbf24' : '#b45309' }}>⚠️ Métodos diferentes</Typography>
-            </Box>
-          </MuiTooltip>
-        )}
-        {lastPt && (
-          todayMarker && lastPt.performedAt ? (
-            <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
-              <LastDataLabel date={lastPt.performedAt} now={todayMs} noun="Última medição" staleAfterDays={LAB_STALE_AFTER_DAYS} staleNote="pode estar desatualizada" />
-            </Typography>
-          ) : (
-            <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>Última medição: <strong>{fmt2(lastPt.performedAt)}</strong></Typography>
-          )
-        )}
-        {/* VS EXAME ANTERIOR (padrão chart-6: "piorou ou melhorou desde a última coleta?").
-            Comparação clínica relevante p/ paciente e médico: último vs penúltimo ponto,
-            veredito pela FAIXA (não só pelo número): saiu/entrou/vigencia. */}
-        {(() => {
-          const prevPt = pts.length >= 2 ? pts[pts.length - 2] : null;
-          const lv = lastPt?.valueNumeric, pv = prevPt?.valueNumeric;
-          if (!prevPt || lv == null || pv == null || lv === pv) return null;
-          const inRange = (v: number) => uniLow != null && uniHigh != null && v >= uniLow && v <= uniHigh;
-          const faixaConhecida = uniLow != null && uniHigh != null;
-          const lastIn = faixaConhecida ? inRange(lv) : null;
-          const prevIn = faixaConhecida ? inRange(pv) : null;
-          const veredito = !faixaConhecida ? null
-            : lastIn && prevIn ? { txt: 'estável na faixa', color: 'text.secondary' }
-            : lastIn && !prevIn ? { txt: 'voltou para a faixa', color: okText }
-            : !lastIn && prevIn ? { txt: 'saiu da faixa', color: isDark ? '#fbbf24' : '#b45309' }
-            : { txt: 'segue fora da faixa', color: errText };
-          const delta = lv - pv;
-          return (
-            <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.25 }}>
-              vs exame anterior ({fmt2(prevPt.performedAt)}): <strong>{fmtNum(pv)} → {fmtNum(lv)}</strong>
-              {' '}({delta > 0 ? '↑' : '↓'} {fmtNum(Math.abs(delta))}{ts.unit ? ` ${ts.unit}` : ''})
-              {veredito && (
-                <Box component="span" sx={{ color: veredito.color, fontWeight: 700 }}> — {veredito.txt}</Box>
-              )}
-            </Typography>
-          );
-        })()}
-        {/* Faixa de referência em CHIP sutil (feedback: texto cru "57.11–178.53 pg/mL" era
-            feio/nada premium). Formata pt-BR (vírgula, sem zeros à toa) e, quando os exames
-            têm faixas diferentes, usa a MEDIANA e avisa "mediana dos exames". */}
-        {(uniLow != null && uniHigh != null) || uniLow != null || uniHigh != null ? (
-          <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.5, flexWrap: 'wrap' }}>
-            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 1, py: 0.25, borderRadius: '999px', bgcolor: alpha(theme.palette.success.main, 0.10), border: `1px solid ${alpha(theme.palette.success.main, 0.22)}` }}>
-              <Box component="span" sx={{ width: 8, height: 8, borderRadius: '2px', bgcolor: alpha(theme.palette.success.main, 0.55), display: 'inline-block' }} />
-              <Typography component="span" sx={{ fontSize: 13, fontWeight: 700, color: 'text.secondary' }}>
-                {(uniLow != null && uniHigh != null)
-                  ? `${fmtRef(uniLow)} – ${fmtRef(uniHigh)}${ts.unit ? ` ${ts.unit}` : ''}`
-                  : `${fmtRef(uniLow ?? uniHigh)}${ts.unit ? ` ${ts.unit}` : ''}`}
-              </Typography>
-            </Box>
-            {refMerged && (
-              <Typography component="span" variant="caption" sx={{ color: 'text.secondary' }}>mediana dos exames (faixas variam entre laboratórios)</Typography>
-            )}
-            {/* LEGENDA de 2 entradas (E2.4): régua do laboratório × meta clínica. A meta é
-                SEMPRE identificada com autoria (Dr. X) — o paciente sabe quem definiu. */}
-            {goal && (
-              <MuiTooltip
-                title={
-                  <Box sx={{ p: 0.5, maxWidth: 280 }}>
-                    <Typography sx={{ fontWeight: 800, fontSize: 13 }}>{goalRangeText(goal)}</Typography>
-                    {goal.setBy && <Typography sx={{ fontSize: 12, opacity: 0.85, mt: 0.5 }}>{goal.setBy}</Typography>}
-                    {goal.justification && <Typography sx={{ fontSize: 12, opacity: 0.85, mt: 0.5 }}>{goal.justification}</Typography>}
-                    {goal.source && <Typography sx={{ fontSize: 12, opacity: 0.7, mt: 0.5 }}>Fonte: {goal.source}</Typography>}
-                  </Box>
-                }
-                arrow
-              >
-                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 1, py: 0.25, borderRadius: '999px', bgcolor: alpha(GOAL_COLOR, 0.14), border: `1px dashed ${alpha(GOAL_COLOR, 0.7)}`, cursor: 'help' }}>
-                  <Box component="span" aria-hidden sx={{ width: 14, height: 0, borderTop: `2px dashed ${GOAL_COLOR}`, display: 'inline-block' }} />
-                  <Typography component="span" sx={{ fontSize: 13, fontWeight: 700, color: 'text.secondary' }}>
-                    🎯 Meta clínica{goal.setBy ? ` — ${goal.setBy.split(' (CRM')[0]}` : ''}
-                  </Typography>
-                </Box>
-              </MuiTooltip>
-            )}
-          </Stack>
-        ) : (
-          <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.5 }}>Sem faixa de referência informada</Typography>
-        )}
-        {/* Duplo-estado explícito (REGRA DURA §4): meta atingida NÃO "explica" alteração. */}
-        {goal && lastGoalStatus && (
-          <Typography variant="caption" sx={{ display: 'block', mt: 0.5, color: 'text.secondary', fontWeight: 700 }}>
-            {lastGoalStatus}
-          </Typography>
-        )}
-      </Box>
-
-      {/* CONTRATO item 4: janela da série (maquete chart-6) — o foco muda sem perder
-          o histórico ("Tudo" devolve a série completa). */}
-      <Stack direction="row" spacing={0.5} sx={{ mb: 0.75 }}>
-        {([['6m', '6M'], ['12m', '12M'], ['all', 'Tudo']] as const).map(([k, l]) => (
-          <Box
-            key={k} component="button" type="button" onClick={() => setWin(k)}
-            sx={{
-              px: 1.5, minHeight: 28, borderRadius: '999px', cursor: 'pointer', font: 'inherit',
-              fontSize: 12, fontWeight: 800, border: '1px solid',
-              borderColor: win === k ? 'transparent' : 'divider',
-              bgcolor: win === k ? 'primary.main' : 'transparent',
-              color: win === k ? '#fff' : 'text.secondary',
-              transition: 'all .15s ease',
-            }}
-          >
-            {l}
-          </Box>
-        ))}
+        </Box>
       </Stack>
+
+      {/* LINHA 2 — KPI: valor + unidade UMA vez + selo de situação (texto, nunca só cor);
+          à direita, as datas num chip discreto (todo dado diz de quando é). */}
+      {(() => {
+        const prevPt = pts.length >= 2 ? pts[pts.length - 2] : null;
+        const lv = lastPt?.valueNumeric ?? null;
+        const pv = prevPt?.valueNumeric ?? null;
+        const faixa = uniLow != null || uniHigh != null;
+        const inRange = (v: number) => (uniLow == null || v >= uniLow) && (uniHigh == null || v <= uniHigh);
+        const lastIn = faixa && lv != null ? inRange(lv) : null;
+        const prevIn = faixa && pv != null ? inRange(pv) : null;
+        const side = lastHigh ? 'acima' : lastLow ? 'abaixo' : null;
+        const status = lastIn == null ? null
+          : lastIn && prevIn === false ? { txt: 'Voltou para a faixa', tone: 'ok' as const }
+          : lastIn ? { txt: prevIn ? 'Estável na faixa' : 'Na faixa', tone: 'ok' as const }
+          : prevIn ? { txt: `Saiu da faixa — ${side ?? 'fora'}`, tone: 'warn' as const }
+          : { txt: side ? `${side === 'acima' ? 'Acima' : 'Abaixo'} da faixa` : 'Fora da faixa', tone: 'warn' as const };
+        const warnText = isDark ? '#fbbf24' : '#b45309';
+        const delta = lv != null && pv != null ? lv - pv : null;
+        const pct = delta != null && pv ? (delta / Math.abs(pv)) * 100 : null;
+        const stale = lastPt?.performedAt ? (todayMs - new Date(lastPt.performedAt).getTime()) / 86400e3 > LAB_STALE_AFTER_DAYS : false;
+        return (
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between', columnGap: 2, rowGap: 1, mb: 1.25, minWidth: 0 }}>
+            <Box sx={{ minWidth: 0 }}>
+              <Stack direction="row" alignItems="center" spacing={1.25} useFlexGap flexWrap="wrap">
+                <Typography sx={{ fontSize: { xs: 30, md: 34 }, fontWeight: 800, lineHeight: 1.05, letterSpacing: '-0.02em', color: lastHigh ? errText : lastLow ? infoText : 'text.primary' }}>
+                  {fmtNum(lv)}{' '}
+                  {ts.unit ? <Box component="span" sx={{ fontSize: '0.6em', fontWeight: 600, color: 'text.secondary' }}><UnitLabel unit={ts.unit} /></Box> : null}
+                </Typography>
+                {status && (
+                  <Box component="span" sx={{
+                    display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 1.1, py: 0.35, borderRadius: '999px', fontSize: 12.5, fontWeight: 800,
+                    color: status.tone === 'ok' ? okText : warnText,
+                    bgcolor: alpha(status.tone === 'ok' ? theme.palette.success.main : '#f59e0b', isDark ? 0.16 : 0.1),
+                    border: '1px solid', borderColor: alpha(status.tone === 'ok' ? theme.palette.success.main : '#f59e0b', 0.35),
+                  }}>
+                    {status.tone === 'ok' ? '✓' : '!'} {status.txt}
+                  </Box>
+                )}
+              </Stack>
+              {delta != null && delta !== 0 && (
+                <Typography sx={{ mt: 0.5, fontSize: 13.5, color: 'text.secondary', fontWeight: 600 }}>
+                  <Box component="span" sx={{ fontWeight: 800, color: 'text.primary' }}>
+                    {delta > 0 ? '↑ +' : '↓ −'}{fmtNum(Math.abs(delta))}{pct != null ? ` (${delta > 0 ? '+' : '−'}${Math.abs(pct).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%)` : ''}
+                  </Box>{' '}vs anterior
+                </Typography>
+              )}
+              {delta === 0 && <Typography sx={{ mt: 0.5, fontSize: 13.5, color: 'text.secondary', fontWeight: 600 }}>= igual ao anterior</Typography>}
+            </Box>
+            {lastPt && (
+              <Box component="span" sx={{
+                display: 'inline-flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.75, px: 1.25, py: 0.5, borderRadius: '10px',
+                fontSize: 12.5, fontWeight: 600, color: 'text.secondary', bgcolor: isDark ? 'rgba(255,255,255,.05)' : '#f1f5f5',
+              }}>
+                <span>Última: <strong style={{ color: stale ? warnText : undefined }}>{fmt4(lastPt.performedAt)}</strong>{stale ? ' · pode estar desatualizada' : ''}</span>
+                {prevPt && pv != null && <span aria-hidden>·</span>}
+                {prevPt && pv != null && <span title={`Exame anterior em ${fmt4(prevPt.performedAt)}`}>Anterior: <strong>{fmtNum(pv)}</strong> ({fmt2(prevPt.performedAt)})</span>}
+              </Box>
+            )}
+          </Box>
+        );
+      })()}
 
       {/* Gráfico — linha teal + área verde (faixa de referência). Sem margin negativa (não sangra). */}
       <ResponsiveContainer width="100%" height={isMobile ? 240 : 340}>
-        <LineChart data={data} margin={{ top: showToday ? 20 : 10, right: isMobile ? 26 : 34, bottom: 10, left: isMobile ? 0 : 4 }}>
+        <LineChart data={data} margin={{ top: chartMarkers.length ? (chartMarkers.length > 1 ? 52 : 30) : showToday ? 20 : 10, right: isMobile ? 26 : 34, bottom: 10, left: isMobile ? 0 : 4 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={theme.palette.divider} />
           {allDated ? (
             <XAxis
@@ -381,19 +385,17 @@ export const TrendsChart = ({ ts, action, goal, markers, todayMarker = false }: 
               recharts 3.x usa [dataMin,dataMax] e DESCARTA o ReferenceArea que ultrapasse
               os dados (a banda verde/cobre simplesmente não renderizava). */}
           <YAxis
-            domain={(() => {
-              const lows = [uniLow, gLow].filter((v): v is number => v != null);
-              const highs = [uniHigh, gHigh].filter((v): v is number => v != null);
-              if (!lows.length && !highs.length) return undefined;
-              const lo = lows.length ? Math.min(...lows) : null;
-              const hi = highs.length ? Math.max(...highs) : null;
-              return [
-                (dataMin: number) => (lo == null ? dataMin : Math.min(dataMin, lo)),
-                (dataMax: number) => (hi == null ? dataMax : Math.max(dataMax, hi)),
-              ];
-            })()}
+            domain={yScale.domain} ticks={yScale.ticks} interval={0} allowDecimals
+            tickFormatter={(v: number) => fmtRef(v)} width={isMobile ? 38 : 48}
             tick={{ fontSize: isMobile ? 10 : 12, fill: theme.palette.text.secondary }} axisLine={{ stroke: theme.palette.divider }}
           />
+          {/* MARCOS DE TRATAMENTO na linha do tempo (redesign 30/11): linha vertical pontilhada
+              cobre no dia em que o remédio começou + selo "💊 Nome" no topo — o paciente vê o
+              antes/depois do tratamento na própria curva (antes: chips com colchetes no rodapé). */}
+          {chartMarkers.map((m, i) => (
+            <ReferenceLine key={`mk-${m.t}-${i}`} x={m.t} stroke={GOAL_COLOR} strokeDasharray="3 4" strokeWidth={1.5} ifOverflow="hidden"
+              label={(props: any) => <MarkerBadge viewBox={props?.viewBox} text={m.label} row={i % 2} dark={isDark} />} />
+          ))}
           <Tooltip content={<TooltipBox />} />
           {showToday && <TodayMarker x={todayMs} color={tealMain} labelColor={titleText} />}
           {uniLow != null && uniHigh != null && (
@@ -451,12 +453,72 @@ export const TrendsChart = ({ ts, action, goal, markers, todayMarker = false }: 
           )}
         </LineChart>
       </ResponsiveContainer>
+      {/* LEGENDA abaixo do gráfico: faixa do laudo (+ "mediana" quando os labs variam), meta
+          clínica e aviso de métodos diferentes — saiu do cabeçalho p/ o gráfico subir. */}
+      <Box sx={{ mt: 1 }}>
+        {/* E2.5 — métodos diferentes entre coletas: NÃO comparam (pontos isolados no gráfico). */}
+        {mixedMethods && (
+          <MuiTooltip title="Os exames desta série usam métodos de ensaio diferentes. Valores entre métodos não são diretamente comparáveis — os pontos aparecem isolados, sem linha conectando." arrow>
+            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, mt: 0.5, px: 1, py: 0.25, borderRadius: '999px', bgcolor: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.35)', cursor: 'help' }}>
+              <Typography component="span" sx={{ fontSize: 12.5, fontWeight: 700, color: isDark ? '#fbbf24' : '#b45309' }}>⚠️ Métodos diferentes</Typography>
+            </Box>
+          </MuiTooltip>
+        )}
+        {/* Faixa de referência em CHIP sutil (feedback: texto cru "57.11–178.53 pg/mL" era
+            feio/nada premium). Formata pt-BR (vírgula, sem zeros à toa) e, quando os exames
+            têm faixas diferentes, usa a MEDIANA e avisa "mediana dos exames". */}
+        {(uniLow != null && uniHigh != null) || uniLow != null || uniHigh != null ? (
+          <Stack direction="row" alignItems="center" spacing={0.75} sx={{ mt: 0.5, flexWrap: 'wrap' }}>
+            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 1, py: 0.25, borderRadius: '999px', bgcolor: alpha(theme.palette.success.main, 0.10), border: `1px solid ${alpha(theme.palette.success.main, 0.22)}` }}>
+              <Box component="span" sx={{ width: 8, height: 8, borderRadius: '2px', bgcolor: alpha(theme.palette.success.main, 0.55), display: 'inline-block' }} />
+              <Typography component="span" sx={{ fontSize: 13, fontWeight: 700, color: 'text.secondary' }}>
+                {(uniLow != null && uniHigh != null)
+                  ? `${fmtRef(uniLow)} – ${fmtRef(uniHigh)}${ts.unit ? ` ${ts.unit}` : ''}`
+                  : `${fmtRef(uniLow ?? uniHigh)}${ts.unit ? ` ${ts.unit}` : ''}`}
+              </Typography>
+            </Box>
+            {refMerged && (
+              <Typography component="span" variant="caption" sx={{ color: 'text.secondary' }}>mediana dos exames (faixas variam entre laboratórios)</Typography>
+            )}
+            {/* LEGENDA de 2 entradas (E2.4): régua do laboratório × meta clínica. A meta é
+                SEMPRE identificada com autoria (Dr. X) — o paciente sabe quem definiu. */}
+            {goal && (
+              <MuiTooltip
+                title={
+                  <Box sx={{ p: 0.5, maxWidth: 280 }}>
+                    <Typography sx={{ fontWeight: 800, fontSize: 13 }}>{goalRangeText(goal)}</Typography>
+                    {goal.setBy && <Typography sx={{ fontSize: 12, opacity: 0.85, mt: 0.5 }}>{goal.setBy}</Typography>}
+                    {goal.justification && <Typography sx={{ fontSize: 12, opacity: 0.85, mt: 0.5 }}>{goal.justification}</Typography>}
+                    {goal.source && <Typography sx={{ fontSize: 12, opacity: 0.7, mt: 0.5 }}>Fonte: {goal.source}</Typography>}
+                  </Box>
+                }
+                arrow
+              >
+                <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, px: 1, py: 0.25, borderRadius: '999px', bgcolor: alpha(GOAL_COLOR, 0.14), border: `1px dashed ${alpha(GOAL_COLOR, 0.7)}`, cursor: 'help' }}>
+                  <Box component="span" aria-hidden sx={{ width: 14, height: 0, borderTop: `2px dashed ${GOAL_COLOR}`, display: 'inline-block' }} />
+                  <Typography component="span" sx={{ fontSize: 13, fontWeight: 700, color: 'text.secondary' }}>
+                    🎯 Meta clínica{goal.setBy ? ` — ${goal.setBy.split(' (CRM')[0]}` : ''}
+                  </Typography>
+                </Box>
+              </MuiTooltip>
+            )}
+          </Stack>
+        ) : (
+          <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.5 }}>Sem faixa de referência informada</Typography>
+        )}
+        {/* Duplo-estado explícito (REGRA DURA §4): meta atingida NÃO "explica" alteração. */}
+        {goal && lastGoalStatus && (
+          <Typography variant="caption" sx={{ display: 'block', mt: 0.5, color: 'text.secondary', fontWeight: 700 }}>
+            {lastGoalStatus}
+          </Typography>
+        )}
+      </Box>
 
       {/* MARCOS DE TRATAMENTO (lote ReUI — chart-6): trilha de chips com o início de
           cada medicação dentro da janela da série. O eixo X é categórico (nomes de
           data) — linha vertical quebraria a curva (null entre pontos), então os
           marcos vivem ABAIXO do gráfico: "vi quando o tratamento começou". */}
-      {(markers ?? []).length > 0 && (
+      {!allDated && (markers ?? []).length > 0 && (
         <Box sx={{ mt: 1.25, display: 'flex', flexWrap: 'wrap', gap: 0.75, alignItems: 'center' }}>
           <Typography component="span" sx={{ fontSize: 12, fontWeight: 700, color: 'text.secondary' }}>
             Tratamento no período:
@@ -469,7 +531,7 @@ export const TrendsChart = ({ ts, action, goal, markers, todayMarker = false }: 
             }}>
               <Box component="span" sx={{ color: '#d4a574', fontWeight: 800, fontSize: 12 }}>◆</Box>
               <Typography component="span" sx={{ fontSize: 12, fontWeight: 700, color: isDark ? '#e0bc97' : '#8a6240' }}>
-                {m.label}
+                {cleanMarkerLabel(m.label)}
               </Typography>
               <Typography component="span" sx={{ fontSize: 12, color: 'text.secondary', fontWeight: 600 }}>
                 {new Date(m.date).toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }).replace('.', '')}
@@ -481,9 +543,11 @@ export const TrendsChart = ({ ts, action, goal, markers, todayMarker = false }: 
 
       {/* Previsão de sair da faixa (linear) — informativo, médico valida. */}
       {predict && predict.dir !== 'stable' && predict.months && (
-        <Box sx={{ mt: 2, p: 1.5, borderRadius: '12px', background: predict.dir === 'up' ? alpha(theme.palette.error.dark, 0.08) : alpha(theme.palette.info.dark, 0.08), border: `1px solid ${predict.dir === 'up' ? alpha(theme.palette.error.dark, 0.2) : alpha(theme.palette.info.dark, 0.2)}` }}>
-          <Typography sx={{ fontWeight: 700, color: predict.dir === 'up' ? errText : infoText }}>📈 Tendência: {predict.dir === 'up' ? 'subindo' : 'caindo'}</Typography>
-          <Typography variant="body2" sx={{ mt: 0.5 }}>Neste ritmo, {ts.nameCanonical} {predict.dir === 'up' ? 'ultrapassa' : 'fica abaixo de'} a faixa em <strong>~{predict.months} {predict.months === 1 ? 'mês' : 'meses'}</strong>.</Typography>
+        /* Âmbar nos dois sentidos (30/11/26): é PROJEÇÃO linear, não alarme — vermelho aqui era
+           falsa urgência (health-human-factors: o valor atual pode estar dentro da faixa). */
+        <Box sx={{ mt: 2, p: 1.5, borderRadius: '12px', background: alpha('#f59e0b', isDark ? 0.12 : 0.08), border: `1px solid ${alpha('#f59e0b', 0.3)}` }}>
+          <Typography sx={{ fontWeight: 700, color: isDark ? '#fbbf24' : '#b45309' }}>{predict.dir === 'up' ? '📈' : '📉'} Tendência: {predict.dir === 'up' ? 'subindo' : 'caindo'}</Typography>
+          <Typography variant="body2" sx={{ mt: 0.5 }}>Neste ritmo, {prettyName(ts.nameCanonical)} {predict.dir === 'up' ? 'ultrapassa' : 'fica abaixo de'} a faixa em <strong>~{predict.months} {predict.months === 1 ? 'mês' : 'meses'}</strong>.</Typography>
         </Box>
       )}
       {predict && predict.dir === 'stable' && (
