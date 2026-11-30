@@ -71,29 +71,27 @@ export const SplashIntro = ({ mode, isExiting = false }: { mode: 'full' | 'short
           <DrExameRobot size={112} />
         </div>
         <div className="si-spark" aria-hidden>✨</div>
-        <svg className="si-svg" viewBox="0 0 340 300" aria-hidden>
-          <defs>
-            <linearGradient id="siEcg" x1="0" x2="1">
-              <stop offset="0" stopColor="#178f89" stopOpacity="0.2" />
-              <stop offset="0.5" stopColor="#2dd4bf" />
-              <stop offset="1" stopColor="#9ff5ec" />
-            </linearGradient>
-            <linearGradient id="siWord" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stopColor="#ffffff" />
-              <stop offset="0.45" stopColor="#ccfbf1" />
-              <stop offset="1" stopColor="#2dd4bf" />
-            </linearGradient>
-            {/* "caneta": revela o nome da esquerda p/ a direita enquanto o contorno é traçado */}
-            <mask id="siPen" maskUnits="userSpaceOnUse" x="0" y="0" width="340" height="300">
-              <rect className="si-pen" x="40" y="150" width="260" height="90" fill="#fff" />
-            </mask>
-          </defs>
-          {full && <path className="si-ecg" d={ECG} />}
-          {full && <circle className="si-dot" r="6" />}
-          <text className="si-word" x="170" y="212" textAnchor="middle" mask={full ? 'url(#siPen)' : undefined}>
-            Dr. Exame
-          </text>
-        </svg>
+        {/* Batimento + nome: tudo revelado por "cortinas" HTML que deslizam (transform) — roda na
+            placa de vídeo mesmo com o app carregando. Antes: stroke-dashoffset/offset-path em SVG,
+            que dependem do processador principal e engasgavam bem na hora do boot (30/11/26). */}
+        {full && (
+          <div className="si-ecgwrap" aria-hidden>
+            <svg className="si-svg" viewBox="0 0 340 300">
+              <defs>
+                <linearGradient id="siEcg" x1="0" x2="1">
+                  <stop offset="0" stopColor="#178f89" stopOpacity="0.2" />
+                  <stop offset="0.5" stopColor="#2dd4bf" />
+                  <stop offset="1" stopColor="#9ff5ec" />
+                </linearGradient>
+              </defs>
+              <path className="si-ecg" d={ECG} />
+            </svg>
+            <div className="si-ecgcover" />
+            <div className="si-penx"><div className="si-peny"><div className="si-dot" /></div></div>
+          </div>
+        )}
+        <div className="si-word">Dr. Exame</div>
+        {full && <div className="si-wordcover" aria-hidden />}
         <div className="si-tag">Seu assistente de saúde com IA</div>
       </div>
 
@@ -103,7 +101,7 @@ export const SplashIntro = ({ mode, isExiting = false }: { mode: 'full' | 'short
         .si-short .si-reveal { animation-duration:420ms; animation-delay:0ms; }
         @keyframes siReveal { to { transform: scale(90); } }
         .si-root .si-grain { position:absolute; inset:0; background-image: radial-gradient(rgba(255,255,255,.045) 1px, transparent 1px);
-          background-size:32px 32px; opacity:0; animation: siFade 600ms ease-out 500ms forwards; }
+          background-size:32px 32px; opacity:0; animation: siFade 600ms ease-out 1400ms forwards; }
         .si-root .si-aura { position:absolute; left:50%; top:44%; width:520px; height:520px; margin:-260px; border-radius:50%;
           background: radial-gradient(circle, rgba(32,178,170,.22) 0%, rgba(23,143,137,.08) 55%, transparent 75%); opacity:0;
           animation: siFade 900ms ease-out 1500ms forwards, siBreathe 3.8s ease-in-out 2400ms infinite alternate; }
@@ -114,25 +112,36 @@ export const SplashIntro = ({ mode, isExiting = false }: { mode: 'full' | 'short
         .si-root .si-stage { position:absolute; left:50%; top:50%; width:340px; height:300px; margin:-150px 0 0 -170px; transform-origin:center; }
         .si-root .si-svg { position:absolute; inset:0; width:340px; height:300px; overflow:visible; }
 
-        .si-root .si-ecg { fill:none; stroke:url(#siEcg); stroke-width:3; stroke-linecap:round; stroke-linejoin:round;
-          stroke-dasharray:520; stroke-dashoffset:520;
-          animation: siDraw 900ms cubic-bezier(.45,0,.25,1) 420ms forwards, siEcgOut 380ms ease-in 1450ms forwards; }
-        @keyframes siDraw { to { stroke-dashoffset:0 } }
-        @keyframes siEcgOut { to { opacity:0; transform: translateY(6px); } }
-        .si-root .si-dot { fill:#eafffb; filter: drop-shadow(0 0 6px #2dd4bf) drop-shadow(0 0 14px #20b2aa);
-          offset-path: path("${ECG}"); offset-distance:0%; transform:scale(0); transform-box: fill-box; transform-origin:center;
-          animation: siBorn 380ms cubic-bezier(.34,1.6,.4,1) 300ms forwards, siWalk 900ms cubic-bezier(.45,0,.25,1) 420ms forwards, siDotOut 260ms ease-in 1330ms forwards; }
+        .si-root .si-ecgwrap { position:absolute; inset:0; opacity:0; animation: siFade 1ms linear 380ms forwards, siOut 380ms ease-in 1450ms forwards; }
+        /* invisíveis até o fundo escuro cobrir o centro (~380 ms): antes disso a cortina escura apareceria sobre o teal */
+        .si-root .si-ecg { fill:none; stroke:url(#siEcg); stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
+        /* cortina do batimento: cobre a linha e desliza p/ a direita junto com a caneta (linear = sincronia) */
+        .si-root .si-ecgcover { position:absolute; left:4px; top:136px; width:336px; height:112px; background:#031412;
+          will-change:transform; animation: siSlide320 900ms linear 420ms forwards, siOut 1ms linear 1330ms forwards; }
+        @keyframes siSlide320 { to { transform: translateX(330px) } }
+        .si-root .si-penx { position:absolute; left:4px; top:190px; width:12px; height:12px; will-change:transform;
+          animation: siSlide320 900ms linear 420ms forwards, siOut 260ms ease-in 1330ms forwards; }
+        /* sobe/desce no pico — % = posição x de cada vértice do traçado (andamento linear) */
+        .si-root .si-peny { width:12px; height:12px; will-change:transform; animation: siBeat 900ms linear 420ms forwards; }
+        @keyframes siBeat { 0%,38.8% { transform:translateY(0) } 42.5% { transform:translateY(-46px) } 46.9% { transform:translateY(40px) }
+          50.6% { transform:translateY(-20px) } 54.4%,100% { transform:translateY(0) } }
+        .si-root .si-dot { width:12px; height:12px; border-radius:50%; background:#eafffb;
+          box-shadow: 0 0 8px 2px rgba(45,212,191,.9), 0 0 20px 6px rgba(32,178,170,.55);
+          transform:scale(0); animation: siBorn 380ms cubic-bezier(.34,1.6,.4,1) 300ms forwards; }
         @keyframes siBorn { to { transform:scale(1) } }
-        @keyframes siWalk { to { offset-distance:100% } }
-        @keyframes siDotOut { to { opacity:0 } }
+        @keyframes siOut { to { opacity:0 } }
 
-        .si-root .si-word { font: 800 46px "Poppins", "Inter", system-ui, sans-serif; fill:url(#siWord); }
-        .si-full .si-word { fill-opacity:0; stroke:#9ff5ec; stroke-width:1.2; stroke-dasharray:220; stroke-dashoffset:220;
-          animation: siDraw 560ms cubic-bezier(.5,0,.2,1) 1200ms forwards, siFillIn 420ms ease-out 1560ms forwards; }
-        @keyframes siFillIn { to { fill-opacity:1; stroke-opacity:0 } }
-        .si-full .si-pen { transform-box: fill-box; transform-origin: left center; transform: scaleX(0);
-          animation: siPen 620ms cubic-bezier(.5,0,.2,1) 1180ms forwards; }
-        @keyframes siPen { to { transform: scaleX(1) } }
+        .si-root .si-word { position:absolute; left:0; right:0; top:168px; text-align:center;
+          font: 800 46px/1.1 "Poppins", "Inter", system-ui, sans-serif; letter-spacing:-0.5px;
+          background: linear-gradient(135deg, #ffffff 0%, #ccfbf1 45%, #2dd4bf 100%);
+          -webkit-background-clip:text; background-clip:text; color:transparent; }
+        /* cortina do nome com "ponta de caneta" brilhante na borda esquerda */
+        .si-root .si-wordcover { position:absolute; left:36px; top:160px; width:268px; height:72px; background:#031412;
+          will-change:transform; animation: siSlide268 640ms cubic-bezier(.45,0,.3,1) 1180ms forwards, siOut 1ms linear 1820ms forwards; }
+        .si-root .si-wordcover::before { content:''; position:absolute; left:-1px; top:10px; bottom:10px; width:2px; border-radius:2px;
+          background:#9ff5ec; box-shadow:0 0 10px 2px rgba(45,212,191,.85); }
+        @keyframes siSlide268 { to { transform: translateX(272px) } }
+        .si-full .si-word { opacity:0; animation: siFade 1ms linear 1170ms forwards; }
         .si-short .si-word { opacity:0; transform: translateY(8px); animation: siUp 420ms cubic-bezier(.2,.8,.2,1) 220ms forwards; }
         @keyframes siUp { to { opacity:1; transform:none } }
 
@@ -161,7 +170,7 @@ export const SplashIntro = ({ mode, isExiting = false }: { mode: 'full' | 'short
           .si-root .si-reveal { animation:none; transform:scale(90); }
           .si-root .si-robot, .si-root .si-word, .si-root .si-tag, .si-root .si-spark, .si-root .si-grain, .si-root .si-aura {
             animation: siFade 300ms ease-out forwards !important; transform:none; }
-          .si-root .si-halo { display:none; }
+          .si-root .si-halo, .si-root .si-ecgwrap, .si-root .si-wordcover { display:none; }
         }
       `}</style>
     </Box>

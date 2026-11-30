@@ -48,11 +48,23 @@ export const MobileBottomNav = () => {
   useEffect(() => {
     const el = navRef.current;
     if (!el) return;
-    const update = () => document.documentElement.style.setProperty('--me-bottom-nav-h', `${el.offsetHeight + 16}px`);
+    // Altura REALMENTE coberta (30/11/26): do ponto mais alto da barra — o robô central sobe ~12px
+    // acima dela — até o fim da tela, incluindo o recuo inferior (10px ou a área de gesto). Antes era
+    // offsetHeight+16 e o último card ficava encostado/escondido atrás da barra em telas com
+    // barra de gestos. O shell (App.tsx) soma +14px em cima disto no .RaLayout-content.
+    const update = () => {
+      const r = el.getBoundingClientRect();
+      if (!r.height) return;
+      let top = r.top;
+      el.querySelectorAll('button > *').forEach((c) => { const t = (c as HTMLElement).getBoundingClientRect().top; if (t < top) top = t; });
+      const covered = Math.ceil(window.innerHeight - top) + 8;
+      document.documentElement.style.setProperty('--me-bottom-nav-h', `${Math.max(covered, 76)}px`);
+    };
     update();
     const ro = new ResizeObserver(update);
     ro.observe(el);
-    return () => { ro.disconnect(); document.documentElement.style.removeProperty('--me-bottom-nav-h'); };
+    window.addEventListener('resize', update);
+    return () => { ro.disconnect(); window.removeEventListener('resize', update); document.documentElement.style.removeProperty('--me-bottom-nav-h'); };
   }, []);
 
   // ABA ACENDE NO TOQUE: a tela nova pode levar centenas de ms para montar; sem isto a barra só
@@ -88,7 +100,9 @@ export const MobileBottomNav = () => {
       '&:active': { transform: 'scale(.94)' },
       // Pill da tab ativa (polish 10/26): fundo teal translúcido + padding generoso.
       // O robô não ganha a pílula: o "aceso" dele é a própria aura (RobotOrb).
-      ...(on && !it.robot ? { background: NAV_PILL.bg, padding: NAV_PILL.padding, borderRadius: NAV_PILL.radius, alignSelf: 'stretch' } : {}),
+      // Pílula com 2px nas laterais (30/11/26): o NAV_PILL.padding de 14px comia 28px da coluna e era
+      // ISSO que cortava "Agenda" em "Agen…" quando a aba estava ativa.
+      ...(on && !it.robot ? { background: NAV_PILL.bg, padding: '6px 2px', borderRadius: NAV_PILL.radius, alignSelf: 'stretch' } : {}),
     }}>
       {it.robot ? (
         <RobotOrb on={!!on} dark={isDark} />
@@ -107,7 +121,9 @@ export const MobileBottomNav = () => {
         </Box>
       )}
       <Typography sx={{
-        fontSize: 12, // floor de leitura do design system (antes xs:10 — 6 slots × 61px comportam 12px)
+        // 11px (30/11/26): "Agenda" saía "Agen…" em 360–430px. Com 5 colunas iguais e px 0, 11px cabe
+        // inteiro (6 letras ≈ 38px numa coluna ≥ 64px); clip em vez de "…" se a fonte do sistema for enorme.
+        fontSize: 11,
         fontWeight: on ? 800 : 500,
         mt: it.robot ? 0 : 0.2,
         fontFamily: 'Poppins, sans-serif',
@@ -116,11 +132,11 @@ export const MobileBottomNav = () => {
         // ("ExamesConsultas", "AgendaMais"). Agora cada rótulo fica na sua coluna e, se não couber,
         // termina em "…" — o ícone e o nome completo (aria-label) continuam lá.
         overflow: 'hidden',
-        textOverflow: 'ellipsis',
+        textOverflow: 'clip',
         whiteSpace: 'nowrap',
         maxWidth: '100%',
-        px: 0.25,
-        letterSpacing: '-0.03em',
+        px: 0,
+        letterSpacing: '-0.01em',
         display: it.robot ? 'none' : 'block',
       }}>
         {translate(it.label)}
@@ -141,7 +157,7 @@ export const MobileBottomNav = () => {
       transition: 'color .18s ease, transform .12s ease, background-color .25s cubic-bezier(.16,1,.3,1), padding .25s cubic-bezier(.16,1,.3,1), border-radius .25s cubic-bezier(.16,1,.3,1)',
       '&:active': { transform: 'scale(.94)' },
       // Pill da tab ativa (polish 10/26): fundo teal translúcido + padding generoso.
-      ...(on ? { background: NAV_PILL.bg, padding: NAV_PILL.padding, borderRadius: NAV_PILL.radius, alignSelf: 'stretch' } : {}),
+      ...(on ? { background: NAV_PILL.bg, padding: '6px 2px', borderRadius: NAV_PILL.radius, alignSelf: 'stretch' } : {}),
     }}>
       <Box sx={{
         display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -154,20 +170,20 @@ export const MobileBottomNav = () => {
         {on ? <GridViewRoundedIcon /> : <GridViewOutlinedIcon />}
       </Box>
       <Typography sx={{
-        fontSize: 12, // floor de leitura (antes xs:10)
+        fontSize: 11,
         fontWeight: on ? 800 : 500,
         mt: 0.2,
         fontFamily: 'Poppins, sans-serif',
-        letterSpacing: '-0.03em',
+        letterSpacing: '-0.01em',
         textAlign: 'center',
         // FONTE AMPLIADA (27/11/26, Android a 130%): com 'visible' os rótulos invadiam o vizinho
         // ("ExamesConsultas", "AgendaMais"). Agora cada rótulo fica na sua coluna e, se não couber,
         // termina em "…" — o ícone e o nome completo (aria-label) continuam lá.
         overflow: 'hidden',
-        textOverflow: 'ellipsis',
+        textOverflow: 'clip',
         whiteSpace: 'nowrap',
         maxWidth: '100%',
-        px: 0.25,
+        px: 0,
       }}>
         {translate('nav.more')}
       </Typography>
@@ -188,14 +204,16 @@ export const MobileBottomNav = () => {
       zIndex: 1100,
       display: 'flex', justifyContent: 'space-around', alignItems: 'center',
       // Vidro Flutuante 3D (Floating Island Lens):
-      bgcolor: isDark ? 'rgba(18, 28, 28, 0.75)' : 'rgba(255, 255, 255, 0.72)',
-      backdropFilter: 'blur(28px) saturate(200%)',
-      WebkitBackdropFilter: 'blur(28px) saturate(200%)',
+      // Fosco de ALTA opacidade (30/11/26): a 72% o conteúdo atrás "vazava" e brigava com os rótulos.
+      bgcolor: isDark ? 'rgba(18, 28, 28, 0.95)' : 'rgba(255, 255, 255, 0.95)',
+      backdropFilter: 'blur(12px) saturate(160%)',
+      WebkitBackdropFilter: 'blur(12px) saturate(160%)',
       border: '1px solid',
-      borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.7)',
+      borderColor: isDark ? 'rgba(255,255,255,0.10)' : 'rgba(226,232,240,0.8)',
+      // sombra = só o que flutua (design system), mas discreta e neutra — sem halo teal.
       boxShadow: isDark
-        ? '0 12px 36px rgba(0,0,0,0.65), inset 0 1px 0 rgba(255,255,255,0.12)'
-        : '0 12px 36px rgba(32,178,170,0.15), 0 4px 12px rgba(0,0,0,0.04), inset 0 1px 0 rgba(255,255,255,0.85)',
+        ? '0 8px 24px rgba(0,0,0,0.5)'
+        : '0 6px 20px rgba(15,23,42,0.08), 0 1px 3px rgba(15,23,42,0.05)',
     }}>
       {NAV.map((it) => item(it, undefined, active(it.to)))}
       {maisItem(maisActive, () => openDrawer())}

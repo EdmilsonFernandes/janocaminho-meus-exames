@@ -1,3 +1,5 @@
 • Abertura animada agora aparece inteira ao abrir o app.
+• Saúde Mental: CVV no topo, gráfico em ordem e histórico por dia.
+• Agenda: abas inteiras, lembretes mais claros e botões sem corte.
+• Barra inferior com "Agenda" completo e brilho mais suave.
 • Diário de Saúde ajustado em telas grandes e tablets.
-• Melhorias de estabilidade e desempenho.

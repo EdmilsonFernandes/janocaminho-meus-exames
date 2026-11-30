@@ -83,11 +83,12 @@ export const RobotOrb = ({ on, dark }: { on: boolean; dark: boolean }) => {
         '& *, & *::before, & *::after': { animation: 'none !important' },
       },
     }}>
-      {/* 0. BRILHO GEMINI — cópia borrada do gradiente que vaza luz em volta e "respira" */}
+      {/* 0. BRILHO GEMINI — cópia borrada do gradiente que "respira". CONTIDO (30/11/26): antes
+          inset -9 + blur 11 vazava um halo verde largo sobre os cards acima da barra. */}
       <Box sx={{
-        position: 'absolute', inset: -9, borderRadius: '50%',
+        position: 'absolute', inset: -4, borderRadius: '50%',
         background: 'conic-gradient(from 90deg, #20b2aa, #7fe3d8, #d4a574, #5fc9c3, #20b2aa)',
-        filter: 'blur(11px)', opacity: on ? 1 : 0.8,
+        filter: 'blur(6px)', opacity: on ? 0.75 : 0.45,
         animation: `dxOrbGlow ${on ? 4 : 9}s ease-in-out infinite`,
       }} />
       {/* 2. halo — duas ondas defasadas */}
@@ -104,7 +105,7 @@ export const RobotOrb = ({ on, dark }: { on: boolean; dark: boolean }) => {
         position: 'absolute', inset: -4, borderRadius: '50%',
         background: 'conic-gradient(from 0deg, #20b2aa, #8ff0e4, #e8b887, #20b2aa 55%, #5fc9c3 80%, #20b2aa)',
         filter: on ? 'saturate(1.25) brightness(1.05)' : 'none',
-        boxShadow: on ? '0 0 22px rgba(32,178,170,.65)' : '0 8px 22px rgba(32,178,170,.42), 0 2px 6px rgba(32,178,170,.25)',
+        boxShadow: on ? '0 0 12px rgba(32,178,170,.42)' : '0 4px 10px rgba(32,178,170,.26), 0 1px 3px rgba(15,23,42,.12)',
         animation: `dxOrbSpin ${on ? 3.2 : 7}s linear infinite`,
         transition: `box-shadow .3s ${EASE}`,
       }} />

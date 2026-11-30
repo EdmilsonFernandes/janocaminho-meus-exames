@@ -96,6 +96,35 @@ const groupOf = (due: string): 'today' | 'tomorrow' | 'week' | 'later' => {
   return 'later';
 };
 
+/** Cabeçalho de subseção (30/11/26): no celular título + descrição em 100% e o botão em LARGURA
+ *  TOTAL logo abaixo (antes o botão espremido ao lado do título quebrava em "Novo / Lembret / e").
+ *  Do md em diante o botão volta para a direita. */
+const SectionHead = ({ title, subtitle, actionLabel, actionIcon, onAction, color, hover }: {
+  title: string; subtitle?: string; actionLabel: string; actionIcon: ReactElement; onAction: () => void; color: string; hover: string;
+}) => (
+  <Stack direction={{ xs: 'column', md: 'row' }} alignItems={{ xs: 'stretch', md: 'center' }} justifyContent="space-between" spacing={{ xs: 1.25, md: 2 }} sx={{ mb: 2 }}>
+    <Box sx={{ minWidth: 0 }}>
+      <Typography sx={{ fontWeight: 800, fontSize: 17, fontFamily: 'Poppins, sans-serif', lineHeight: 1.25 }}>{title}</Typography>
+      {subtitle && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.4, mt: 0.25 }}>{subtitle}</Typography>
+      )}
+    </Box>
+    <Button
+      variant="contained"
+      onClick={onAction}
+      startIcon={actionIcon}
+      sx={{
+        width: { xs: '100%', md: 'auto' }, minHeight: 44, flexShrink: 0, px: 2.25,
+        borderRadius: '12px', textTransform: 'none', fontWeight: 700, fontSize: 14, whiteSpace: 'nowrap',
+        bgcolor: color, color: '#fff', boxShadow: 'none',
+        '&:hover': { bgcolor: hover, boxShadow: 'none' },
+      }}
+    >
+      {actionLabel}
+    </Button>
+  </Stack>
+);
+
 export const RemindersPage = () => {
   const [pid] = useSelectedPatient();
   const navigate = useNavigate();
@@ -374,14 +403,6 @@ export const RemindersPage = () => {
   const currentTab: 'hoje' | 'consultas' | 'medicamentos' | 'lembretes' =
     tabParam || ((hojeCount > 0 || (landedHojeRef.current != null && landedHojeRef.current === pid)) ? 'hoje'
       : consultations.length > 0 ? 'consultas' : routineList.length > 0 ? 'lembretes' : medications.length > 0 ? 'medicamentos' : 'consultas');
-
-  // Com 4 abas a barra rola por dentro em 390px. Sem isto, quem chega por `?tab=lembretes`
-  // (notificação) via a aba ATIVA cortada na borda. Mexe só no scroll da barra, nunca no da página.
-  useEffect(() => {
-    const bar = document.querySelector<HTMLElement>('[data-agenda-tabs]');
-    const el = bar?.children[['hoje', 'consultas', 'medicamentos', 'lembretes'].indexOf(currentTab)] as HTMLElement | undefined;
-    if (bar && el) bar.scrollLeft = el.offsetLeft - (bar.clientWidth - el.offsetWidth) / 2;
-  }, [currentTab]);
 
   // Poll doctorInRoom (5s) — espelha o poll do Teleconsulta.tsx para o paciente
   // que está em OUTRA página: só teleconsultas não-done na janela da consulta
@@ -1178,7 +1199,7 @@ export const RemindersPage = () => {
                 borderRadius: '12px',
                 bgcolor: 'rgba(217,119,6,0.12)',
                 color: '#d97706',
-                display: 'grid',
+                display: { xs: 'none', sm: 'grid' }, // celular: o espaço vai p/ o nome do remédio
                 placeItems: 'center',
                 flexShrink: 0,
               }}
@@ -1198,7 +1219,8 @@ export const RemindersPage = () => {
               <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mt: 0.5 }}>
                 <AccessTimeIcon sx={{ fontSize: 14, color: 'text.secondary' }} />
                 <Typography variant="caption" color="text.secondary">
-                  Horário programado: {fmtDate(r.dueDate)}
+                  {fmtDate(r.dueDate)}
+                  {!r.done && new Date(r.dueDate) < now && <Box component="span" sx={{ color: '#e11d48', fontWeight: 700 }}> · Atrasado</Box>}
                 </Typography>
               </Stack>
             </Box>
@@ -1213,7 +1235,10 @@ export const RemindersPage = () => {
                 textTransform: 'none',
                 fontWeight: 800,
                 fontSize: 12,
-                px: 1.75,
+                px: 1.5,
+                minHeight: 40,
+                whiteSpace: 'nowrap',
+                flexShrink: 0,
                 bgcolor: r.done ? 'transparent' : '#d97706',
                 color: r.done ? 'text.secondary' : '#fff',
                 borderColor: r.done ? 'divider' : 'transparent',
@@ -1223,7 +1248,7 @@ export const RemindersPage = () => {
               {r.done ? 'Tomado' : 'Tomar dose'}
             </Button>
 
-            <IconButton size="small" onClick={async () => { if (await confirmDialog({ title: 'Excluir horário', message: `Apagar lembrete "${r.title}"?`, confirmLabel: 'Excluir' })) del(r); }} sx={{ color: 'text.disabled', '&:hover': { color: 'error.main' } }}>
+            <IconButton aria-label={`Excluir horário "${r.title}"`} onClick={async () => { if (await confirmDialog({ title: 'Excluir horário', message: `Apagar lembrete "${r.title}"?`, confirmLabel: 'Excluir' })) del(r); }} sx={{ width: 44, height: 44, flexShrink: 0, ml: '0 !important', color: 'text.disabled', '@media (hover: hover)': { '&:hover': { color: 'error.main' } } }}>
               <DeleteIcon fontSize="small" />
             </IconButton>
           </Stack>
@@ -1233,12 +1258,18 @@ export const RemindersPage = () => {
   };
 
   // 3. RENDERIZADOR DE LEMBRETE DE ROTINA / EXAMES (Tarefas de Saúde)
+  // 30/11/26 — 3 linhas escaneáveis no lugar de até 6 selos empilhados:
+  //  1) caixa de concluir + título + categoria discreta + lixeira
+  //  2) data/hora + situação na mesma linha ("• Atrasado" em vermelho / "• em 2 dias")
+  //  3) rodapé: "🔔 3 avisos configurados · Não repete"
   const renderRoutineCard = (r: any) => {
     const isPast = new Date(r.dueDate) < now;
     const isOverdue = isPast && !r.done;
     const ta = timeAgo(r.dueDate);
     const tm = typeMeta(r.type);
     const rl = recurLabel(r.recurrence);
+    const nOffsets = Array.isArray(r.notifyOffsetsMin) ? r.notifyOffsetsMin.length : 0;
+    const offsetsTitle = nOffsets ? r.notifyOffsetsMin.map((o: number) => offsetShort(o)).join(', ') : '';
 
     return (
       <Card
@@ -1246,49 +1277,52 @@ export const RemindersPage = () => {
         variant="outlined"
         sx={{
           borderRadius: '16px',
-          borderColor: isOverdue ? '#ef4444' : 'divider',
-          bgcolor: isOverdue ? 'rgba(239,68,68,.03)' : r.done ? 'rgba(0,0,0,.02)' : 'background.paper',
-          transition: 'all .2s ease',
+          borderColor: isOverdue ? 'rgba(225,29,72,.35)' : 'divider',
+          bgcolor: r.done ? 'rgba(0,0,0,.02)' : 'background.paper',
           opacity: r.done ? 0.72 : 1,
-          '&:hover': { boxShadow: '0 4px 14px rgba(0,0,0,.05)', transform: 'translateY(-1px)' },
         }}
       >
-        <CardContent sx={{ py: 1.5, px: 2, '&:last-child': { pb: 1.5 } }}>
-          <Stack direction="row" alignItems="flex-start" spacing={1.25}>
-            <Checkbox checked={!!r.done} onChange={() => toggle(r)} sx={{ p: 0.5, color: 'text.disabled', '&.Mui-checked': { color: (t) => tealText(t.palette.mode) } }} />
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap">
-                {tm && (
-                  <Chip size="small" icon={tm.icon} label={tm.l} sx={{ height: 22, fontSize: 12, fontWeight: 800, bgcolor: `${tm.color}14`, color: tm.color, '& .MuiChip-icon': { color: tm.color }, borderRadius: '6px' }} />
-                )}
-                <Typography sx={{ fontWeight: 700, fontSize: 14.5, textDecoration: r.done ? 'line-through' : 'none', color: r.done ? 'text.secondary' : 'text.primary' }}>
+        <CardContent sx={{ py: 1, pl: 0.5, pr: 0.5, '&:last-child': { pb: 1.25 } }}>
+          <Stack direction="row" alignItems="flex-start" spacing={0.25}>
+            <Checkbox
+              checked={!!r.done}
+              onChange={() => toggle(r)}
+              inputProps={{ 'aria-label': r.done ? `Desmarcar "${r.title}"` : `Marcar "${r.title}" como feito` }}
+              sx={{ width: 44, height: 44, flexShrink: 0, color: 'text.disabled', '&.Mui-checked': { color: (t) => tealText(t.palette.mode) } }}
+            />
+            <Box sx={{ flex: 1, minWidth: 0, pt: 1.1 }}>
+              <Stack direction="row" alignItems="center" spacing={0.75} sx={{ minWidth: 0 }}>
+                <Typography sx={{ fontWeight: 700, fontSize: 15, lineHeight: 1.3, minWidth: 0, overflowWrap: 'anywhere', textDecoration: r.done ? 'line-through' : 'none', color: r.done ? 'text.secondary' : 'text.primary' }}>
                   {r.title}
                 </Typography>
-                {rl && (
-                  <Chip size="small" icon={<RepeatIcon sx={{ fontSize: 13 }} />} label={rl} sx={{ height: 22, fontSize: 12, fontWeight: 700, bgcolor: 'action.hover', color: 'text.secondary', borderRadius: '6px' }} />
-                )}
-                {ta && !isPast && (
-                  <Chip size="small" label={ta} sx={{ height: 22, fontSize: 12, fontWeight: 800, bgcolor: 'rgba(32,178,170,.12)', color: (t) => tealText(t.palette.mode), borderRadius: '6px' }} />
-                )}
-                {isOverdue && (
-                  <Chip size="small" label="Atrasado" color="error" sx={{ height: 22, fontSize: 12, fontWeight: 800, borderRadius: '6px' }} />
+                {tm && (
+                  <Box component="span" sx={{ flexShrink: 0, fontSize: 11.5, fontWeight: 700, px: 0.85, py: 0.2, borderRadius: '6px', bgcolor: `${tm.color}14`, color: tm.color, whiteSpace: 'nowrap' }}>
+                    {tm.l}
+                  </Box>
                 )}
               </Stack>
 
-              <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mt: 0.5 }}>
-                <AccessTimeIcon sx={{ fontSize: 13, color: 'text.secondary' }} />
-                <Typography variant="caption" color="text.secondary">{fmtDate(r.dueDate)}</Typography>
-              </Stack>
+              <Typography sx={{ mt: 0.35, fontSize: 13, color: 'text.secondary', lineHeight: 1.35 }}>
+                {fmtDate(r.dueDate)}
+                {isOverdue && <Box component="span" sx={{ color: '#e11d48', fontWeight: 700 }}> · Atrasado</Box>}
+                {!isOverdue && !r.done && ta && !isPast && <Box component="span" sx={{ color: (t) => tealText(t.palette.mode), fontWeight: 700 }}> · {ta}</Box>}
+                {r.done && <Box component="span" sx={{ fontWeight: 700 }}> · Feito</Box>}
+              </Typography>
 
-              {Array.isArray(r.notifyOffsetsMin) && r.notifyOffsetsMin.length > 0 && (
-                <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ mt: 0.75 }}>
-                  <BellIcon sx={{ fontSize: 13, color: 'text.disabled', mt: 0.25 }} />
-                  {r.notifyOffsetsMin.map((o: number) => <Chip key={o} size="small" variant="outlined" label={offsetShort(o)} sx={{ height: 22, fontSize: 12, borderColor: 'divider', borderRadius: '6px' }} />)}
-                </Stack>
-              )}
+              <Stack direction="row" alignItems="center" spacing={0.5} sx={{ mt: 0.5, color: 'text.secondary' }} title={offsetsTitle || undefined}>
+                <BellIcon sx={{ fontSize: 13, opacity: 0.7 }} />
+                <Typography sx={{ fontSize: 12, lineHeight: 1.3 }}>
+                  {nOffsets === 0 ? 'Sem aviso' : nOffsets === 1 ? `1 aviso (${offsetsTitle})` : `${nOffsets} avisos configurados`}
+                  {' · '}{rl ?? 'Não repete'}
+                </Typography>
+              </Stack>
             </Box>
 
-            <IconButton size="small" onClick={async () => { if (await confirmDialog({ title: 'Excluir lembrete', message: `Apagar "${r.title}"?`, confirmLabel: 'Excluir' })) del(r); }} sx={{ color: 'text.disabled', '&:hover': { color: 'error.main' } }}>
+            <IconButton
+              aria-label={`Excluir "${r.title}"`}
+              onClick={async () => { if (await confirmDialog({ title: 'Excluir lembrete', message: `Apagar "${r.title}"?`, confirmLabel: 'Excluir' })) del(r); }}
+              sx={{ width: 44, height: 44, flexShrink: 0, color: 'text.disabled', '@media (hover: hover)': { '&:hover': { color: 'error.main' } } }}
+            >
               <DeleteIcon fontSize="small" />
             </IconButton>
           </Stack>
@@ -1314,135 +1348,75 @@ export const RemindersPage = () => {
         : renderRoutineCard(it.r);
 
   return (
-    <PageContainer width="content" sx={{ pb: { xs: 10, sm: 5 } }}>
+    <PageContainer width="content" sx={{ pb: { xs: 14, sm: 5 } }}>
       <PageHeader
         icon={<EventAvailableIcon />}
         title="Agenda e Compromissos"
         subtitle="Consultas médicas, horários de remédios e lembretes de exames organizados com precisão."
       />
 
-      {/* ABAS SEGMENTADAS DE CLASSE MÉDICA (Consultas vs Medicamentos vs Lembretes) */}
+      {/* ABAS (30/11/26): controle segmentado de 4 colunas IGUAIS — cabe inteiro em 360px, sem
+          rolagem nem aba cortada. Contador compacto embaixo do rótulo no celular (ao lado no sm+);
+          bolinha vermelha = tem item atrasado naquela aba. isolation: nada de fora vaza por cima. */}
       <Box
-        data-agenda-tabs=""
+        role="tablist"
+        aria-label="Seções da agenda"
         sx={{
           mb: 3,
           p: 0.5,
           borderRadius: '16px',
-          bgcolor: (t) => t.palette.mode === 'dark' ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.03)',
-          border: '1px solid',
-          borderColor: (t) => t.palette.mode === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)',
-          display: 'flex',
-          gap: { xs: 0.5, sm: 0.75 },
-          // 4 abas em 390px: se não couberem, rola SÓ a barra (nunca a página).
-          overflowX: 'auto',
-          scrollbarWidth: 'none',
-          '&::-webkit-scrollbar': { display: 'none' },
+          bgcolor: (t) => t.palette.mode === 'dark' ? 'rgba(255,255,255,0.05)' : 'rgba(15,23,42,0.045)',
+          display: 'grid',
+          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+          gap: 0.5,
+          position: 'relative',
+          isolation: 'isolate',
+          zIndex: 1,
         }}
       >
-        <Button
-          onClick={() => setTab('hoje')}
-          startIcon={<TodayIcon sx={{ display: { xs: 'none', sm: 'inline-flex' } }} />}
-          sx={{
-            flex: '1 0 auto',
-            minHeight: 44,
-            py: 1,
-            px: { xs: 1, sm: 1.5 },
-            borderRadius: '12px',
-            textTransform: 'none',
-            fontWeight: 800,
-            fontSize: { xs: 12, sm: 13.5 },
-            whiteSpace: 'nowrap',
-            minWidth: 0,
-            bgcolor: currentTab === 'hoje' ? '#0f766e' : 'transparent',
-            color: currentTab === 'hoje' ? '#fff' : 'text.secondary',
-            boxShadow: currentTab === 'hoje' ? '0 4px 14px rgba(15,118,110,.3)' : 'none',
-            '&:hover': {
-              bgcolor: currentTab === 'hoje' ? '#115e59' : 'action.hover',
-            },
-          }}
-        >
-          Hoje ({hojeCount})
-        </Button>
-
-        <Button
-          onClick={() => setTab('consultas')}
-          startIcon={<VideocamIcon sx={{ display: { xs: 'none', sm: 'inline-flex' } }} />}
-          sx={{
-            flex: '1 0 auto',
-            minHeight: 44,
-            py: 1,
-            px: { xs: 0.75, sm: 1.5 },
-            borderRadius: '12px',
-            textTransform: 'none',
-            fontWeight: 800,
-            fontSize: { xs: 12, sm: 13.5 },
-            whiteSpace: 'nowrap',
-            minWidth: 0,
-            bgcolor: currentTab === 'consultas' ? (t) => t.palette.mode === 'dark' ? '#178f89' : '#0d9488' : 'transparent',
-            color: currentTab === 'consultas' ? '#fff' : 'text.secondary',
-            boxShadow: currentTab === 'consultas' ? '0 4px 14px rgba(13,148,136,.3)' : 'none',
-            '&:hover': {
-              bgcolor: currentTab === 'consultas' ? (t) => t.palette.mode === 'dark' ? '#147b76' : '#0b7a70' : 'action.hover',
-            },
-          }}
-        >
-          Consultas ({consultations.length})
-        </Button>
-
-        <Button
-          onClick={() => setTab('medicamentos')}
-          startIcon={<MedicationIcon sx={{ display: { xs: 'none', sm: 'inline-flex' } }} />}
-          sx={{
-            flex: '1 0 auto',
-            minHeight: 44,
-            py: 1,
-            px: { xs: 0.75, sm: 1.5 },
-            borderRadius: '12px',
-            textTransform: 'none',
-            fontWeight: 800,
-            fontSize: { xs: 12, sm: 13.5 },
-            whiteSpace: 'nowrap',
-            minWidth: 0,
-            bgcolor: currentTab === 'medicamentos' ? '#d97706' : 'transparent',
-            color: currentTab === 'medicamentos' ? '#fff' : 'text.secondary',
-            boxShadow: currentTab === 'medicamentos' ? '0 4px 14px rgba(217,119,6,.3)' : 'none',
-            '&:hover': {
-              bgcolor: currentTab === 'medicamentos' ? '#b45309' : 'action.hover',
-            },
-          }}
-        >
-          <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
-            {`Medicamentos (${medications.length})`}
-          </Box>
-          <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>
-            {`Remédios (${medications.length})`}
-          </Box>
-        </Button>
-
-        <Button
-          onClick={() => setTab('lembretes')}
-          startIcon={<BellIcon sx={{ display: { xs: 'none', sm: 'inline-flex' } }} />}
-          sx={{
-            flex: '1 0 auto',
-            minHeight: 44,
-            py: 1,
-            px: { xs: 0.75, sm: 1.5 },
-            borderRadius: '12px',
-            textTransform: 'none',
-            fontWeight: 800,
-            fontSize: { xs: 12, sm: 13.5 },
-            whiteSpace: 'nowrap',
-            minWidth: 0,
-            bgcolor: currentTab === 'lembretes' ? '#0284c7' : 'transparent',
-            color: currentTab === 'lembretes' ? '#fff' : 'text.secondary',
-            boxShadow: currentTab === 'lembretes' ? '0 4px 14px rgba(2,132,199,.3)' : 'none',
-            '&:hover': {
-              bgcolor: currentTab === 'lembretes' ? '#0369a1' : 'action.hover',
-            },
-          }}
-        >
-          Lembretes ({routineList.length})
-        </Button>
+        {([
+          { key: 'hoje', label: 'Hoje', icon: <TodayIcon />, count: hojeCount, late: hojeOverdue.length > 0, bg: '#0f766e', hover: '#115e59' },
+          { key: 'consultas', label: 'Consultas', icon: <VideocamIcon />, count: consultations.length, late: false, bg: '#0d9488', hover: '#0b7a70' },
+          { key: 'medicamentos', label: 'Remédios', icon: <MedicationIcon />, count: medications.length, late: overdueMeds.length > 0, bg: '#d97706', hover: '#b45309' },
+          { key: 'lembretes', label: 'Lembretes', icon: <BellIcon />, count: routineList.length, late: overdueRoutine.length > 0, bg: '#0284c7', hover: '#0369a1' },
+        ] as const).map((tb) => {
+          const on = currentTab === tb.key;
+          return (
+            <Button
+              key={tb.key}
+              role="tab"
+              aria-selected={on}
+              aria-label={`${tb.label}: ${tb.count}${tb.late ? ', com atrasado' : ''}`}
+              onClick={() => setTab(tb.key)}
+              sx={{
+                minWidth: 0,
+                minHeight: 52,
+                px: 0.5,
+                py: 0.75,
+                borderRadius: '12px',
+                textTransform: 'none',
+                display: 'flex',
+                flexDirection: { xs: 'column', sm: 'row' },
+                gap: { xs: 0.1, sm: 0.75 },
+                lineHeight: 1.15,
+                bgcolor: on ? tb.bg : 'transparent',
+                color: on ? '#fff' : 'text.secondary',
+                boxShadow: on ? '0 2px 8px rgba(15,23,42,.14)' : 'none',
+                '@media (hover: hover)': { '&:hover': { bgcolor: on ? tb.hover : 'action.hover' } },
+                '& .MuiSvgIcon-root': { display: { xs: 'none', sm: 'inline-flex' }, fontSize: 18 },
+              }}
+            >
+              {tb.icon}
+              <Box component="span" sx={{ fontWeight: 800, fontSize: { xs: 12.5, sm: 13.5 }, whiteSpace: 'nowrap', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {tb.label}
+              </Box>
+              <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5, fontSize: { xs: 11, sm: 12 }, fontWeight: 700, opacity: on ? 0.92 : 0.8, whiteSpace: 'nowrap' }}>
+                {tb.late && <Box component="span" aria-hidden sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: on ? '#fecaca' : '#e11d48', flexShrink: 0 }} />}
+                {tb.count}
+              </Box>
+            </Button>
+          );
+        })}
       </Box>
 
       {/* §13: "Sua consulta começa em 5 minutos" — banner discreto em TODAS as abas
@@ -1485,63 +1459,72 @@ export const RemindersPage = () => {
             </Typography>
           </Box>
 
+          {/* Pendências antigas (fora da janela de 7 dias): alerta rosa CLICÁVEL que leva à aba certa —
+              em qualquer estado da aba (antes só aparecia como texto solto no vazio). */}
+          {(oldOverdueRoutineCount > 0 || oldOverdueMedsCount > 0) && (
+            <Stack spacing={1} sx={{ mb: 2 }}>
+              {([
+                oldOverdueRoutineCount > 0 && { n: oldOverdueRoutineCount, one: '1 lembrete atrasado há mais de 7 dias', many: `${oldOverdueRoutineCount} lembretes atrasados há mais de 7 dias`, tab: 'lembretes' as const },
+                oldOverdueMedsCount > 0 && { n: oldOverdueMedsCount, one: '1 remédio atrasado há mais de 7 dias', many: `${oldOverdueMedsCount} remédios atrasados há mais de 7 dias`, tab: 'medicamentos' as const },
+              ].filter(Boolean) as { n: number; one: string; many: string; tab: 'lembretes' | 'medicamentos' }[]).map((x) => (
+                <Box
+                  key={x.tab}
+                  component="button"
+                  type="button"
+                  onClick={() => { hapticLight(); setTab(x.tab); }}
+                  sx={{
+                    width: '100%', minHeight: 48, px: 1.75, py: 1.1, font: 'inherit', textAlign: 'left', cursor: 'pointer',
+                    display: 'flex', alignItems: 'center', gap: 1.25, borderRadius: '12px',
+                    border: '1px solid', borderColor: (t) => t.palette.mode === 'dark' ? 'rgba(251,113,133,.35)' : '#fecdd3',
+                    bgcolor: (t) => t.palette.mode === 'dark' ? 'rgba(225,29,72,.12)' : '#fff1f2',
+                    color: (t) => t.palette.mode === 'dark' ? '#fda4af' : '#9f1239',
+                    '&:focus-visible': { outline: '2px solid #e11d48', outlineOffset: 2 },
+                  }}
+                >
+                  <HourglassEmptyIcon sx={{ fontSize: 18, flexShrink: 0 }} />
+                  <Box component="span" sx={{ flex: 1, minWidth: 0, fontSize: 13.5, fontWeight: 700, lineHeight: 1.35 }}>{x.n === 1 ? x.one : x.many}</Box>
+                  <ArrowForwardIcon sx={{ fontSize: 16, flexShrink: 0 }} />
+                </Box>
+              ))}
+            </Stack>
+          )}
+
           {hojeGroups.length === 0 ? (
             <Frame className="mb-6 w-full">
-              <FramePanel className="flex flex-col items-center py-7 text-center">
+              <FramePanel className="flex flex-col items-center py-6 text-center">
                 <IconTile tone="primary" size="lg" className="mb-3">
                   <CheckCircleOutlineIcon sx={{ fontSize: 24 }} />
                 </IconTile>
                 <Typography sx={{ fontWeight: 800, fontSize: 16.5, mb: 0.5, fontFamily: 'Poppins, sans-serif' }}>
                   Nada para hoje.
                 </Typography>
-                <Typography color="text.secondary" sx={{ mb: 2, maxWidth: 380, mx: 'auto', fontSize: 13.5, lineHeight: 1.5 }}>
+                <Typography color="text.secondary" sx={{ mb: nextUp ? 2 : 0, maxWidth: 380, mx: 'auto', fontSize: 13.5, lineHeight: 1.5 }}>
                   Sem consultas, remédios ou lembretes pendentes para hoje.
                 </Typography>
-                <Stack spacing={1} alignItems="center" sx={{ width: '100%' }}>
-                  {nextUp && nextUpTab && (
-                    <Button
-                      variant="outlined"
-                      onClick={() => { hapticLight(); setTab(nextUpTab); }}
-                      endIcon={<ArrowForwardIcon sx={{ fontSize: 16 }} />}
-                      sx={{
-                        minHeight: 44,
-                        maxWidth: '100%',
-                        borderRadius: '12px',
-                        textTransform: 'none',
-                        fontWeight: 700,
-                        fontSize: 13,
-                        lineHeight: 1.35,
-                        textAlign: 'left',
-                        px: 2,
-                        borderColor: 'rgba(32,178,170,0.4)',
-                        color: (t) => tealText(t.palette.mode),
-                        '&:hover': { bgcolor: 'rgba(32,178,170,0.06)', borderColor: '#20b2aa' },
-                      }}
-                    >
-                      <Box component="span" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                        Próximo: {nextUpTitle} — {fmtNextWhen(nextUp.r.dueDate)}
-                      </Box>
-                    </Button>
-                  )}
-                  {oldOverdueRoutineCount > 0 && (
-                    <Button
-                      size="small"
-                      onClick={() => { hapticLight(); setTab('lembretes'); }}
-                      sx={{ minHeight: 44, borderRadius: '12px', textTransform: 'none', fontWeight: 700, fontSize: 12.5, color: 'text.secondary' }}
-                    >
-                      {oldOverdueRoutineCount === 1 ? '1 lembrete atrasado há mais de 7 dias' : `${oldOverdueRoutineCount} lembretes atrasados há mais de 7 dias`}
-                    </Button>
-                  )}
-                  {oldOverdueMedsCount > 0 && (
-                    <Button
-                      size="small"
-                      onClick={() => { hapticLight(); setTab('medicamentos'); }}
-                      sx={{ minHeight: 44, borderRadius: '12px', textTransform: 'none', fontWeight: 700, fontSize: 12.5, color: 'text.secondary' }}
-                    >
-                      {oldOverdueMedsCount === 1 ? '1 remédio atrasado há mais de 7 dias' : `${oldOverdueMedsCount} remédios atrasados há mais de 7 dias`}
-                    </Button>
-                  )}
-                </Stack>
+                {nextUp && nextUpTab && (
+                  /* Próximo compromisso em DESTAQUE (card teal clicável) — era um botão de contorno. */
+                  <Box
+                    component="button"
+                    type="button"
+                    onClick={() => { hapticLight(); setTab(nextUpTab); }}
+                    sx={{
+                      width: '100%', maxWidth: 420, mx: 'auto', p: 1.5, font: 'inherit', textAlign: 'left', cursor: 'pointer',
+                      display: 'flex', alignItems: 'center', gap: 1.25, borderRadius: '14px',
+                      border: '1px solid', borderColor: 'rgba(32,178,170,.35)', bgcolor: 'rgba(32,178,170,.08)', color: 'text.primary',
+                      '&:focus-visible': { outline: '2px solid #20b2aa', outlineOffset: 2 },
+                    }}
+                  >
+                    <Box sx={{ width: 40, height: 40, borderRadius: '12px', bgcolor: 'rgba(32,178,170,.16)', color: (t) => tealText(t.palette.mode), display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+                      {nextUp.kind === 'consulta' ? <VideocamIcon sx={{ fontSize: 20 }} /> : nextUp.kind === 'remedio' ? <MedicationIcon sx={{ fontSize: 20 }} /> : <BellIcon sx={{ fontSize: 20 }} />}
+                    </Box>
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Typography sx={{ fontSize: 11.5, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '.05em', color: (t) => tealText(t.palette.mode) }}>Próximo</Typography>
+                      <Typography sx={{ fontWeight: 700, fontSize: 14.5, lineHeight: 1.3, overflowWrap: 'anywhere' }}>{nextUpTitle}</Typography>
+                      <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>{fmtNextWhen(nextUp.r.dueDate)}</Typography>
+                    </Box>
+                    <ArrowForwardIcon sx={{ fontSize: 18, color: 'text.secondary', flexShrink: 0 }} />
+                  </Box>
+                )}
               </FramePanel>
             </Frame>
           ) : (
@@ -1562,36 +1545,15 @@ export const RemindersPage = () => {
       {/* CONTEÚDO DA ABA 1: CONSULTAS & TELEMEDICINA */}
       {currentTab === 'consultas' && (
         <Box>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" spacing={1.5} sx={{ mb: 2 }}>
-            <Box sx={{ minWidth: 0, flex: 1 }}>
-              <Typography sx={{ fontWeight: 800, fontSize: 17, fontFamily: 'Poppins, sans-serif', lineHeight: 1.2 }}>
-                Minhas Consultas
-              </Typography>
-              <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.35, mt: 0.25 }}>
-                Teleconsultas por vídeo e consultas presenciais registradas
-              </Typography>
-            </Box>
-            <Button
-              variant="contained"
-              size="small"
-              onClick={() => { hapticLight(); navigate('/consultas', { state: { tab: 'minhas' } }); }}
-              startIcon={<MedicalServicesIcon sx={{ fontSize: 16 }} />}
-              sx={{
-                borderRadius: '12px',
-                textTransform: 'none',
-                fontWeight: 800,
-                bgcolor: '#0f766e',
-                px: 1.75,
-                py: 0.85,
-                whiteSpace: 'nowrap',
-                flexShrink: 0,
-                boxShadow: '0 4px 12px rgba(15,118,110,0.22)',
-                '&:hover': { bgcolor: '#115e59' },
-              }}
-            >
-              + Anotar consulta
-            </Button>
-          </Stack>
+          <SectionHead
+            title="Minhas Consultas"
+            subtitle="Teleconsultas por vídeo e consultas presenciais registradas"
+            actionLabel="Anotar consulta"
+            actionIcon={<MedicalServicesIcon sx={{ fontSize: 18 }} />}
+            onAction={() => { hapticLight(); navigate('/consultas', { state: { tab: 'minhas' } }); }}
+            color="#0f766e"
+            hover="#115e59"
+          />
 
           {/* Sub-abas de Clareza (System Design): Próximas vs Histórico */}
           <Stack direction="row" spacing={1} sx={{ mb: 2.5 }}>
@@ -1759,61 +1721,42 @@ export const RemindersPage = () => {
       {/* CONTEÚDO DA ABA 2: MEDICAMENTOS */}
       {currentTab === 'medicamentos' && (
         <Box>
-          {/* Banner conectando à Central Completa de Medicamentos */}
-          <Card
+          {/* Central de Medicamentos (30/11/26): banner COMPACTO de 1 linha — o card gigante empurrava
+              os horários para baixo da barra inferior. */}
+          <Box
+            component="button"
+            type="button"
+            onClick={() => navigate('/medicamentos')}
+            aria-label="Abrir a Central de Medicamentos: bulas, interações e preços"
             sx={{
-              mb: 3,
-              borderRadius: '20px',
-              background: 'linear-gradient(135deg, #78350f 0%, #b45309 50%, #d97706 100%)',
-              color: '#fff',
-              boxShadow: '0 8px 24px rgba(217,119,6,.25)',
+              width: '100%', mb: 2.5, p: 1.75, border: 0, cursor: 'pointer', textAlign: 'left', font: 'inherit',
+              borderRadius: '14px', color: '#fff',
+              background: 'linear-gradient(90deg, #b45309 0%, #d97706 100%)',
+              display: 'flex', alignItems: 'center', gap: 1.5, minHeight: 56,
+              '@media (hover: hover)': { '&:hover': { filter: 'brightness(1.05)' } },
+              '&:focus-visible': { outline: '2px solid #fde68a', outlineOffset: 2 },
             }}
           >
-            <CardContent sx={{ py: 2.25, px: 2.5 }}>
-              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2} alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between">
-                <Box>
-                  <Typography sx={{ fontWeight: 800, fontSize: 16, mb: 0.5 }}>
-                    Central de Medicamentos & Receitas
-                  </Typography>
-                  <Typography sx={{ fontSize: 13, opacity: 0.9, maxWidth: 520, lineHeight: 1.4 }}>
-                    Consulte bulas completas, interações contraindicadas e compare preços em 9 redes de farmácias com desconto.
-                  </Typography>
-                </Box>
-                <Button
-                  variant="contained"
-                  onClick={() => navigate('/medicamentos')}
-                  endIcon={<ArrowForwardIcon />}
-                  sx={{
-                    bgcolor: '#fff',
-                    color: '#78350f',
-                    borderRadius: '999px',
-                    fontWeight: 800,
-                    textTransform: 'none',
-                    px: 2.5,
-                    whiteSpace: 'nowrap',
-                    '&:hover': { bgcolor: '#fef3c7' },
-                  }}
-                >
-                  Abrir Medicamentos
-                </Button>
-              </Stack>
-            </CardContent>
-          </Card>
+            <Box sx={{ width: 36, height: 36, borderRadius: '10px', bgcolor: 'rgba(255,255,255,.18)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
+              <MedicationIcon sx={{ fontSize: 20 }} />
+            </Box>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography sx={{ fontWeight: 800, fontSize: 14.5, lineHeight: 1.25, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Central de Medicamentos</Typography>
+              <Typography sx={{ fontSize: 12.5, opacity: 0.92, lineHeight: 1.3, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Bulas, interações e preços</Typography>
+            </Box>
+            <Box component="span" sx={{ flexShrink: 0, fontWeight: 800, fontSize: 13, px: 1.5, py: 0.75, borderRadius: '999px', bgcolor: 'rgba(255,255,255,.95)', color: '#78350f', whiteSpace: 'nowrap' }}>
+              Abrir →
+            </Box>
+          </Box>
 
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
-            <Typography sx={{ fontWeight: 800, fontSize: 17, fontFamily: 'Poppins, sans-serif' }}>
-              Horários de Tomar Remédio
-            </Typography>
-            <Button
-              variant="contained"
-              size="small"
-              onClick={() => { setRtype('medicamento'); setFormOpen(true); }}
-              startIcon={<AddAlarmIcon />}
-              sx={{ borderRadius: '999px', textTransform: 'none', fontWeight: 800, bgcolor: '#d97706', '&:hover': { bgcolor: '#b45309' } }}
-            >
-              Adicionar Horário
-            </Button>
-          </Stack>
+          <SectionHead
+            title="Horários de Tomar Remédio"
+            actionLabel="Adicionar horário"
+            actionIcon={<AddAlarmIcon sx={{ fontSize: 18 }} />}
+            onAction={() => { setRtype('medicamento'); setFormOpen(true); }}
+            color="#d97706"
+            hover="#b45309"
+          />
 
           {medications.length === 0 ? (
             <Card variant="outlined" sx={{ borderRadius: '20px', mb: 3, borderStyle: 'dashed', textAlign: 'center', py: 4 }}>
@@ -1872,20 +1815,15 @@ export const RemindersPage = () => {
       {/* CONTEÚDO DA ABA 3: LEMBRETES DE ROTINA & EXAMES */}
       {currentTab === 'lembretes' && (
         <Box>
-          <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
-            <Typography sx={{ fontWeight: 800, fontSize: 17, fontFamily: 'Poppins, sans-serif' }}>
-              Tarefas e Lembretes Preventivos
-            </Typography>
-            <Button
-              variant="contained"
-              size="small"
-              onClick={() => { setRtype('exame'); setFormOpen(true); }}
-              startIcon={<AddAlarmIcon />}
-              sx={{ borderRadius: '999px', textTransform: 'none', fontWeight: 800, bgcolor: '#0284c7', '&:hover': { bgcolor: '#0369a1' } }}
-            >
-              Novo Lembrete
-            </Button>
-          </Stack>
+          <SectionHead
+            title="Tarefas e Lembretes Preventivos"
+            subtitle="Jejum, coleta, resultado de laudo e retornos"
+            actionLabel="Novo lembrete"
+            actionIcon={<AddAlarmIcon sx={{ fontSize: 18 }} />}
+            onAction={() => { setRtype('exame'); setFormOpen(true); }}
+            color="#0284c7"
+            hover="#0369a1"
+          />
 
           {groups.length === 0 ? (
             <Card variant="outlined" sx={{ borderRadius: '20px', mb: 3, borderStyle: 'dashed', textAlign: 'center', py: 4 }}>

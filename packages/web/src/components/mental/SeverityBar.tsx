@@ -41,8 +41,25 @@ export const SeverityBar = ({ type, score, compact = false }: { type: ScreeningT
   const cur = bandOf(type, score);
   const h = compact ? 6 : 8;
 
+  // Selo do nível ancorado acima do marcador. translateX(-pct%) = encosta à esquerda no 0 e à
+  // direita no máximo → nunca estoura a borda do card (30/11/26: rótulos do meio cortavam).
+  const label = cur.short === 'mod. grave' ? 'Mod. grave' : cur.short.charAt(0).toUpperCase() + cur.short.slice(1);
+
   return (
     <Box role="img" aria-label={`Score ${score} de ${max}, faixa ${cur.short}`}>
+      {!compact && (
+        <Box sx={{ position: 'relative', height: 26 }}>
+          <Box sx={{
+            position: 'absolute', bottom: 2, left: `${pct}%`, transform: `translateX(-${pct}%)`,
+            transition: REDUCED ? 'none' : 'left .9s cubic-bezier(.22,1,.36,1), transform .9s cubic-bezier(.22,1,.36,1)',
+            px: 1, py: '2px', borderRadius: '8px', whiteSpace: 'nowrap',
+            fontSize: 12, fontWeight: 800, lineHeight: 1.4, color: 'text.primary',
+            bgcolor: `${cur.color}26`, border: `1px solid ${cur.color}80`,
+          }}>
+            {label}
+          </Box>
+        </Box>
+      )}
       <Box sx={{ position: 'relative', py: compact ? '4px' : '5px' }}>
         <Box sx={{ display: 'flex', gap: '3px', height: h }}>
           {bands.map((b) => {
@@ -65,17 +82,10 @@ export const SeverityBar = ({ type, score, compact = false }: { type: ScreeningT
         }} />
       </Box>
       {!compact && (
-        <Box sx={{ display: 'flex', gap: '3px', mt: 0.5 }}>
-          {bands.map((b) => (
-            <Typography key={b.short} sx={{
-              flex: b.to - b.from + 1, textAlign: 'center', fontSize: 12, lineHeight: 1.3,
-              fontWeight: b === cur ? 800 : 500,
-              color: b === cur ? 'text.primary' : 'text.disabled',
-              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-            }}>
-              {b.short}
-            </Typography>
-          ))}
+        // Só os extremos: os rótulos do meio ("mode…", "mod. …") cortavam no celular.
+        <Box sx={{ display: 'flex', justifyContent: 'space-between', mt: 0.5 }}>
+          <Typography sx={{ fontSize: 12, lineHeight: 1.3, color: 'text.secondary' }}>Mínima</Typography>
+          <Typography sx={{ fontSize: 12, lineHeight: 1.3, color: 'text.secondary' }}>Grave</Typography>
         </Box>
       )}
     </Box>

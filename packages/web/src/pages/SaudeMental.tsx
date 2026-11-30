@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useNotify } from 'react-admin';
 import { celebrateCredits } from '../components/CreditRewardFx';
-import { Box, Button, Chip, CircularProgress, Link, Stack, Typography } from '@mui/material';
+import { Accordion, AccordionDetails, AccordionSummary, Box, Button, ButtonBase, Chip, CircularProgress, Link, Stack, Typography } from '@mui/material';
+import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
+import { buildChartData, groupByDay, isElevated, sortAsc } from '../utils/mental-history';
 import PsychologyIcon from '@mui/icons-material/Psychology';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import VolunteerActivismIcon from '@mui/icons-material/VolunteerActivism';
@@ -100,22 +102,19 @@ export const SaudeMentalPage = () => {
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [pid]);
 
   const items = screeningItems(type);
-  const latest = useMemo(() => ({
-    phq9: [...history].reverse().find((h) => h.type === 'phq9') ?? null,
-    gad7: [...history].reverse().find((h) => h.type === 'gad7') ?? null,
-  }), [history]);
-
-  // Gráfico: uma linha por instrumento no eixo de tempo (dedup por dia, mais recente).
-  const chartData = useMemo(() => {
-    const byDay = new Map<string, { date: string; phq9?: number; gad7?: number }>();
-    for (const h of history) {
-      const key = String(h.createdAt).slice(0, 10);
-      const row = byDay.get(key) ?? { date: fmtDay(h.createdAt) };
-      if (h.type === 'phq9') row.phq9 = h.total; else row.gad7 = h.total;
-      byDay.set(key, row);
-    }
-    return [...byDay.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
+  const latest = useMemo(() => {
+    const desc = sortAsc(history).reverse();
+    return { phq9: desc.find((h) => h.type === 'phq9') ?? null, gad7: desc.find((h) => h.type === 'gad7') ?? null };
   }, [history]);
+  // Curvas visíveis (legenda clicável liga/desliga cada uma).
+  const [hidden, setHidden] = useState<{ phq9: boolean; gad7: boolean }>({ phq9: false, gad7: false });
+  const [histAll, setHistAll] = useState(false);
+  const histDays = useMemo(() => groupByDay(history), [history]);
+  // Aviso do CVV em rosa suave quando o retrato mais recente de algum instrumento é moderado ou acima.
+  const elevated = isElevated(latest.phq9?.severity.key) || isElevated(latest.gad7?.severity.key);
+
+  // Gráfico: um ponto por dia, em ordem CRONOLÓGICA (antes ordenava "dd/mm" como texto → 02/11 antes de 28/09).
+  const chartData = useMemo(() => buildChartData(history), [history]);
 
   const startQuiz = (t: ScreeningType) => {
     setType(t); setAnswers([]); setStep(0); setResult(null); setPicked(null); setPhase('quiz');
@@ -190,12 +189,25 @@ export const SaudeMentalPage = () => {
   }, [history, result]);
 
   return (
-    <PageContainer width="content" sx={{ pb: { xs: 10, sm: 5 } }}>
+    <PageContainer width="content" sx={{ pb: { xs: 14, sm: 5 } }}>
       <PageHeader
         icon={<PsychologyIcon />}
         title="Saúde mental"
         subtitle="PHQ-9 e GAD-7 — questionários validados, 2 minutos cada"
       />
+
+      {/* CVV logo no topo (30/11/26): acolhimento sem precisar rolar. Âmbar suave; rosa suave quando o
+          retrato mais recente é moderado ou acima. Tom acolhedor, nunca alarme. */}
+      <Link href="tel:188" underline="none" aria-label="Precisa conversar agora? Ligar para o CVV, 188, gratuito, 24 horas"
+        sx={{
+          mb: 2, display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 48, px: 1.75, py: 1, borderRadius: '12px',
+          border: '1px solid', fontSize: 14, color: 'text.primary',
+          bgcolor: (th) => elevated ? (th.palette.mode === 'dark' ? 'rgba(244,63,94,.12)' : '#fff1f2') : (th.palette.mode === 'dark' ? 'rgba(245,158,11,.12)' : '#fffbeb'),
+          borderColor: (th) => elevated ? (th.palette.mode === 'dark' ? 'rgba(244,63,94,.35)' : '#fecdd3') : (th.palette.mode === 'dark' ? 'rgba(245,158,11,.35)' : '#fde68a'),
+        }}>
+        <PhoneInTalkIcon sx={{ fontSize: 20, color: elevated ? '#e11d48' : '#b45309', flexShrink: 0 }} />
+        <Box component="span"><strong>Precisa conversar agora? CVV 188</strong> — gratuito, 24h</Box>
+      </Link>
 
       {offline && (
         <AppCard kind="accent" tone="warning" sx={{ mb: 2, p: 2 }}>
@@ -247,7 +259,7 @@ export const SaudeMentalPage = () => {
                         <Stack direction="row" alignItems="baseline" spacing={0.75} sx={{ mt: 2 }} flexWrap="wrap" useFlexGap rowGap={0.5}>
                           <Typography sx={{ fontFamily: 'Poppins, sans-serif', fontWeight: 800, fontSize: 34, lineHeight: 1, letterSpacing: '-0.02em', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', color: (th) => sevColor(last.severity.key)(th.palette.mode) }}>{last.total}</Typography>
                           <Typography sx={{ fontSize: 13, color: 'text.secondary', fontWeight: 600 }}>/{maxScoreOf(t)}</Typography>
-                          <Chip size="small" label={last.severity.label} sx={{ ml: 0.5, height: 22, fontWeight: 800, textTransform: 'capitalize', bgcolor: (th) => `${sevColor(last.severity.key)(th.palette.mode)}1f`, color: (th) => sevColor(last.severity.key)(th.palette.mode) }} />
+                          {/* nível agora no selo acima do marcador da régua (sem duplicar) */}
                           {delta && prev && (
                             <Chip size="small" label={deltaLabel(delta, prev.createdAt)} sx={{ height: 22, fontSize: 12, fontWeight: 800,
                               ...(dTone ? { bgcolor: (th) => `${SEM[dTone][th.palette.mode]}1f`, color: (th) => SEM[dTone][th.palette.mode] } : { bgcolor: 'action.selected', color: 'text.secondary' }) }} />
@@ -258,10 +270,18 @@ export const SaudeMentalPage = () => {
                           Respondido em {fmtDay(last.createdAt)} · próxima janela <strong>{proximaJanela(last.createdAt)}</strong>
                         </Typography>
                         <Box sx={{ flex: 1 }} />
-                        <Button fullWidth variant={due ? 'contained' : 'outlined'} onClick={() => startQuiz(t)}
-                          sx={{ mt: 1.75, textTransform: 'none', fontWeight: 700, borderRadius: '12px' }}>
-                          {due ? 'Refazer agora' : 'Refazer antes da janela'}
-                        </Button>
+                        {/* Janela aberta = ação principal (sólido). Antes da janela = secundário discreto. */}
+                        {due ? (
+                          <Button fullWidth variant="contained" onClick={() => startQuiz(t)}
+                            sx={{ mt: 1.75, minHeight: 44, textTransform: 'none', fontWeight: 700, borderRadius: '12px' }}>
+                            Refazer agora
+                          </Button>
+                        ) : (
+                          <Button fullWidth variant="outlined" size="small" onClick={() => startQuiz(t)}
+                            sx={{ mt: 1.5, minHeight: 44, textTransform: 'none', fontWeight: 600, borderRadius: '12px', color: 'text.secondary', borderColor: 'divider' }}>
+                            Refazer antes da janela
+                          </Button>
+                        )}
                       </>
                     ) : (
                       <>
@@ -278,31 +298,37 @@ export const SaudeMentalPage = () => {
 
           {chartData.length >= 2 && (
             <AppCard sx={{ p: 2.5, mb: 2 }}>
-              <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1.5 }}>
-                <Typography sx={{ fontWeight: 800 }}>Evolução dos scores</Typography>
-                <Stack direction="row" spacing={1.5}>
-                  {[['Humor', '#20b2aa'], ['Ansiedade', '#d4a574']].map(([l, c]) => (
-                    <Stack key={l} direction="row" spacing={0.5} alignItems="center">
-                      <Box sx={{ width: 10, height: 3, borderRadius: 2, bgcolor: c }} />
-                      <Typography sx={{ fontSize: 12, color: 'text.secondary', fontWeight: 600 }}>{l}</Typography>
-                    </Stack>
-                  ))}
-                </Stack>
+              <Typography sx={{ fontWeight: 800 }}>Evolução dos scores</Typography>
+              {/* Legenda = pílulas que ligam/desligam cada curva (sem quebrar palavra). */}
+              <Stack direction="row" useFlexGap flexWrap="wrap" gap={1} sx={{ mt: 1, mb: 1.5 }}>
+                {([['phq9', 'Humor (PHQ-9)', '#20b2aa'], ['gad7', 'Ansiedade (GAD-7)', '#d4a574']] as const).map(([k, l, c]) => {
+                  const on = !hidden[k];
+                  return (
+                    <ButtonBase key={k} onClick={() => setHidden((h) => ({ ...h, [k]: !h[k] }))} aria-pressed={on}
+                      aria-label={`${on ? 'Esconder' : 'Mostrar'} a curva ${l}`}
+                      sx={{ minHeight: 36, px: 1.5, borderRadius: '999px', gap: 0.75, whiteSpace: 'nowrap', fontSize: 13, fontWeight: 700,
+                        border: '1px solid', borderColor: on ? `${c}80` : 'divider', bgcolor: on ? `${c}1a` : 'transparent',
+                        color: on ? 'text.primary' : 'text.disabled', transition: 'all .15s ease' }}>
+                      <Box sx={{ width: 9, height: 9, borderRadius: '50%', bgcolor: on ? c : 'action.disabled' }} />
+                      {l}
+                    </ButtonBase>
+                  );
+                })}
               </Stack>
               <Box sx={{ height: 200 }}>
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={chartData} margin={{ top: 6, right: 12, bottom: 0, left: -18 }}>
-                    <XAxis dataKey="date" tick={{ fontSize: 12 }} stroke="rgba(148,163,184,.6)" />
+                  <LineChart data={chartData} margin={{ top: 6, right: 34, bottom: 0, left: -18 }}>
+                    <XAxis dataKey="date" tick={{ fontSize: 12 }} stroke="rgba(148,163,184,.6)" interval="preserveStartEnd" minTickGap={14} />
                     <YAxis domain={[0, 27]} tick={{ fontSize: 12 }} stroke="rgba(148,163,184,.6)" allowDecimals={false} />
                     <Tooltip contentStyle={{ borderRadius: 12, fontSize: 12 }} />
                     {/* Corte "moderada" (≥10 nos dois instrumentos) — ReferenceLine, NÃO ReferenceArea. */}
-                    <ReferenceLine y={10} stroke="rgba(245,158,11,.5)" strokeDasharray="4 4" />
-                    <Line type="monotone" dataKey="phq9" name="PHQ-9" stroke="#20b2aa" strokeWidth={2.5} connectNulls dot={{ r: 2.5, fill: '#20b2aa', strokeWidth: 0 }} isAnimationActive={!REDUCED_MOTION} animationDuration={700} />
-                    <Line type="monotone" dataKey="gad7" name="GAD-7" stroke="#d4a574" strokeWidth={2.5} connectNulls dot={{ r: 2.5, fill: '#d4a574', strokeWidth: 0 }} isAnimationActive={!REDUCED_MOTION} animationDuration={700} />
+                    <ReferenceLine y={10} stroke="rgba(245,158,11,.55)" strokeDasharray="4 4" label={{ value: '10', position: 'right', fontSize: 11, fontWeight: 700, fill: '#b45309' }} />
+                    <Line type="monotone" dataKey="phq9" name="Humor (PHQ-9)" hide={hidden.phq9} stroke="#20b2aa" strokeWidth={2.5} connectNulls dot={{ r: 2.5, fill: '#20b2aa', strokeWidth: 0 }} isAnimationActive={!REDUCED_MOTION} animationDuration={700} />
+                    <Line type="monotone" dataKey="gad7" name="Ansiedade (GAD-7)" hide={hidden.gad7} stroke="#d4a574" strokeWidth={2.5} connectNulls dot={{ r: 2.5, fill: '#d4a574', strokeWidth: 0 }} isAnimationActive={!REDUCED_MOTION} animationDuration={700} />
                   </LineChart>
                 </ResponsiveContainer>
               </Box>
-              <Typography variant="caption" color="text.secondary">Linha tracejada = limite da faixa moderada (10). Scores menores são melhores.</Typography>
+              <Typography variant="caption" color="text.secondary">Linha tracejada = limite da faixa moderada (10). Scores menores são melhores. Último retrato: {chartData[chartData.length - 1]?.date}.</Typography>
             </AppCard>
           )}
 
@@ -312,42 +338,52 @@ export const SaudeMentalPage = () => {
                 <HistoryIcon sx={{ fontSize: 19, color: 'text.secondary' }} />
                 <Typography sx={{ fontWeight: 800 }}>Histórico</Typography>
               </Stack>
-              {[...history].reverse().slice(0, 8).map((h, i) => (
-                <Stack key={h.id} direction="row" alignItems="center" spacing={1.25}
-                  sx={{ py: 1, borderTop: i ? '1px solid' : 'none', borderColor: 'divider' }}>
-                  <Box sx={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, bgcolor: (th) => sevColor(h.severity.key)(th.palette.mode) }} />
-                  <Typography sx={{ fontSize: 13.5, fontWeight: 700, flex: 1, minWidth: 0 }} noWrap>
-                    {INST[h.type].title} <Box component="span" sx={{ color: 'text.disabled', fontWeight: 500 }}>· {INST[h.type].code}</Box>
-                  </Typography>
-                  <Typography sx={{ fontSize: 12.5, color: 'text.secondary', textTransform: 'capitalize', display: { xs: 'none', sm: 'block' } }}>{h.severity.label}</Typography>
-                  <Typography sx={{ fontSize: 13.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums', minWidth: 44, textAlign: 'right' }}>{h.total}/{maxScoreOf(h.type)}</Typography>
-                  <Typography sx={{ fontSize: 12, color: 'text.disabled', minWidth: 40, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtDay(h.createdAt)}</Typography>
-                </Stack>
+              {/* Agrupado por data: PHQ-9 e GAD-7 do mesmo dia num item só. */}
+              {(histAll ? histDays : histDays.slice(0, 4)).map((d, i) => (
+                <Box key={d.day} sx={{ py: 1.25, borderTop: i ? '1px solid' : 'none', borderColor: 'divider' }}>
+                  <Typography sx={{ fontSize: 12.5, fontWeight: 800, color: 'text.secondary', fontVariantNumeric: 'tabular-nums', mb: 0.5 }}>{d.date}</Typography>
+                  {(['phq9', 'gad7'] as const).filter((k) => d[k]).map((k) => {
+                    const h = d[k]!;
+                    return (
+                      <Stack key={k} direction="row" alignItems="center" spacing={1} sx={{ minHeight: 28 }}>
+                        <Typography sx={{ fontSize: 13.5, fontWeight: 700, flex: 1, minWidth: 0 }} noWrap>
+                          {INST[k].title} <Box component="span" sx={{ color: 'text.disabled', fontWeight: 500 }}>· {INST[k].code}</Box>
+                        </Typography>
+                        <Typography sx={{ fontSize: 13.5, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>{h.total}/{maxScoreOf(k)}</Typography>
+                        <Chip size="small" label={h.severity.label} sx={{ height: 22, fontSize: 12, fontWeight: 800, textTransform: 'capitalize', minWidth: 72,
+                          bgcolor: (th) => `${sevColor(h.severity.key)(th.palette.mode)}1f`, color: (th) => sevColor(h.severity.key)(th.palette.mode) }} />
+                      </Stack>
+                    );
+                  })}
+                </Box>
               ))}
+              {histDays.length > 4 && (
+                <Button fullWidth variant="text" onClick={() => setHistAll((v) => !v)} aria-expanded={histAll}
+                  endIcon={<ExpandMoreRoundedIcon sx={{ transform: histAll ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />}
+                  sx={{ mt: 0.5, minHeight: 44, textTransform: 'none', fontWeight: 700 }}>
+                  {histAll ? 'Mostrar menos' : `Ver histórico completo (${histDays.length} dias)`}
+                </Button>
+              )}
             </AppCard>
           )}
 
-          {/* Como funciona + apoio SEMPRE visível (não só quando o item 9 dispara). */}
-          <AppCard sx={{ p: 2.5 }}>
-            <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
-              <InfoOutlinedIcon sx={{ fontSize: 19, color: 'text.secondary' }} />
-              <Typography sx={{ fontWeight: 800 }}>Como funciona</Typography>
-            </Stack>
-            <Box component="ul" sx={{ m: 0, pl: 2.25, fontSize: 13, color: 'text.secondary', lineHeight: 1.75 }}>
-              <li>Questionários validados no Brasil, usados por médicos no mundo todo.</li>
-              <li>Cada resposta vale 0 a 3 pontos — <strong>quanto menor o score, melhor</strong>.</li>
-              <li>Refaça a cada 2 semanas para acompanhar a tendência, não um dia isolado.</li>
-              <li>É rastreamento, não diagnóstico. Grátis e privado.</li>
-            </Box>
-            <Link href="tel:188" underline="none" sx={{
-              mt: 1.75, display: 'flex', alignItems: 'center', gap: 1, minHeight: 44, px: 1.5, borderRadius: '12px',
-              bgcolor: 'rgba(32,178,170,.08)', border: '1px solid rgba(32,178,170,.25)',
-              fontSize: 13, fontWeight: 700, color: (th) => tealText(th.palette.mode),
-            }}>
-              <PhoneInTalkIcon sx={{ fontSize: 18 }} />
-              Precisa conversar agora? CVV 188 — gratuito, 24h
-            </Link>
-          </AppCard>
+          {/* Como funciona — recolhido por padrão (o CVV agora mora no topo da tela). */}
+          <Accordion disableGutters elevation={0} sx={{ borderRadius: '16px !important', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', '&:before': { display: 'none' } }}>
+            <AccordionSummary expandIcon={<ExpandMoreRoundedIcon />} sx={{ minHeight: 52, px: 2.5 }}>
+              <Stack direction="row" alignItems="center" spacing={1}>
+                <InfoOutlinedIcon sx={{ fontSize: 19, color: 'text.secondary' }} />
+                <Typography sx={{ fontWeight: 800 }}>Como funciona</Typography>
+              </Stack>
+            </AccordionSummary>
+            <AccordionDetails sx={{ px: 2.5, pt: 0, pb: 2.25 }}>
+              <Box component="ul" sx={{ m: 0, pl: 2.25, fontSize: 13, color: 'text.secondary', lineHeight: 1.75 }}>
+                <li>Questionários validados no Brasil, usados por médicos no mundo todo.</li>
+                <li>Cada resposta vale 0 a 3 pontos — <strong>quanto menor o score, melhor</strong>.</li>
+                <li>Refaça a cada 2 semanas para acompanhar a tendência, não um dia isolado.</li>
+                <li>É rastreamento, não diagnóstico. Grátis e privado.</li>
+              </Box>
+            </AccordionDetails>
+          </Accordion>
         </>
       )}
 
