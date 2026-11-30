@@ -21,7 +21,7 @@ import { Title, useNotify, useRedirect, useRefresh, useLogout } from 'react-admi
 import { API_URL, token, fetchPublicConfig } from '../../config';
 import { askPushPermission } from '../../push';
 import { confirmDialog } from '../../components/ConfirmDialog';
-import { PreSendChecklist, shouldShowPreSendCheck, markPdfCheckSeen } from '../../components/PreSendChecklist';
+import { PreSendChecklist, shouldShowPreSendCheck, markPdfCheckSeen, suspectDocName, type PreSendKind, type SuspectDoc } from '../../components/PreSendChecklist';
 import { useSelectedPatient } from '../../patient-context';
 import { CREDIT_COSTS } from '../../components/CreditBadge';
 import { takeExamFiles } from '../../utils/examHandoff';
@@ -216,7 +216,7 @@ export const ExamCreate = () => {
   const [dupInfo, setDupInfo] = useState<{ dups: string[]; elsewhere: string[]; sent: number } | null>(null);
   // Popup inteligente pré-envio (caso real 09/11: foto-salva-como-PDF, 3 chars extraíveis):
   // resultado≠pedido + nitidez ANTES de gastar upload e extração. Imagem sempre; PDF só na 1ª vez.
-  const [pendingCheck, setPendingCheck] = useState<{ files: File[]; kind: 'image' | 'pdf' } | null>(null);
+  const [pendingCheck, setPendingCheck] = useState<{ files: File[]; kind: PreSendKind; suspect?: SuspectDoc | null } | null>(null);
   // Banner de 1º exame: mostra só se o user ainda NÃO tem nenhum exame (incentivo p/ o upload +
   // o bônus de créditos). bonus vem do /public/config (freeSignup) → sempre bate c/ o server.
   const [isFirstExam, setIsFirstExam] = useState<boolean | null>(null);
@@ -341,9 +341,11 @@ export const ExamCreate = () => {
     const ok = arr.filter((f) => f.size <= MAX_BYTES);
     if (tooBig.length) notify(`${tooBig.length} arquivo(s) acima de 32MB foram ignorados.`, { type: 'warning' });
     if (!ok.length) return;
-    // Checklist pré-envio: só segura o fluxo quando vale (foto sempre; PDF na 1ª vez).
-    const kind = shouldShowPreSendCheck(ok);
-    if (kind) { setPendingCheck({ files: ok, kind }); return; }
+    // Checklist pré-envio: só segura o fluxo quando vale (foto sempre; PDF na 1ª vez) — e SEMPRE que o nome
+    // do arquivo entrega que é pedido, receita, comprovante… (30/11): aviso antes de gastar envio e espera.
+    const suspect = suspectDocName(ok);
+    const kind: PreSendKind | null = shouldShowPreSendCheck(ok) ?? (suspect ? 'name' : null);
+    if (kind) { setPendingCheck({ files: ok, kind, suspect }); return; }
     setFiles((prev) => [...prev, ...ok]);
   };
 
@@ -1176,10 +1178,11 @@ export const ExamCreate = () => {
         </Card>
       )}
 
-      {/* Popup inteligente pré-envio: resultado≠pedido + nitidez (imagem sempre, PDF 1ª vez) */}
+      {/* Popup inteligente pré-envio: resultado≠pedido + nitidez (imagem sempre, PDF 1ª vez, nome suspeito sempre) */}
       <PreSendChecklist
         open={!!pendingCheck}
         kind={pendingCheck?.kind ?? 'image'}
+        suspect={pendingCheck?.suspect ?? null}
         onConfirm={confirmPendingCheck}
         onBack={() => setPendingCheck(null)}
       />
