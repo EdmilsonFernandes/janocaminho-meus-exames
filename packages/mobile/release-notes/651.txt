@@ -1,0 +1,3 @@
+• Enviou atestado, carteirinha, nota fiscal ou comprovante de vacina no lugar do exame? O app diz o que é e ajuda a guardar: agenda, Vacinas ou Gastos.
+• Lembretes e remédios criados a partir de um documento ganham botão para abrir o original.
+• Aviso antes de enviar arquivo com nome de pedido ou receita.
