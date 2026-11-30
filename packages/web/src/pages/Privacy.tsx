@@ -326,6 +326,7 @@ export const PrivacyPage = () => {
                 'Remédios e interações: mantidos enquanto sua conta estiver ativa. Você pode excluir qualquer remédio a qualquer momento.',
                 'Fotos de perfil: mantidas enquanto sua conta estiver ativa. Você pode substituir ou remover a qualquer momento.',
                 'Logs de auditoria (acessos, ações de segurança): mantidos por até 90 dias para segurança e conformidade LGPD, depois excluídos automaticamente.',
+                'Uso do app: registramos quais telas do app você abre e por quanto tempo, sem conteúdo de exames, para melhorar o app. O detalhe por tela é mantido por até 90 dias; depois fica só a contagem agregada.',
                 'Tokens de notificação (FCM): mantidos enquanto o app estiver instalado. Removidos quando você desinstala ou desativa notificações.',
                 'Dados de pagamento (Mercado Pago): não armazenamos dados de cartão. Tokens de transação mantidos pelo provedor (Mercado Pago) conforme política deles.',
                 'Ao excluir sua conta: TODOS os dados (exames, análises, remédios, fotos, medições, perguntas) são excluídos permanentemente em até 24 horas. Não há backup de restauração.',

@@ -10,6 +10,7 @@ import { startPlanExpiryJob } from './jobs/planExpiry';
 import { startFirstExamNudgeJob } from './jobs/firstExamNudge';
 import { startPixExpiryJob, startStalePendingPixSweep } from './jobs/pix-expiry';
 import { startAuditRetentionJob } from './jobs/auditRetention';
+import { startScreenEventsRetentionJob } from './jobs/screenEventsRetention';
 import { startPushCampaignScheduler } from './jobs/pushCampaigns';
 import { startActivityNudgeJob } from './jobs/activityNudges';
 import { startRetestReminderJob } from './jobs/retestReminder';
@@ -56,6 +57,7 @@ const server = app.listen(config.port, () => {
   startHealthNudgeJob();
   startPlanExpiryJob();
   startFirstExamNudgeJob();
+  startScreenEventsRetentionJob(); // linha do tempo de telas: guarda 90 dias
   startAuditRetentionJob(); // limpa ACCESS >90d do audit_logs (mantém login/ações admin — LGPD)
   startPixExpiryJob(); // PIX: warning push a 1min + auto-cancel expirado + push
   startStalePendingPixSweep(); // PIX: auto-cancel global de pendentes >24h (boot + 1h)

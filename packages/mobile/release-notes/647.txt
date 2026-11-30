@@ -1,0 +1,2 @@
+• Diário de Saúde ajustado em telas grandes e tablets.
+• Melhorias de estabilidade e desempenho.

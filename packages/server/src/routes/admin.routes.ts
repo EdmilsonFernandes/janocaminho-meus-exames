@@ -37,6 +37,7 @@ import { normalizeCouponCode } from '../utils/coupons';
 import { notifyDoctorKyc } from '../kyc/notify';
 import { strictName } from '../kyc/decide';
 import { stripDoctorTitle } from '../utils/doctorTitle';
+import { buildSummary, buildJourney, segmentWhere, listExtras, idsSortedByPaywall, ownerTestPatterns } from './adminUser360';
 
 const router = Router();
 router.use(requireAuth);
@@ -141,14 +142,39 @@ router.get('/users', async (req, res, next) => {
     const q = String(req.query.q ?? '').trim();
     const page = Math.max(1, Number(req.query.page ?? 1));
     const limit = Math.min(100, Math.max(1, Number(req.query.limit ?? 20)));
-    const where: any = q ? { OR: [{ email: { contains: q, mode: 'insensitive' } }, { name: { contains: q, mode: 'insensitive' } }] } : {};
+    // Usuário 360 (30/11/26): contas de teste somem por padrão (isTest + contas do dono sem a
+    // marca, lista em ADMIN_TEST_EMAIL_PATTERNS); `segment` = "quem estudar"; `sort`.
+    const and: Prisma.UserWhereInput[] = [];
+    if (q) and.push({ OR: [{ email: { contains: q, mode: 'insensitive' } }, { name: { contains: q, mode: 'insensitive' } }] });
+    if (String(req.query.includeTest ?? '') !== '1') {
+      and.push({ isTest: false });
+      for (const pat of ownerTestPatterns()) and.push({ NOT: { email: { contains: pat, mode: 'insensitive' } } });
+    }
+    const seg = await segmentWhere(req.query.segment);
+    if (seg) and.push(seg);
+    const where: Prisma.UserWhereInput = and.length ? { AND: and } : {};
+    const sort = String(req.query.sort ?? '');
+    const userSelect = { id: true, email: true, name: true, role: true, credits: true, planExpiresAt: true, createdAt: true, termsAcceptedAt: true, termsVersion: true, termsUrl: true, blocked: true, mfaEnabled: true, emailVerified: true, lastActiveDay: true } as const;
+    const pageRows = async () => {
+      if (sort === 'paywall') {
+        const ids = (await idsSortedByPaywall(where)).slice((page - 1) * limit, page * limit);
+        const rows = await prisma.user.findMany({ where: { id: { in: ids } }, select: userSelect });
+        const pos = new Map(ids.map((id, i) => [id, i]));
+        return rows.sort((a, b) => (pos.get(a.id) ?? 0) - (pos.get(b.id) ?? 0));
+      }
+      const orderBy: Prisma.UserOrderByWithRelationInput[] = sort === 'lastActive'
+        ? [{ lastActiveDay: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }]
+        : [{ createdAt: 'desc' }];
+      return prisma.user.findMany({ where, select: userSelect, orderBy, skip: (page - 1) * limit, take: limit });
+    };
     const [rows, total, examCount, subCount, approvedRevenue] = await Promise.all([
-      prisma.user.findMany({ where, select: { id: true, email: true, name: true, role: true, credits: true, planExpiresAt: true, createdAt: true, termsAcceptedAt: true, termsVersion: true, termsUrl: true, blocked: true, mfaEnabled: true }, orderBy: { createdAt: 'desc' }, skip: (page - 1) * limit, take: limit }),
+      pageRows(),
       prisma.user.count({ where }),
       prisma.exam.count(),
       prisma.subscription.count(),
       prisma.subscription.aggregate({ where: { status: 'APPROVED' }, _sum: { amount: true } }),
     ]);
+    const extras = await listExtras(rows);
     // patientId/foto/dependentes: 1 query p/ todos os titulares da página (sem N+1).
     // Dependentes visíveis no admin desde 13/10 — caso "Claiza": esposa-dependente
     // invisível gerou falso mistério de usuário sumido. patients[0] = titular (createdAt asc).
@@ -165,14 +191,38 @@ router.get('/users', async (req, res, next) => {
     const users = rows.map((u) => {
       const fam = byOwner.get(u.id) ?? [];
       const main = fam[0];
+      const x = extras.get(u.id);
       return {
         ...u,
         patientId: main?.id ?? null,
         hasPhoto: !!main?.photoUrl,
         dependents: fam.slice(1).map((d) => ({ fullName: d.fullName, relationship: d.relationship, createdAt: d.createdAt })),
+        paywallHits: x?.paywallHits ?? 0,
+        purchased: x?.purchased ?? false,
+        stageKey: x?.stageKey ?? null,
       };
     });
     res.json({ users, total, page, limit, hasMore: page * limit < total, stats: { users: total, exams: examCount, subscriptions: subCount, revenue: approvedRevenue._sum.amount ?? 0 } });
+  } catch (e) { next(e); }
+});
+
+// USUÁRIO 360 (30/11/26) — ficha de uma conta: funil, KPIs, monetização (summary) e a
+// jornada por dia (sessões com telas+duração e eventos). Abrir fica no AuditLog.
+router.get('/users/:id/summary', async (req: AuthedRequest, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const data = await buildSummary(id);
+    if (!data) { res.status(404).json({ error: 'Usuário não encontrado.' }); return; }
+    void audit('ADMIN_VIEW_JOURNEY', req, { targetType: 'USER', targetId: id });
+    res.json(data);
+  } catch (e) { next(e); }
+});
+
+router.get('/users/:id/journey', async (req: AuthedRequest, res, next) => {
+  try {
+    const data = await buildJourney(String(req.params.id), req.query.before, req.query.days);
+    if (!data) { res.status(404).json({ error: 'Usuário não encontrado.' }); return; }
+    res.json(data);
   } catch (e) { next(e); }
 });
 

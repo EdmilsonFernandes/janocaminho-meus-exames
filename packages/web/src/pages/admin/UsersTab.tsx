@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Box, Card, CardContent, Typography, Stack, Chip, TextField, IconButton, Button, Divider, Dialog, DialogTitle, DialogContent, DialogActions } from '@mui/material';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Box, Card, CardContent, Typography, Stack, Chip, TextField, IconButton, FormControlLabel, Switch, MenuItem, Select } from '@mui/material';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useNotify } from 'react-admin';
 import DeleteIcon from '@mui/icons-material/Delete';
 import BlockIcon from '@mui/icons-material/Block';
@@ -17,6 +18,9 @@ import { DataGrid, DataGridContainer, dataGridFeatures } from '@/components/reui
 import { DataGridTable } from '@/components/reui/data-grid/data-grid-table';
 import { DataGridColumnHeader } from '@/components/reui/data-grid/data-grid-column-header';
 import { Badge } from '@/components/reui/badge';
+import { UserJourney } from './UserJourney';
+import { EditUserDialog, toggleBlockUser } from './userActions';
+import { SEGMENTS, agoDay, stageLabel } from './journeyModel';
 import '../../doctor-v2/tw.css';
 
 const PAGE_SIZE = 15;
@@ -25,7 +29,11 @@ const authH = () => ({ Authorization: `Bearer ${token()}` });
 const fmtDay = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—');
 const isPremium = (u: U) => !!u.planExpiresAt && new Date(u.planExpiresAt) > new Date();
 
+/** Campos novos da lista (Usuário 360). Podem faltar com servidor antigo → "—". */
+type Row360 = U & { lastActiveDay?: string | null; paywallHits?: number | null; purchased?: boolean | null; stageKey?: string | null };
+
 interface UserActions {
+  onOpen: (u: U) => void;
   onEdit: (u: U) => void;
   onToggleBlock: (u: U) => void;
   onResetMfa: (u: U) => void;
@@ -34,7 +42,7 @@ interface UserActions {
 
 /** ReUI DataGrid de usuários (desktop): uma linha por conta, ordenável na página carregada;
  *  a paginação/busca continuam no servidor (rodapé). No celular seguem os cards. */
-function UsersGrid({ rows, onEdit, onToggleBlock, onResetMfa, onDelete }: { rows: U[] } & UserActions) {
+function UsersGrid({ rows, onOpen, onEdit, onToggleBlock, onResetMfa, onDelete }: { rows: U[] } & UserActions) {
   const columns: ColumnDef<any, any>[] = [
     {
       id: 'user', size: 300, accessorFn: (r: U) => (r.name || r.email || '').toLowerCase(),
@@ -49,9 +57,9 @@ function UsersGrid({ rows, onEdit, onToggleBlock, onResetMfa, onDelete }: { rows
                 {photo ? <img src={photo} alt="" loading="lazy" className="size-full object-cover" /> : (u.name || u.email || '?').charAt(0).toUpperCase()}
               </span>
             </PhotoZoom>
-            <div className="min-w-0">
+            <button type="button" onClick={() => onOpen(u)} className="m-0 min-w-0 cursor-pointer appearance-none border-0 bg-transparent p-0 text-left font-[inherit] text-inherit hover:underline" title="Abrir o Usuário 360">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="truncate text-[13.5px] font-bold text-foreground">{u.name || '—'}</span>
+                <span className="truncate text-[13.5px] font-bold text-foreground underline-offset-2 hover:text-primary hover:underline">{u.name || '—'}</span>
                 {u.role === 'ADMIN' && <Badge variant="warning-light" size="xs">Admin</Badge>}
                 {u.blocked && <Badge variant="destructive-light" size="xs">Bloqueado</Badge>}
               </div>
@@ -61,14 +69,34 @@ function UsersGrid({ rows, onEdit, onToggleBlock, onResetMfa, onDelete }: { rows
                   Dependentes: {u.dependents.map((d) => d.fullName + (d.relationship ? ' (' + d.relationship + ')' : '')).join(' · ')}
                 </p>
               )}
-            </div>
+            </button>
           </div>
         );
       },
     },
     {
+      id: 'stage', size: 140, accessorFn: (r: Row360) => r.stageKey ?? '',
+      header: (c) => <DataGridColumnHeader column={c.column as any} title="Estágio" />,
+      cell: (c) => { const k = (c.row.original as Row360).stageKey; return k ? <Badge variant={k === 'paying' || k === 'paid' ? 'success-light' : k === 'paywall_no_buy' || k === 'attempt_no_pay' || k === 'paywall' || k === 'purchaseAttempt' ? 'warning-light' : 'info-light'} size="lg" className="h-auto max-w-[11rem] whitespace-normal py-1 text-left leading-tight">{stageLabel(k)}</Badge> : <span className="text-xs text-muted-foreground">—</span>; },
+    },
+    {
+      id: 'lastActive', size: 110, accessorFn: (r: Row360) => r.lastActiveDay ?? '',
+      header: (c) => <DataGridColumnHeader column={c.column as any} title="Último uso" />,
+      cell: (c) => <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">{agoDay((c.row.original as Row360).lastActiveDay)}</span>,
+    },
+    {
+      id: 'paywall', size: 90, accessorFn: (r: Row360) => r.paywallHits ?? -1,
+      header: (c) => <DataGridColumnHeader column={c.column as any} title="Paywall" />,
+      cell: (c) => { const n = (c.row.original as Row360).paywallHits; return <span className={'text-[13.5px] font-bold tabular-nums ' + (n ? 'text-amber-700 dark:text-amber-400' : 'text-muted-foreground')}>{n == null ? '—' : n + '×'}</span>; },
+    },
+    {
+      id: 'purchased', size: 90, accessorFn: (r: Row360) => (r.purchased ? 1 : 0),
+      header: (c) => <DataGridColumnHeader column={c.column as any} title="Comprou" />,
+      cell: (c) => { const v = (c.row.original as Row360).purchased; return v == null ? <span className="text-xs text-muted-foreground">—</span> : v ? <Badge variant="success-light" size="lg">Sim</Badge> : <span className="text-xs text-muted-foreground">Não</span>; },
+    },
+    {
       accessorKey: 'credits', size: 90,
-      header: (c) => <DataGridColumnHeader column={c.column as any} title="Créditos" />,
+      header: (c) => <DataGridColumnHeader column={c.column as any} title="Saldo" />,
       cell: (c) => { const n = Number(c.getValue() ?? 0); return <span className={'text-[13.5px] font-extrabold tabular-nums ' + (n > 0 ? 'text-foreground' : 'text-muted-foreground')}>{n.toLocaleString('pt-BR')}</span>; },
     },
     {
@@ -123,16 +151,40 @@ function UsersGrid({ rows, onEdit, onToggleBlock, onResetMfa, onDelete }: { rows
 
 export const UsersTab = () => {
   const notify = useNotify();
-  const [q, setQ] = useState('');
-  const [committedQ, setCommittedQ] = useState('');
-  const [page, setPage] = useState(1);
+  const navigate = useNavigate();
+  // Estado da lista NA URL (busca, página, segmento, ordem, contas de teste) + o usuário aberto:
+  // abrir o 360 empilha uma entrada → o "voltar" do navegador devolve à lista como estava.
+  const [sp, setSp] = useSearchParams();
+  const openUserId = sp.get('user');
+  const segment = sp.get('seg') ?? '';
+  const sort = sp.get('sort') ?? '';
+  const includeTest = sp.get('test') === '1';
+  const setParam = useCallback((patch: Record<string, string | null>, push = false) => {
+    setSp((prev) => {
+      const n = new URLSearchParams(prev);
+      for (const [k, v] of Object.entries(patch)) { if (v == null || v === '') n.delete(k); else n.set(k, v); }
+      return n;
+    }, { replace: !push });
+  }, [setSp]);
+  const openedHere = useRef(false);
+  const openUser = (u: U) => { openedHere.current = true; setParam({ user: u.id }, true); };
+  const closeUser = () => {
+    if (openedHere.current) { openedHere.current = false; navigate(-1); return; }
+    setParam({ user: null }, true);
+  };
+  const [q, setQ] = useState(sp.get('uq') ?? '');
+  const [committedQ, setCommittedQ] = useState(sp.get('uq') ?? '');
+  const [page, setPageState] = useState(() => Math.max(1, Number(sp.get('upage')) || 1));
+  const setPage = (v: number | ((p: number) => number)) => {
+    const next = typeof v === 'function' ? v(page) : v;
+    setPageState(next);
+    setParam({ upage: next > 1 ? String(next) : null });
+  };
   const [data, setData] = useState<{ users: U[]; total: number; hasMore: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
   const [editUser, setEditUser] = useState<U | null>(null);
-  const [editCredits, setEditCredits] = useState(0);
-  const [editPlan, setEditPlan] = useState('');
 
   const [delTarget, setDelTarget] = useState<{ id: string; email: string; impact: { patients: number; exams: number; analyses: number } } | null>(null);
   const [delLoading, setDelLoading] = useState(false);
@@ -142,38 +194,26 @@ export const UsersTab = () => {
     try {
       const params = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) });
       if (committedQ) params.set('q', committedQ);
+      if (segment) params.set('segment', segment);
+      if (sort) params.set('sort', sort);
+      if (includeTest) params.set('includeTest', '1');
       const r = await fetch(`${API_URL}/admin/users?${params.toString()}`, { headers: authH() });
       if (r.ok) { const d = await r.json(); setData({ users: d.users ?? [], total: d.total ?? 0, hasMore: !!d.hasMore }); }
       else setError(true);
     } catch { setError(true); }
     setLoading(false);
-  }, [page, committedQ]);
+  }, [page, committedQ, segment, sort, includeTest]);
 
   useEffect(() => { void load(); /* eslint-disable-next-line */ }, [load]);
 
   // Debounce da busca: commita após 350ms e volta pra página 1.
   useEffect(() => {
-    const t = setTimeout(() => { setCommittedQ(q); setPage(1); }, 350);
+    if (q === committedQ) return;
+    const t = setTimeout(() => { setCommittedQ(q); setPageState(1); setParam({ uq: q || null, upage: null }); }, 350);
     return () => clearTimeout(t);
-  }, [q]);
+  }, [q, committedQ, setParam]);
 
-  const openEdit = (u: U) => { setEditUser(u); setEditCredits(u.credits); setEditPlan(u.planExpiresAt ? u.planExpiresAt.split('T')[0] : ''); };
-  const saveCredits = async () => {
-    if (!editUser) return;
-    try {
-      const r = await fetch(`${API_URL}/admin/users/${editUser.id}/credits`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authH() }, body: JSON.stringify({ credits: editCredits }) });
-      if (!r.ok) { notify('Falha ao salvar. Tente de novo.', { type: 'error' }); return; }
-      notify('Créditos atualizados!', { type: 'success' }); setEditUser(null); void load();
-    } catch { notify('Falha ao salvar. Tente de novo.', { type: 'error' }); }
-  };
-  const savePlan = async () => {
-    if (!editUser) return;
-    try {
-      const r = await fetch(`${API_URL}/admin/users/${editUser.id}/plan`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...authH() }, body: JSON.stringify({ planExpiresAt: editPlan || null }) });
-      if (!r.ok) { notify('Falha ao salvar. Tente de novo.', { type: 'error' }); return; }
-      notify('Plano atualizado!', { type: 'success' }); setEditUser(null); void load();
-    } catch { notify('Falha ao salvar. Tente de novo.', { type: 'error' }); }
-  };
+  const openEdit = (u: U) => setEditUser(u);
   const openDelete = async (u: U) => {
     try {
       const ir = await fetch(`${API_URL}/admin/users/${u.id}/impact`, { headers: authH() });
@@ -190,6 +230,7 @@ export const UsersTab = () => {
     else notify('Erro ao excluir', { type: 'error' });
   };
 
+  if (openUserId) return <UserJourney userId={openUserId} onBack={closeUser} />;
   if (loading && !data) return <TabLoader />;
   if (error && !data) return <SectionError message="Não foi possível carregar os usuários." onRetry={() => void load()} />;
 
@@ -199,18 +240,7 @@ export const UsersTab = () => {
   const rangeStart = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const rangeEnd = Math.min(page * PAGE_SIZE, total);
 
-  const toggleBlock = async (u: U) => {
-    const blocking = !u.blocked;
-    if (!(await confirmDialog(blocking
-      ? { title: `Bloquear ${u.email}`, message: 'Ele não vai conseguir mais entrar — verá uma mensagem pedindo pra contatar o suporte.', confirmLabel: 'Bloquear' }
-      : { title: `Desbloquear ${u.email}`, message: 'Ele voltará a conseguir entrar normalmente.', confirmLabel: 'Desbloquear', tone: 'primary' }
-    ))) return;
-    try {
-      const r = await fetch(`${API_URL}/admin/users/${u.id}/${blocking ? 'block' : 'unblock'}`, { method: 'POST', headers: authH() });
-      if (r.ok) { notify(blocking ? 'Usuário bloqueado.' : 'Usuário desbloqueado.', { type: 'success' }); void load(); }
-      else { const d = await r.json().catch(() => ({})); notify(d.error || 'Falha', { type: 'error' }); }
-    } catch { notify('Falha de conexão.', { type: 'error' }); }
-  };
+  const toggleBlock = async (u: U) => { if (await toggleBlockUser(u, notify)) void load(); };
 
   // Reset MFA — admin desativa o 2FA de um usuário (lockout recovery, sem código TOTP).
   const resetMfa = async (u: U) => {
@@ -225,10 +255,28 @@ export const UsersTab = () => {
   return (
     <Box>
       <TextField placeholder="Buscar por nome ou e-mail..." value={q} onChange={(e) => setQ(e.target.value)} size="small" fullWidth sx={{ mb: 2, '& .MuiOutlinedInput-root': { borderRadius: '12px' } }} />
+      {/* Segmentos = perguntas de negócio (quem estudar). Tocar de novo limpa. */}
+      <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" alignItems="center" sx={{ mb: 2 }}>
+        {SEGMENTS.map((sg) => (
+          <Chip key={sg.key} label={sg.label} title={sg.hint} clickable
+            color={segment === sg.key ? 'primary' : 'default'} variant={segment === sg.key ? 'filled' : 'outlined'}
+            onClick={() => { setPageState(1); setParam({ seg: segment === sg.key ? null : sg.key, upage: null }); }}
+            sx={{ height: 36, fontWeight: 700, borderRadius: '999px' }} />
+        ))}
+        <Box sx={{ flex: 1 }} />
+        <Select size="small" value={sort || 'created'} onChange={(e) => { setPageState(1); setParam({ sort: e.target.value === 'created' ? null : String(e.target.value), upage: null }); }}
+          sx={{ borderRadius: '10px', minHeight: 40, fontSize: 13 }} aria-label="Ordenar">
+          <MenuItem value="created">Mais recentes (cadastro)</MenuItem>
+          <MenuItem value="lastActive">Último uso</MenuItem>
+          <MenuItem value="paywall">Mais bateu no paywall</MenuItem>
+        </Select>
+        <FormControlLabel control={<Switch size="small" checked={includeTest} onChange={(e) => { setPageState(1); setParam({ test: e.target.checked ? '1' : null, upage: null }); }} />}
+          label={<Typography variant="caption" sx={{ fontWeight: 600 }}>Contas de teste</Typography>} sx={{ ml: 0.5 }} />
+      </Stack>
       {error && <Box sx={{ mb: 2 }}><SectionError message="Falha ao atualizar a lista." onRetry={() => void load()} /></Box>}
       {users.length > 0 && (
         <Box className="dx-island" sx={{ display: { xs: 'none', md: 'block' } }}>
-          <UsersGrid rows={users} onEdit={openEdit} onToggleBlock={(u) => { void toggleBlock(u); }} onResetMfa={(u) => { void resetMfa(u); }} onDelete={(u) => { void openDelete(u); }} />
+          <UsersGrid rows={users} onOpen={openUser} onEdit={openEdit} onToggleBlock={(u) => { void toggleBlock(u); }} onResetMfa={(u) => { void resetMfa(u); }} onDelete={(u) => { void openDelete(u); }} />
         </Box>
       )}
       <Stack spacing={1.5} sx={{ display: { xs: 'flex', md: users.length > 0 ? 'none' : 'flex' } }}>
@@ -260,13 +308,19 @@ export const UsersTab = () => {
                     : (u.name || u.email || '?').charAt(0).toUpperCase()}
                 </Box>
               </PhotoZoom>
-              <Box sx={{ flex: 1, minWidth: { xs: 120, sm: 180 } }}>
+              <Box role="button" tabIndex={0} aria-label={'Abrir o Usuário 360 de ' + (u.name || u.email)}
+                onClick={() => openUser(u)} onKeyDown={(e) => { if (e.key === 'Enter') openUser(u); }}
+                sx={{ flex: 1, minWidth: { xs: 120, sm: 180 }, cursor: 'pointer', borderRadius: '10px' }}>
                 <Typography component="div" sx={{ fontWeight: 700, fontSize: 15, wordBreak: 'break-word', display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap' }}>
                   {u.name || '—'}
                   {u.role === 'ADMIN' && <Chip size="small" label="ADMIN" color="warning" sx={{ height: 18, fontSize: 12 }} />}
                   {u.blocked && <Chip size="small" label="Bloqueado" color="error" sx={{ height: 18, fontSize: 12 }} />}
                 </Typography>
                 <Typography variant="caption" color="text.secondary">{u.email}</Typography>
+                {/* Usuário 360: estágio · último uso · paywall (campos podem faltar com servidor antigo) */}
+                <Typography variant="caption" sx={{ display: 'block', fontSize: 12, color: 'text.secondary', fontWeight: 600 }}>
+                  {stageLabel((u as Row360).stageKey)} · {agoDay((u as Row360).lastActiveDay)} · paywall {(u as Row360).paywallHits == null ? '—' : (u as Row360).paywallHits + '×'}{(u as Row360).purchased ? ' · comprou' : ''}
+                </Typography>
                 {/* 01/10 (dono): trilha de aceite dos termos — auditoria LGPD. Antigos = null. */}
                 {(u as any).termsAcceptedAt ? (
                   <Typography variant='caption' sx={{ display: 'block', fontSize: 12, color: 'text.disabled' }}>
@@ -321,25 +375,8 @@ export const UsersTab = () => {
         </Stack>
       </Stack>
 
-      {/* EDITAR */}
-      <Dialog open={!!editUser} onClose={() => setEditUser(null)} PaperProps={{ sx: { borderRadius: '12px' } }}>
-        <DialogTitle>Editar: {editUser?.name || editUser?.email}</DialogTitle>
-        <DialogContent>
-          <Typography variant="subtitle2" sx={{ mt: 1, mb: 0.5 }}>Créditos</Typography>
-          <Stack direction="row" spacing={1} alignItems="center">
-            <TextField type="number" value={editCredits} onChange={(e) => setEditCredits(Number(e.target.value))} size="small" sx={{ width: 120 }} />
-            <Button size="small" variant="contained" onClick={() => void saveCredits()}>Salvar</Button>
-          </Stack>
-          <Divider sx={{ my: 2 }} />
-          <Typography variant="subtitle2" sx={{ mb: 0.5 }}>Plano Premium (data expiração ou vazio = grátis)</Typography>
-          <Stack direction="row" spacing={1} alignItems="center">
-            <TextField type="date" value={editPlan} onChange={(e) => setEditPlan(e.target.value)} size="small" InputLabelProps={{ shrink: true }} />
-            <Button size="small" variant="contained" onClick={() => void savePlan()}>Salvar</Button>
-          </Stack>
-          <Button size="small" color="error" onClick={() => setEditPlan('2099-12-31')} sx={{ mt: 1 }}>VIP (2099)</Button>
-        </DialogContent>
-        <DialogActions><Button onClick={() => setEditUser(null)}>Fechar</Button></DialogActions>
-      </Dialog>
+      {/* EDITAR (compartilhado com o Usuário 360) */}
+      <EditUserDialog user={editUser} onClose={() => setEditUser(null)} onSaved={() => { setEditUser(null); void load(); }} notify={notify} />
 
       {/* CONFIRMAR EXCLUSÃO */}
       <ConfirmDialog

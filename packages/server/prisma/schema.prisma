@@ -2102,6 +2102,24 @@ model ScreenView {
   @@map("screen_views")
 }
 
+// Linha do tempo de telas (30/11/26): uma linha por tela aberta, com entrada e duração — a ordem e
+// o tempo que o screen_views (agregado por dia) não tem. Sem relação/FK (padrão PaywallHit).
+// Retenção: 90 dias (jobs/screenEventsRetention.ts).
+model ScreenEvent {
+  id         String   @id @default(cuid())
+  userId     String
+  sessionId  String   @db.VarChar(40)
+  screen     String   @db.VarChar(80)
+  enteredAt  DateTime
+  durationMs Int
+  platform   String?  @db.VarChar(8)
+  appVersion String?  @db.VarChar(16)
+
+  @@index([userId, enteredAt(sort: Desc)])
+  @@index([enteredAt])
+  @@map("screen_events")
+}
+
 // Protocolo do Radar Hormonal (25/11/26): o que a pessoa cadastrou (compostos, intervalo, data de
 // início). Antes vivia só no localStorage do aparelho → app e web mostravam protocolos diferentes.
 // É o cadastro DELA; o servidor só guarda e devolve — não calcula nem sugere esquema.

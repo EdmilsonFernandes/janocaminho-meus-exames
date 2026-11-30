@@ -19,6 +19,7 @@ import { ocrPdfPages } from '../extraction/ocrPdf';
 import { imageToText } from '../extraction/imageToText';
 import { getLlm, getModel } from '../llm';
 import { CREDIT_COSTS, chargeCredits, refundCredits } from '../utils/credits';
+import { logPaywallHit } from '../utils/paywall';
 import { JSON_SUFFIX, extractJsonObject } from '../utils/json';
 
 const router = Router();
@@ -177,6 +178,7 @@ router.post('/report', reportLimiter, upload.single('file'), async (req: AuthedR
     // Leitura que não termina em prévia (ilegível, não é bioimpedância, IA falhou) é estornada.
     const cost = Math.max(0, Math.round(CREDIT_COSTS.bodyReport ?? 0));
     if (cost > 0 && !(await chargeCredits(req.userId!, cost, 'body_report', 'Leitura de laudo de bioimpedância'))) {
+      void logPaywallHit(req.userId!, 'BODY_COMPOSITION'); // 402 era invisível no admin (30/11/26)
       res.status(402).json({ error: `Você precisa de ${cost} créditos para ler o laudo. Digitar os valores continua grátis.`, code: 'INSUFFICIENT_CREDITS', cost });
       return;
     }

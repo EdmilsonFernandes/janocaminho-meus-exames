@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 vi.mock('../config', () => ({ API_URL: 'https://api.teste/api', token: () => 'tok' }));
+vi.mock('../generated/buildInfo', () => ({ APP_BUILD_INFO: { version: '9.9.9' } }));
 vi.mock('@capacitor/core', () => ({ Capacitor: { getPlatform: () => 'android' } }));
 
-import { normalizeScreen, trackScreen, flushScreens, __resetScreenTracker, __bufferSnapshot } from './screenTracker';
+import { normalizeScreen, trackScreen, flushScreens, __resetScreenTracker, __bufferSnapshot, closeScreen, isNewSession, MAX_SCREEN_MS, __eventsSnapshot, __lifecycle } from './screenTracker';
 
 describe('normalizeScreen — nunca deixa id, token ou busca sair do aparelho', () => {
   it('mantém rota simples', () => {
@@ -71,5 +72,49 @@ describe('trackScreen — acumula e manda em lote', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     vi.advanceTimersByTime(2_000);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('jornada — ordem e tempo por tela', () => {
+  beforeEach(() => {
+    __resetScreenTracker();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-30T12:00:00Z'));
+  });
+
+  it('closeScreen: duração, limite de 30 min e piscada ignorada', () => {
+    const t0 = Date.parse('2026-11-30T12:00:00Z');
+    expect(closeScreen(null, t0, 's')).toBeNull();
+    expect(closeScreen({ screen: '/x', enteredAt: t0 }, t0 + 200, 's')).toBeNull(); // redirect
+    expect(closeScreen({ screen: '/x', enteredAt: t0 }, t0 + 5_000, 's')).toEqual({ sessionId: 's', screen: '/x', enteredAt: '2026-11-30T12:00:00.000Z', ms: 5000 });
+    expect(closeScreen({ screen: '/x', enteredAt: t0 }, t0 + 3 * 3600_000, 's')!.ms).toBe(MAX_SCREEN_MS);
+  });
+
+  it('isNewSession: só depois de mais de 30 min no fundo', () => {
+    expect(isNewSession(null, 1e9)).toBe(false);
+    expect(isNewSession(0, 29 * 60_000)).toBe(false);
+    expect(isNewSession(0, 31 * 60_000)).toBe(true);
+  });
+
+  it('troca de rota fecha a tela anterior; ir p/ o fundo fecha e envia; voltar tarde abre sessão nova', () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal('fetch', fetchMock);
+    trackScreen('/');
+    vi.advanceTimersByTime(8_000);
+    trackScreen('/exams');
+    expect(__eventsSnapshot()).toEqual([expect.objectContaining({ screen: '/', ms: 8000 })]);
+    const s1 = __lifecycle.sessionId();
+    vi.advanceTimersByTime(3_000);
+    __lifecycle.background(); // fecha /exams e manda o lote
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.appVersion).toBe('9.9.9');
+    expect(body.events.map((e: any) => [e.screen, e.ms, e.sessionId])).toEqual([['/', 8000, s1], ['/exams', 3000, s1]]);
+    vi.advanceTimersByTime(45 * 60_000);
+    __lifecycle.foreground();
+    expect(__lifecycle.sessionId()).not.toBe(s1);
+    vi.advanceTimersByTime(4_000);
+    trackScreen('/chat'); // fecha a tela reaberta (/exams) na sessão nova
+    expect(__eventsSnapshot()).toEqual([expect.objectContaining({ screen: '/exams', ms: 4000, sessionId: __lifecycle.sessionId() })]);
   });
 });

@@ -3,6 +3,7 @@ import { prisma } from '../prisma';
 import { FOOD_GUIDES, matchFoodGuides, foodValuesFor, toPublicGuide, type FoodMatch, type FoodValue } from '../analysis/food-guide';
 import { UnsafeFoodSummaryError, foodSignature, generateFoodSummary } from '../analysis/food-summary';
 import { CREDIT_COSTS, chargeCredits, refundCredits } from '../utils/credits';
+import { logPaywallHit } from '../utils/paywall';
 import { requireAuth, AuthedRequest, userPatientIds } from '../middleware/auth';
 import { parseListParams, setListHeaders } from '../utils/list';
 import { getOrCreateExplanation } from '../analysis/explain';
@@ -298,6 +299,7 @@ router.post('/food-guide/summary', async (req: AuthedRequest, res, next) => {
 
     const cost = Math.max(0, Math.round(CREDIT_COSTS.foodSummary ?? 0));
     if (cost > 0 && !(await chargeCredits(req.userId!, cost, 'food_summary', 'Resumo de alimentação (IA)'))) {
+      void logPaywallHit(req.userId!, 'FOOD_SUMMARY'); // 402 era invisível no admin (30/11/26)
       res.status(402).json({ error: `Você precisa de ${cost} créditos para gerar o resumo. O dicionário abaixo continua grátis.`, code: 'INSUFFICIENT_CREDITS', cost });
       return;
     }

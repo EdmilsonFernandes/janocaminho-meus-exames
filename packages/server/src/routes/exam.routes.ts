@@ -344,7 +344,7 @@ router.post('/:id/narrate', async (req: AuthedRequest, res, next) => {
     // Débito atômico ANTES de gerar (mesma regra anti-race do chat). Falta saldo → 402.
     const charged = await chargeCredits(req.userId!, CREDIT_COSTS.chat, 'narration', `Narração do resumo: ${exam.title}`, exam.id);
     if (!charged) {
-      void logPaywallHit(req.userId!, 'SUMMARY');
+      void logPaywallHit(req.userId!, 'AUDIO_SUMMARY'); // separado do resumo escrito (30/11/26)
       res.status(402).json({ error: 'insufficient_credits', message: 'Sem créditos para ouvir o resumo. Compre um pacote ou assine o mensal.' });
       return;
     }
