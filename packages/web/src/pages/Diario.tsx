@@ -251,8 +251,9 @@ export const DiarioPage = () => {
             Como você está hoje?
           </SectionTitle>
 
-          {/* HUMOR + ENERGIA — empilhados no celular, lado a lado do sm em diante */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-6">
+          {/* HUMOR + ENERGIA — sempre empilhados: a página é estreita (PageContainer narrow) também no
+              computador; lado a lado, o 5º rosto invadia a escala de energia (visto na web, 30/11/26). */}
+          <div className="grid grid-cols-1 gap-4">
             <div>
               <FieldLabel label="Humor geral" value={mood ? MOODS[mood - 1].label : undefined} />
               <MoodScale value={mood} onChange={edit(setMood)} />
