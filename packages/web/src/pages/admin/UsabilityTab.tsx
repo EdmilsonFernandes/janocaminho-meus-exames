@@ -17,6 +17,7 @@ import '../../doctor-v2/tw.css';
 import { ListEmpty } from '@/components/reui/list-empty';
 import { tealText } from '../../theme';
 import { ScreenUsagePanel } from './ScreenUsagePanel';
+import { DetourStatsCard } from './DetourStatsCard';
 
 type Category = 'clinico' | 'ia' | 'rotina' | 'conta';
 interface RecentUser { email: string; name: string; at: string | null }
@@ -275,6 +276,14 @@ export const UsabilityTab = () => {
       <Card variant="outlined" sx={{ borderRadius: '16px' }}>
         <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
           <ScreenUsagePanel />
+        </CardContent>
+      </Card>
+
+      {/* MEDIÇÃO DO DESVIO (30/11) — o que aconteceu com quem enviou pedido, receita ou comprovante no
+          lugar do resultado: aceitou o destino? voltou a enviar exame? */}
+      <Card variant="outlined" sx={{ borderRadius: '16px' }}>
+        <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+          <DetourStatsCard />
         </CardContent>
       </Card>
 

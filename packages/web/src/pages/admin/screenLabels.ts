@@ -185,7 +185,9 @@ export function neverOpenedGroups(rows: ScreenRow[]): UnusedGroup[] {
 export interface ScreenPerson { id: string; name: string; views: number; lastDay: string; android: boolean }
 export interface PersonRow extends ScreenPerson { screens: number }
 export interface PeopleData {
-  days: number; since: string; activeReal: number; peopleTotal: number; truncatedPeople: boolean;
+  days: number; since: string;
+  /** Contas reais que usaram o app desde o começo da medição (não do período): base do aviso de amostra. */
+  activeReal: number; peopleTotal: number; truncatedPeople: boolean; trackingSince?: string | null;
   people: PersonRow[]; screens: Record<string, ScreenPerson[]>;
 }
 

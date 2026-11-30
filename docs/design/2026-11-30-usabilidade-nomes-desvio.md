@@ -70,8 +70,58 @@
 - `ExamShow.tsx`: aviso neutro no lugar do alerta vermelho; sem o sheet de falha.
 - Roteiro de navegador com API mockada: `QA_WWW=<build> node e2e/qa-desvio.mjs`.
 
-### Fora desta entrega
-- Cartão no admin com a medição do desvio (quantos vieram, quantos aceitaram, quantos enviaram o exame depois).
-- Aviso antes do envio (nome do arquivo, dica na tela de enviar).
-- Atestado, carteirinha, nota fiscal e os outros documentos seguem só como rejeição.
-- Anexo do documento original no lembrete (hoje o lembrete guarda o texto, não o arquivo).
+## 4. Fechamento da lista (30/11, 2ª leva)
+
+O dono pediu o que estava "fora desta entrega". O que entrou:
+
+### Documento original anexado (`sourceExamId`)
+- Migration aditiva `20261130c_detour_source`: `sourceExamId` em `reminders`, `medications`, `vaccines` e `expenses`
+  (sem chave estrangeira de propósito: exame apagado não derruba o que nasceu dele).
+- Rotas de criar do desvio gravam o id do documento; o servidor tolera banco sem a coluna (`P2022`).
+- Botões para abrir o original: "Ver documento" na agenda (`Reminders.tsx`), "Ver receita" (`Medications.tsx`),
+  "Abrir comprovante" (`Vaccines.tsx`) e o ícone de nota em `Expenses.tsx`.
+
+### Mais tipos de documento com destino
+- `vaccine` → registro em Vacinas (data da aplicação: a escrita no papel por vacina, ou a que a pessoa informar — nunca sugerida).
+- `expense` → lançamento em Gastos (descrição, valor, data e categoria que a pessoa confirma; categorias são as mesmas
+  cinco da tela, leitor de palavras compartilhado em `packages/web/src/utils/expenseCategory.ts`).
+- `other` (atestado, carteirinha, autorização, RG…) → o app diz o que parece ser (`docWhat`, pelo motivo gravado;
+  sem coluna nova e sem IA) e a pessoa guarda na agenda com o nome que quiser, ou tira da lista.
+- Depois da extração (0 itens) só vira desvio o documento com **destino útil** e frase que nunca aparece num
+  resultado: `expense` e `other` não valem ali (laudo de convênio traz "CNPJ"/"carteirinha" no cabeçalho).
+  Documento incerto continua como falha, com "Re-extrair".
+- No diálogo: "Ver o documento que enviei" em todos os tipos; documento já cuidado mostra "Você já cuidou deste documento".
+
+### Aviso antes de enviar (`PreSendChecklist.tsx`)
+- Pelo **nome do arquivo**: pedido, solicitação, receita, comprovante, atestado, vacina, nota fiscal, boleto,
+  carteirinha. Aviso específico no topo, no lugar do item genérico; botões "Escolher outro arquivo" e
+  "Enviar assim mesmo" (não trava). Nome com "resultado"/"laudo" nunca avisa; foto de câmera não dispara.
+- Mostra sempre que o nome entrega o documento, mesmo depois do checklist de PDF já visto (`kind: 'name'`).
+
+### Medição do desvio no admin
+- `GET /api/admin/detour-stats?days=` (`analysis/detourStats.ts`): documentos que vieram, quantos viraram algo
+  útil, quantos saíram da lista, quantos estão sem resposta, por tipo; e **quem voltou a enviar um exame de
+  verdade** depois de cuidar do documento (pessoas distintas). Contas de teste e do dono ficam de fora.
+- `untyped`: recusados por "não é exame" sem tipo reconhecido (o que ainda falta ensinar).
+- Cartão "Documento que não é exame" na aba Usabilidade (`DetourStatsCard.tsx`): conclusão em uma frase primeiro.
+
+### Conta do dono fora da amostra
+- `/admin/screen-usage/people` passa a devolver `trackingSince` e `activeReal` (contas reais que usaram o app
+  desde o começo da medição). O aviso de amostra diz "medindo X de Y pessoas que usaram o app desde o começo
+  da medição". Antes comparava 6 dias de medição com 30 dias de atividade (dava "21%"; o certo era 13 de 19).
+- Nenhuma conta foi marcada como teste em produção. A conta de 21 telas não é a de nenhum padrão conhecido.
+
+### Versão "mais nova" na tela de atualização
+- `/api/app/version` devolve `latest` do build-info do servidor e `latestCode`. Antes caía no "1.4.15" fixo
+  (o build.gradle não existe na imagem).
+
+### Pacote do app sem arquivo de build anterior
+- `packages/mobile/scripts/build-web.js` remove de `www/` o que não está no build novo e **falha o build**
+  se algum arquivo antigo não sair (causa do pacote 648 com dois jogos de chunks).
+
+### O que continua de fora (e por quê)
+- **App antigo (anterior ao 627, que não mede telas):** não dá para consertar por código novo — quem está na
+  versão antiga roda o código antigo. O caminho que já existe nelas: assim que um AAB mais novo estiver
+  publicado na Play Store, todo app instalado pela Play recebe o aviso de atualização da própria Play
+  (`checkPlayUpdate` está no app desde a versão 31). O que falta é a publicação do AAB no Play Console.
+- **"Planos" 0 de 13:** decisão de produto — opções na entrega, sem mudança às cegas.

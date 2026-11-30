@@ -380,7 +380,7 @@ export function ScreenUsagePanel() {
           <div role="note" className="rounded-[12px] border border-[#f6d7a6] bg-[#fff6e6] px-3.5 py-2.5 text-[13px] leading-snug text-[#8a4b08] dark:border-[#5a3d12] dark:bg-[#2b2113] dark:text-[#fcd9a6]">
             <b>Atenção à amostra:</b>{' '}
             {people && people.activeReal > 0
-              ? <>medindo <b>{nf(data.totals.users)} de {nf(people.activeReal)}</b> pessoas ativas ({pct(data.totals.users, people.activeReal)}%) </>
+              ? <>medindo <b>{nf(data.totals.users)} de {nf(people.activeReal)}</b> pessoas que usaram o app desde o começo da medição ({pct(data.totals.users, people.activeReal)}%) </>
               : <>medindo <b>{nf(data.totals.users)}</b> pessoas que abriram telas </>}
             há <b>{measuringDays} {plural(measuringDays, 'dia', 'dias')}</b>. Quem está em versão antiga do app ainda não aparece.
             {' '}“Ninguém abriu” só vale como sinal depois de algumas semanas.

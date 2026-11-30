@@ -38,6 +38,7 @@ import { notifyDoctorKyc } from '../kyc/notify';
 import { strictName } from '../kyc/decide';
 import { stripDoctorTitle } from '../utils/doctorTitle';
 import { buildSummary, buildJourney, segmentWhere, listExtras, idsSortedByPaywall, ownerTestPatterns } from './adminUser360';
+import { buildDetourStats } from '../analysis/detourStats';
 
 const router = Router();
 router.use(requireAuth);
@@ -857,6 +858,29 @@ router.get('/feature-usage', async (_req, res, next) => {
   } catch (e) { next(e); }
 });
 
+/** Contas reais para a medição de telas: OWNER, sem isTest e fora os padrões de e-mail do dono/equipe
+ *  (ADMIN_TEST_EMAIL_PATTERNS — a mesma regra que a lista de usuários já usa). */
+function realAccountsSql() {
+  const patterns = ownerTestPatterns();
+  const notOwner = patterns.length
+    ? Prisma.join(patterns.map((p) => Prisma.sql`COALESCE(u."email", '') NOT ILIKE ${`%${p}%`}`), ' AND ')
+    : Prisma.sql`TRUE`;
+  return Prisma.sql`u."role" = 'OWNER' AND COALESCE(u."isTest", false) = false AND ${notOwner}`;
+}
+
+// MEDIÇÃO DO DESVIO (30/11/26, pedido do dono) — quantos documentos que NÃO são exame vieram (pedido,
+// receita, comprovante…), quantos a pessoa aceitou (viraram lembrete/remédio/vacina/gasto), quantos
+// dispensou e quantas pessoas enviaram um exame de verdade depois. ?days=7|30|90, contas reais (mesma
+// regra do medidor de telas). Banco sem as colunas do desvio → zeros, nunca 500.
+router.get('/detour-stats', async (req, res, next) => {
+  try {
+    const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+    const stats = await buildDetourStats(days as 7 | 30 | 90, { real: realAccountsSql() });
+    const since = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(Date.now() - (days - 1) * 86400000));
+    res.json({ since, ...stats });
+  } catch (e) { next(e); }
+});
+
 // MEDIDOR DE TELAS (25/11/26) — quais telas as contas reais abrem. Fonte: screen_views (uma linha por
 // conta+tela+dia). ?days=7|30|90. Tabela ausente/sem dado → resposta vazia, nunca 500.
 router.get('/screen-usage', async (req, res, next) => {
@@ -866,7 +890,7 @@ router.get('/screen-usage', async (req, res, next) => {
     const today = new Date();
     const since = fmtDay(new Date(today.getTime() - (days - 1) * 86400000));
     const since7 = fmtDay(new Date(today.getTime() - 6 * 86400000));
-    const REAL = Prisma.sql`u."role" = 'OWNER' AND COALESCE(u."isTest", false) = false`;
+    const REAL = realAccountsSql();
     type ScreenRow = { screen: string; users: number; users7: number; views: number; lastDay: string; android: number; web: number };
     type DayRow = { day: string; users: number; views: number };
     const empty = { screens: [] as ScreenRow[], daily: [] as DayRow[], tot: [{ users: 0, views: 0 }], first: [{ day: null as string | null }] };
@@ -921,10 +945,10 @@ router.get('/screen-usage/people', async (req: AuthedRequest, res, next) => {
     const fmtDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(d);
     const today = new Date();
     const since = fmtDay(new Date(today.getTime() - (days - 1) * 86400000));
-    const REAL = Prisma.sql`u."role" = 'OWNER' AND COALESCE(u."isTest", false) = false`;
+    const REAL = realAccountsSql();
     const MAX_PEOPLE = 300, MAX_PER_SCREEN = 60;
     type PersonRow = { userId: string; name: string | null; screen: string; views: number; lastDay: string; android: boolean };
-    const empty = { rows: [] as PersonRow[], peopleTotal: [{ n: 0 }], activeReal: [{ n: 0 }] };
+    const empty = { rows: [] as PersonRow[], peopleTotal: [{ n: 0 }], first: [{ day: null as string | null }] };
     const data = await Promise.all([
       prisma.$queryRaw<PersonRow[]>`
         WITH who AS (
@@ -947,11 +971,17 @@ router.get('/screen-usage/people', async (req: AuthedRequest, res, next) => {
         SELECT COUNT(DISTINCT s."userId")::int AS n
         FROM screen_views s JOIN users u ON u.id = s."userId"
         WHERE ${REAL} AND s."day" >= ${since}`,
-      // base do aviso de amostra: contas reais que usaram o app no período, mesmo em versão que não mede telas
-      prisma.$queryRaw<{ n: number }[]>`
-        SELECT COUNT(*)::int AS n FROM users u
-        WHERE ${REAL} AND u."lastActiveDay" >= ${since}`,
-    ]).then(([rows, peopleTotal, activeReal]) => ({ rows, peopleTotal, activeReal })).catch(() => empty);
+      prisma.$queryRaw<{ day: string | null }[]>`SELECT MIN("day") AS day FROM screen_views`,
+    ]).then(([rows, peopleTotal, first]) => ({ rows, peopleTotal, first })).catch(() => empty);
+
+    // Base do aviso de amostra: contas reais que usaram o app DESDE que a medição começou — não do período
+    // pedido. Correção de 30/11: "6 dias de medição contra 30 dias de atividade" dizia "13 de 61 (21%)";
+    // a conta certa era 13 de 19. Em banco com `email` do dono batendo o padrão, a conta some das duas pontas.
+    const trackingSince = data.first[0]?.day ?? null;
+    const effectiveSince = trackingSince && trackingSince > since ? trackingSince : since;
+    const activeReal = await prisma.$queryRaw<{ n: number }[]>`
+        SELECT COUNT(*)::int AS n FROM users u WHERE ${REAL} AND u."lastActiveDay" >= ${effectiveSince}`
+      .then((r) => Number(r[0]?.n ?? 0)).catch(() => 0);
 
     type ScreenPerson = { id: string; name: string; views: number; lastDay: string; android: boolean };
     type Person = ScreenPerson & { screens: number };
@@ -974,7 +1004,8 @@ router.get('/screen-usage/people', async (req: AuthedRequest, res, next) => {
     void audit('ADMIN_VIEW_SCREEN_PEOPLE', req, { targetType: 'SCREEN_USAGE', targetId: `days=${days}` });
     res.json({
       days, since,
-      activeReal: Number(data.activeReal[0]?.n ?? 0),
+      activeReal,
+      trackingSince,
       peopleTotal,
       truncatedPeople: peopleTotal > MAX_PEOPLE,
       people: [...byPerson.values()].sort((a, b) => b.screens - a.screens || b.views - a.views || a.name.localeCompare(b.name)),

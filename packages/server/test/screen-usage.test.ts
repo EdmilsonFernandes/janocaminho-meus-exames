@@ -98,7 +98,10 @@ describe('medidor de telas', () => {
 
     const r = await api().get('/api/admin/screen-usage/people?days=7').set(authHeader(admin.token));
     expect(r.status).toBe(200);
-    expect(r.body.activeReal).toBe(3); // Ana, Bruno e Carla; a de teste e a do admin ficam de fora
+    // desde o começo da medição (hoje): Ana, Bruno e Carla; a de teste e a do admin ficam de fora
+    expect(r.body.activeReal).toBe(3);
+    const hojeSp = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+    expect(r.body.trackingSince).toBe(hojeSp);
     expect(r.body.peopleTotal).toBe(2);
     expect(r.body.truncatedPeople).toBe(false);
     expect(r.body.people.map((p: { name: string; screens: number; views: number; android: boolean }) => [p.name, p.screens, p.views, p.android]))
@@ -112,6 +115,25 @@ describe('medidor de telas', () => {
       expect(log).toHaveLength(1);
     }, { timeout: 4000 });
     expect(log[0].targetType).toBe('SCREEN_USAGE');
+  });
+
+  it('a base do aviso conta quem usou o app desde o começo da medição; conta do dono fica fora', async () => {
+    const admin = await createUser({ role: 'ADMIN' });
+    const a = await createUser({ name: 'Ana Souza' });
+    const dono = await createUser({ name: 'Conta do Dono', email: `dono.qa.dono.${Date.now()}@exemplo.com` });
+    await api().post('/api/usage/screens').set(authHeader(a.token)).send({ platform: 'android', views: [{ screen: '/chat', n: 1 }] });
+    await api().post('/api/usage/screens').set(authHeader(dono.token)).send({ platform: 'android', views: [{ screen: '/chat', n: 9 }, { screen: '/planos', n: 3 }] });
+    // conta real que parou de usar 20 dias antes de a medição existir: não entra na base (30/11: "13 de 61" estava errado)
+    const velha = await createUser({ name: 'Usuário Antigo' });
+    await prisma.user.update({ where: { id: velha.user.id }, data: { lastActiveDay: new Date(Date.now() - 20 * 86400000).toISOString().slice(0, 10) } });
+
+    const p = await api().get('/api/admin/screen-usage/people?days=30').set(authHeader(admin.token));
+    expect(p.body.people.map((x: { name: string }) => x.name)).toEqual(['Ana Souza']);
+    expect(p.body.peopleTotal).toBe(1);
+    expect(p.body.activeReal).toBe(1);
+    const s = await api().get('/api/admin/screen-usage?days=30').set(authHeader(admin.token));
+    expect(s.body.totals).toMatchObject({ users: 1, views: 1, screens: 1 });
+    expect(s.body.screens.map((x: { screen: string }) => x.screen)).toEqual(['/chat']);
   });
 
   it('painel vazio (ninguém abriu nada) responde 200 com zeros', async () => {
