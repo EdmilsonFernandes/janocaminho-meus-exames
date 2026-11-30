@@ -33,9 +33,12 @@ const config: CapacitorConfig = {
     // (robô central transparente) com FIT_CENTER: nunca estica em tela nenhuma (o default
     // FIT_XY esticava a 320×480 full-screen — robô "desorientado" em telas 20:9).
     SplashScreen: {
-      launchShowDuration: 900,
+      // 30/11/26: 0 ms — o overlay teal LISO saía só depois de ~1,25 s e escondia o começo da
+      // abertura animada (SplashIntro): no celular só se via o fim. O WebView por trás já é teal
+      // (MainActivity.paintWebViewBrandBg), então sumir na hora não pisca nada.
+      launchShowDuration: 0,
       launchAutoHide: true,
-      fadeOutDuration: 350,
+      fadeOutDuration: 0,
       showSpinner: false,
       backgroundColor: '#20B2AA',
       androidSplashResourceName: 'splash_blank', // liso: a cena animada (SplashIntro) faz a abertura

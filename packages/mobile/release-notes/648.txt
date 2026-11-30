@@ -1,0 +1,3 @@
+• Abertura animada agora aparece inteira ao abrir o app.
+• Diário de Saúde ajustado em telas grandes e tablets.
+• Melhorias de estabilidade e desempenho.

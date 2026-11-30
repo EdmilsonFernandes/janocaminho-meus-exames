@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { Box } from '@mui/material';
 import { DrExameRobot } from './DrExameRobot';
 
@@ -21,13 +22,14 @@ import { DrExameRobot } from './DrExameRobot';
 
 const DAY_KEY = 'drx.splashIntroDay';
 
-/** Decide UMA vez (no boot) se a abertura é completa: 1ª do dia e sem reduced-motion. */
+/** Decide UMA vez (no boot). Completa em toda abertura do zero (30/11/26: só na 1ª do dia o dono
+ *  quase nunca via — abrir do zero já é raro; voltar do segundo plano não mostra splash nenhum).
+ *  Curta com prefers-reduced-motion e no NAVEGADOR (lá a página recarrega muito; 2,6 s a cada F5 pesa). */
 export function pickSplashMode(): 'full' | 'short' {
   try {
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return 'short';
-    const today = new Date().toDateString();
-    if (localStorage.getItem(DAY_KEY) === today) return 'short';
-    localStorage.setItem(DAY_KEY, today);
+    if (!Capacitor.isNativePlatform()) return 'short';
+    localStorage.setItem(DAY_KEY, new Date().toDateString()); // mantido p/ diagnóstico
     return 'full';
   } catch {
     return 'short';
