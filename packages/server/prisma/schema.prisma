@@ -666,6 +666,13 @@ model Exam {
   /// Causa estruturada do FAILED ('ia_error' | 'not_a_document' | 'low_quality') — p/ CTA certo
   /// (retry vs suporte) sem parsear texto de erro. Aditivo: null em linhas antigas/EXTRACTED.
   failureKind      String?
+  /// DESVIO (30/11/26): o documento NÃO é exame, mas tem destino útil — 'exam_order' (pedido de exame →
+  /// lembretes), 'prescription' (receita → remédios), 'booking_ticket' (comprovante → lembrete da coleta).
+  /// Aditivo: null em linha antiga e em toda falha que não é documento desviável.
+  detourKind       String?
+  /// Quando a pessoa cuidou do desvio (criou lembretes/remédios ou dispensou): SOME da lista de exames
+  /// do dono. O registro continua (auditoria e admin); o arquivo não é apagado.
+  detourHandledAt  DateTime?
 
   items            ExamItem[]
   analyses         AiAnalysis[]

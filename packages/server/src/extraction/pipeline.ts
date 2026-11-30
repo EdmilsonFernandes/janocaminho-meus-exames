@@ -3,7 +3,8 @@ import { config } from '../config';
 import { NotificationService } from '../services/notification';
 import { ExamKind, type ItemFlag } from '@prisma/client';
 import { readPdf, classifyKind, looksLikeMedical, imagingSignalCount } from './pdfutil';
-import { classifyDoc } from './docPatterns';
+import { classifyDoc, detourKindOf, type DetourKind } from './docPatterns';
+import { DETOUR_LABEL } from './docDetour';
 import { extractLabPanel, extractLabPanels, extractImaging } from './claude';
 import { ocrPdfPages } from './ocrPdf';
 import { explainNonExamDoc } from './nonExamExplain';
@@ -52,6 +53,21 @@ interface ItemRow {
  *  para sempre — o sweeper de boot só cobre restart do processo. 5 min/tentativa ≈ pior
  *  caso 15min + backoff, depois vira FAILED com mensagem honesta. */
 const LLM_TIMEOUT_MS = 5 * 60_000;
+
+/** Grava a falha do exame. `detourKind` é coluna aditiva (30/11/26): banco que ainda não a tem grava o
+ *  resto e o app segue mostrando o "falhou" de sempre. */
+async function failWithOptionalDetour(
+  examId: string,
+  failed: { status: 'FAILED'; failureKind: string; extractionError: string },
+  detour?: DetourKind | null,
+): Promise<void> {
+  try {
+    await prisma.exam.update({ where: { id: examId }, data: detour ? { ...failed, detourKind: detour } : failed });
+  } catch (e: any) {
+    if (e?.code !== 'P2022' || !detour) throw e;
+    await prisma.exam.update({ where: { id: examId }, data: failed });
+  }
+}
 
 // Extração PARALELA (vários exames ao mesmo tempo) + 3 tentativas + erro amigável (sem stack pro usuário).
 export async function runExtraction(examId: string): Promise<void> {
@@ -168,11 +184,19 @@ async function runExtractionOnce(examId: string): Promise<void> {
     // exame (receita, nota fiscal, RG, rótulo...) — antes de gastar IA.
     const cls = classifyDoc(text, { isPdf: media === 'application/pdf' });
     if (!cls.accept && cls.strong) {
-      await prisma.exam.update({ where: { id: examId }, data: { status: 'FAILED', failureKind: 'not_a_document', extractionError: cls.reason } });
+      // Com desvio (pedido de exame, receita, comprovante): fica FAILED, mas carrega o `detourKind` para o
+      // app oferecer o destino útil (lembretes/remédios) em vez de só "falhou". A coluna é aditiva: se o
+      // banco ainda não a tiver, cai no update sem ela (o comportamento antigo continua valendo).
+      const failed = { status: 'FAILED' as const, failureKind: 'not_a_document', extractionError: cls.reason ?? 'Não identificamos um exame neste documento.' };
+      await failWithOptionalDetour(examId, failed, cls.detour);
       await refundUploadOnFailure(examId);
       console.log(`[extraction] ${examId} rejeitado (padrão): ${cls.reason}`);
       // NOTIFICAÇÃO (dono 06/11): fire-and-forget, nunca bloqueia
-      void NotificationService.examFailed({ userId: patient?.ownerId ?? undefined, patientName: patient?.fullName ?? undefined, examTitle: exam.title ?? '—', reason: cls.reason ?? '—' });
+      void NotificationService.examFailed({
+        userId: patient?.ownerId ?? undefined, patientName: patient?.fullName ?? undefined,
+        examTitle: exam.title ?? '—', reason: cls.reason ?? '—',
+        ...(cls.detour ? { detourLabel: DETOUR_LABEL[cls.detour] } : {}),
+      });
       return;
     }
 
@@ -266,10 +290,16 @@ async function runExtractionOnce(examId: string): Promise<void> {
         const reason = weakPhoto
           ? 'Não encontrei resultados nesta foto 😕 — consegui ler pouco texto. Se for o resultado do exame, tire outra foto com a folha inteira na tela, em lugar claro e sem sombra, ou use o botão Escanear. Se for o pedido do médico ou o comprovante de coleta, ele ainda não tem valores: envie o resultado quando sair. Seu crédito de envio foi devolvido.'
           : conversational ?? generic;
-        await prisma.exam.update({ where: { id: examId }, data: { status: 'FAILED', failureKind: weakPhoto ? 'low_quality' : 'not_a_document', extractionError: reason } });
+        // DESVIO: é aqui que a maioria dos pedidos cai (listam Hemograma, TSH… e passam no pre-check).
+        const detour = weakPhoto ? null : detourKindOf(text);
+        await failWithOptionalDetour(examId, { status: 'FAILED', failureKind: weakPhoto ? 'low_quality' : 'not_a_document', extractionError: reason }, detour);
         await refundUploadOnFailure(examId);
         console.log(`[extraction] ${examId} rejeitado (0 itens)${conversational ? ' (explicação conversacional da IA)' : ''}: documento sem resultados`);
-        void NotificationService.examFailed({ userId: patient?.ownerId ?? undefined, patientName: patient?.fullName ?? undefined, examTitle: exam.title ?? '—', reason });
+        void NotificationService.examFailed({
+          userId: patient?.ownerId ?? undefined, patientName: patient?.fullName ?? undefined,
+          examTitle: exam.title ?? '—', reason,
+          ...(detour ? { detourLabel: DETOUR_LABEL[detour] } : {}),
+        });
         return;
       }
     }
@@ -323,10 +353,11 @@ async function runExtractionOnce(examId: string): Promise<void> {
 
     // descarta documento que NÃO parece exame/laudo médico (sem itens e sem sinais médicos) — msg do KB
     if (kind !== 'IMAGING' && items.length === 0 && !looksLikeMedical(text)) {
-      await prisma.exam.update({
-        where: { id: examId },
-        data: { status: 'FAILED', failureKind: 'not_a_document', extractionError: cls.reason || 'Não conseguimos identificar um exame neste documento. Tente o Escanear ou envie um PDF do seu exame.' },
-      });
+      await failWithOptionalDetour(
+        examId,
+        { status: 'FAILED', failureKind: 'not_a_document', extractionError: cls.reason || 'Não conseguimos identificar um exame neste documento. Tente o Escanear ou envie um PDF do seu exame.' },
+        detourKindOf(text),
+      );
       await refundUploadOnFailure(examId);
       console.log(`[extraction] exame ${examId} descartado: não parece exame/laudo médico`);
       return;

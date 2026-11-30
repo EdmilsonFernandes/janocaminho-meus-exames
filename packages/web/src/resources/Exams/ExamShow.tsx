@@ -52,6 +52,8 @@ import { tealText, RADIUS, SEM } from '../../theme';
 import { WhatIsThis } from '../../components/WhatIsThis';
 import { ExtractionProgress } from '../../components/ExtractionProgress';
 import { ExamFailureSheet } from '../../components/ExamFailureSheet';
+import { ExamDetourDialog, DETOUR_CHIP, DETOUR_LINE, detourCtaLabel, type DetourKind } from '../../components/ExamDetour';
+import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
 import { ExamFilePreview } from '../../components/ExamFilePreview';
 import { AnalysisScan } from '../../components/AnalysisScan';
 import { CreditBadge, CREDIT_COSTS } from '../../components/CreditBadge';
@@ -224,6 +226,8 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
   // Sheet educativo de falha (pedido≠resultado / qualidade / IA): auto-abre 1× por exame
   // e reabre pelo "Entender o que houve" do Alert.
   const [failSheetOpen, setFailSheetOpen] = useState(false);
+  const [detourOpen, setDetourOpen] = useState(false); // diálogo "não é um exame, mas dá pra aproveitar"
+  const [detourDone, setDetourDone] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [chatMessages, setChatMessages] = useState<{ role: 'user' | 'assistant'; text: string; sources?: { label: string; topic: string }[] }[]>([]);
   const [chatBusy, setChatBusy] = useState(false);
@@ -531,7 +535,10 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
             <Typography variant="h5" component="h1" title={titleInfo.original || exam.title} sx={{ fontSize: { xs: '1.15rem', md: '1.5rem' }, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden', minWidth: 0 }}>{titleInfo.text || 'Exame'}</Typography>
             {/* "Pronto" não é informação (25/11/26): todo exame com valores lidos está pronto. O chip de status
                 só aparece quando diz algo diferente (Falhou, Enviado, Extraindo) — mesma regra da lista. */}
-            {exam.status !== 'EXTRACTED' && <Chip color={statusColor[exam.status] ?? 'default'} label={statusLabel[exam.status] ?? exam.status} />}
+            {exam.status !== 'EXTRACTED' && (exam.detourKind
+              // documento desviável (pedido, receita, comprovante) diz o que é, em tom neutro — não é "falhou"
+              ? <Chip label={DETOUR_CHIP[exam.detourKind as DetourKind] ?? 'Documento'} sx={{ bgcolor: 'action.selected', color: 'text.secondary', fontWeight: 700 }} />
+              : <Chip color={statusColor[exam.status] ?? 'default'} label={statusLabel[exam.status] ?? exam.status} />)}
             {exam.kind === 'IMAGING' && <Chip variant="outlined" label="Imagem" />}
             {exam.kind === 'LAB_PANEL' && <Chip variant="outlined" label="Laboratorial" />}
             {cc.key !== 'image' && cc.key !== 'other' && <Chip size="small" sx={{ bgcolor: cc.color + '18', fontWeight: 700, color: (t) => (t.palette.mode === 'dark' ? lighten(cc.color, 0.35) : '#334155') }} icon={<Box component={cc.icon} sx={{ fontSize: 16, color: `${cc.color} !important`, ml: 0.5, mr: -0.5 }} />} label={cc.cat} />}
@@ -604,7 +611,33 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
             </Alert>
           )}
 
-          {exam.status === 'FAILED' && (
+          {exam.status === 'FAILED' && !!exam.detourKind && (
+            <>
+              {/* DESVIO (30/11/26): pedido de exame, receita ou comprovante não é "falha" — é outro
+                  documento com destino útil. Tom neutro e a ação certa, sem o sheet de falha. */}
+              <Alert severity="info" icon={false} sx={{ mt: 2, borderRadius: RADIUS.sectionCard, alignItems: 'flex-start' }}>
+                {exam.fileKind === 'image' && (
+                  <Box sx={{ mb: 1.25 }}>
+                    <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', fontWeight: 700, mb: 0.5 }}>Documento que você enviou</Typography>
+                    <ExamFilePreview examId={exam.id} size={{ xs: 132, sm: 168 }} sx={{ borderRadius: '12px' }} />
+                  </Box>
+                )}
+                <Typography variant="body2" sx={{ lineHeight: 1.6, color: 'text.secondary' }}>{DETOUR_LINE[exam.detourKind as DetourKind] ?? 'Este documento não traz valores de exame.'}</Typography>
+                {!exam.detourHandledAt && (
+                  <Button variant="contained" startIcon={<EventAvailableOutlinedIcon />} onClick={() => { setDetourDone(false); setDetourOpen(true); }} sx={{ mt: 1.25, minHeight: 46, borderRadius: RADIUS.button, textTransform: 'none', fontWeight: 800 }}>
+                    {detourCtaLabel(exam.detourKind)}
+                  </Button>
+                )}
+              </Alert>
+              <ExamDetourDialog
+                exam={exam}
+                open={detourOpen}
+                onOpenChange={(o) => { setDetourOpen(o); if (!o && detourDone) navigate('/exams'); }} // cuidou do documento: ele já saiu da lista
+                onDone={() => setDetourDone(true)}
+              />
+            </>
+          )}
+          {exam.status === 'FAILED' && !exam.detourKind && (
             <Alert severity="error" sx={{ mt: 2 }}>
               {/* A foto que ele enviou, logo acima do erro: dá pra ver sozinho se foi foto torta ou
                   o documento errado. Só quando o arquivo é imagem (a API manda exam.fileKind). */}
@@ -625,7 +658,7 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
               </Box>
             </Alert>
           )}
-          {exam.status === 'FAILED' && (
+          {exam.status === 'FAILED' && !exam.detourKind && (
             <ExamFailureSheet exam={exam} open={failSheetOpen} onOpenChange={setFailSheetOpen} onRetry={reextract} />
           )}
           {(exam.status === 'UPLOADED' || exam.status === 'EXTRACTING') && (

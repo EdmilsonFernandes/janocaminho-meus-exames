@@ -14,6 +14,8 @@ import { sendNudgeEmail } from '../utils/nudgeMail';
 import { genExamCode, EXAM_INBOX_ADDRESS, inboxConfig } from '../utils/emailInbox';
 import { serializeExam } from '../utils/serialize';
 import { runExtraction } from '../extraction/pipeline';
+import { DETOUR_KINDS, type DetourKind } from '../extraction/docPatterns';
+import type { DetourSuggestion } from '../extraction/docDetour';
 import { config } from '../config';
 import { chargeCredits, computeUploadCost, UPLOAD_RULES, CREDIT_COSTS } from '../utils/credits';
 import { getSettings } from '../utils/settings';
@@ -54,22 +56,32 @@ router.get('/', async (req: AuthedRequest, res, next) => {
     if (q.kind) where.kind = q.kind;
     if (q.status) where.status = q.status;
     if (q.q) where.title = { contains: q.q, mode: 'insensitive' };
+    // Documento desviado que a pessoa já cuidou (pedido → lembretes, receita → remédios) sai da lista.
+    // A coluna é aditiva (30/11/26): banco sem ela → mesma lista de antes (fallback no catch abaixo).
+    const HIDDEN_HANDLED = { NOT: { status: 'FAILED', detourHandledAt: { not: null } } };
 
     const orderBy: any =
       sort && ['title', 'performedAt', 'createdAt', 'kind', 'status'].includes(sort)
         ? { [sort]: order ?? 'desc' }
         : { performedAt: 'desc' };
 
-    const [total, rows] = await prisma.$transaction([
-      prisma.exam.count({ where }),
+    const query = (w: any) => prisma.$transaction([
+      prisma.exam.count({ where: w }),
       prisma.exam.findMany({
-        where,
+        where: w,
         orderBy,
         skip: start,
         take,
         include: { _count: { select: { items: true } } },
       }),
     ]);
+    let total: number, rows: any[];
+    try {
+      [total, rows] = await query({ AND: [where, HIDDEN_HANDLED] });
+    } catch (e: any) {
+      if (e?.code !== 'P2022') throw e;
+      [total, rows] = await query(where);
+    }
     setListHeaders(res, start, start + take, total);
     // Título sintetizado p/ os genéricos ("EXAMES LABORATORIAIS" → painéis reais) — display-only
     const ids = rows.map((r) => r.id);
@@ -476,6 +488,115 @@ router.delete('/:id', async (req: AuthedRequest, res, next) => {
   } catch (e) {
     next(e);
   }
+});
+
+// ── DESVIO (30/11/26, ideia do dono): documento que NÃO é exame, mas tem destino útil ────────────────
+// Pedido de exame → lembrete · comprovante de agendamento → lembrete da coleta · receita → remédios.
+// O GET lê o documento (IA 1×, em cache por 6 h) e devolve a lista; a pessoa CONFIRMA e o POST grava; daí
+// o documento sai da lista de exames (detourHandledAt) — sem cartão vermelho de "falhou".
+// Grátis: é conversão, não consumo. As regras de dado (só o que está escrito) moram em extraction/docDetour.ts.
+const DETOUR_CACHE_MS = 6 * 3600_000;
+const DETOUR_SENT_MAX = 15;
+const detourCache = new Map<string, { at: number; suggestion: DetourSuggestion }>();
+
+/** Exame do usuário, em FAILED com desvio. Responde 404/409 sozinho quando não serve. */
+async function loadDetourExam(req: AuthedRequest, res: Response): Promise<{ exam: any; kind: DetourKind } | null> {
+  const exam = await loadOwnedExam(req, res, req.params.id);
+  if (!exam) return null;
+  const kind = exam.detourKind as DetourKind | null;
+  if (exam.status !== 'FAILED' || !kind || !DETOUR_KINDS.includes(kind)) {
+    res.status(409).json({ error: 'Este documento não tem um desvio disponível.' });
+    return null;
+  }
+  return { exam, kind };
+}
+
+router.get('/:id/detour', async (req: AuthedRequest, res, next) => {
+  try {
+    const loaded = await loadDetourExam(req, res);
+    if (!loaded) return;
+    const { exam, kind } = loaded;
+    if (exam.detourHandledAt) { res.json({ kind, handled: true, items: [], date: '', prep: '' }); return; }
+    const hit = detourCache.get(exam.id);
+    let suggestion = hit && Date.now() - hit.at < DETOUR_CACHE_MS ? hit.suggestion : null;
+    if (!suggestion) {
+      const { textFromExamFile, suggestDetour } = await import('../extraction/docDetour');
+      suggestion = await suggestDetour(kind, await textFromExamFile(exam.filePath));
+      detourCache.set(exam.id, { at: Date.now(), suggestion });
+    }
+    res.json({ kind, handled: false, items: suggestion.items, date: suggestion.date, prep: suggestion.prep });
+  } catch (e) { next(e); }
+});
+
+router.post('/:id/detour', async (req: AuthedRequest, res, next) => {
+  try {
+    const loaded = await loadDetourExam(req, res);
+    if (!loaded) return;
+    const { exam, kind } = loaded;
+    if (exam.detourHandledAt) { res.status(409).json({ error: 'Você já cuidou deste documento.' }); return; }
+    const body = req.body ?? {};
+    // O que a pessoa confirmou na lista. Nome repetido ou fora do tamanho é ignorado.
+    const norm = (v: unknown) => String(v ?? '').replace(/\s+/g, ' ').trim();
+    const names: string[] = [];
+    const detailOf = new Map<string, string>();
+    for (const it of Array.isArray(body.items) ? body.items : []) {
+      const n = norm(it?.name).slice(0, 90);
+      if (n.length < 3 || names.includes(n)) continue;
+      names.push(n);
+      const d = norm(it?.detail).slice(0, 40);
+      if (d) detailOf.set(n, d);
+      if (names.length >= DETOUR_SENT_MAX) break;
+    }
+    const dueMs = body.dueDate ? Date.parse(String(body.dueDate)) : NaN;
+    const dueDate = Number.isNaN(dueMs) ? null : new Date(dueMs);
+    const sentOn = exam.createdAt.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    const handled = { detourHandledAt: new Date() };
+    const auditBase = { actorType: 'USER', actorId: req.userId, targetType: 'EXAM', targetId: exam.id } as const;
+
+    if (kind === 'prescription') {
+      if (!names.length) { res.status(400).json({ error: 'Escolha ao menos um remédio da lista.' }); return; }
+      for (const name of names) {
+        await prisma.medication.create({ data: { patientId: exam.patientId, name, dosage: detailOf.get(name) || null, notes: `Da receita enviada em ${sentOn}.` } });
+      }
+      await prisma.exam.update({ where: { id: exam.id }, data: handled });
+      await audit('EXAM_DETOUR_APPLIED', req, { ...auditBase, after: { detourKind: kind, created: names.length } });
+      res.json({ ok: true, kind, created: names.length, redirectTo: '/medicamentos' });
+      return;
+    }
+
+    // Um lembrete por documento (não um por exame): 5 exames no mesmo pedido não viram 5 avisos na agenda.
+    const single = names.length === 1 ? names[0] : '';
+    const title = kind === 'booking_ticket'
+      ? (single ? `Coleta de exame: ${single}` : 'Coleta de exame')
+      : (single ? `Fazer: ${single}` : names.length ? `Fazer os ${names.length} exames pedidos` : 'Buscar o resultado do exame pedido');
+    const listNote = names.length ? `Exames no documento: ${names.join(', ')}.` : 'O nome do exame não deu para ler no documento.';
+    const prep = typeof body.prep === 'string' && body.prep.trim() ? ` Preparo: ${body.prep.trim().replace(/\s+/g, ' ').replace(/[.\s]+$/, '').slice(0, 160)}.` : '';
+    const fallbackDays = kind === 'booking_ticket' ? 3 : 7;
+    const reminder = await prisma.reminder.create({
+      data: {
+        ownerId: req.userId!, patientId: exam.patientId, title,
+        dueDate: dueDate ?? new Date(Date.now() + fallbackDays * 86400000),
+        note: `${listNote}${prep} Documento enviado em ${sentOn}. Depois, envie o resultado aqui no app.`,
+        type: 'exame',
+      },
+    });
+    await prisma.exam.update({ where: { id: exam.id }, data: handled });
+    await audit('EXAM_DETOUR_APPLIED', req, { ...auditBase, after: { detourKind: kind, created: 1, reminderId: reminder.id } });
+    res.json({ ok: true, kind, created: 1, reminderId: reminder.id, redirectTo: '/lembretes' });
+  } catch (e) { next(e); }
+});
+
+// "Não quero": o documento só sai da lista de exames (o registro continua para auditoria/admin).
+router.post('/:id/detour/dismiss', async (req: AuthedRequest, res, next) => {
+  try {
+    const loaded = await loadDetourExam(req, res);
+    if (!loaded) return;
+    const { exam, kind } = loaded;
+    if (exam.detourHandledAt) { res.json({ ok: true }); return; }
+    await prisma.exam.update({ where: { id: exam.id }, data: { detourHandledAt: new Date() } });
+    await audit('EXAM_DETOUR_DISMISSED', req, { actorType: 'USER', actorId: req.userId, targetType: 'EXAM', targetId: exam.id, after: { detourKind: kind } });
+    res.json({ ok: true });
+  } catch (e) { next(e); }
 });
 
 // ATESTO de titularidade — bloqueio suave anti-fraude (nome do doc ≠ paciente)

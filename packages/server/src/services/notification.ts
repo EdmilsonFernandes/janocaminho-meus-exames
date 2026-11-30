@@ -44,9 +44,20 @@ export const NotificationService = {
       ]));
   },
 
-  /** Exame falhou na extração */
-  examFailed: async (opts: { userId?: string; patientName?: string; examTitle: string; reason: string }) => {
+  /** Exame falhou na extração — ou veio um documento desviável (pedido de exame, receita, comprovante):
+   *  aí o aviso é neutro, porque o app já oferece o destino certo para aquele documento. */
+  examFailed: async (opts: { userId?: string; patientName?: string; examTitle: string; reason: string; detourLabel?: string }) => {
     const name = await userName(opts.userId);
+    if (opts.detourLabel) {
+      fire('📎 Documento desviado',
+        template(`📎 Documento desviado: ${opts.detourLabel}`, '#f59e0b', [
+          ['Usuário', name],
+          ['Paciente', opts.patientName ?? '—'],
+          ['Documento', opts.detourLabel],
+          ['Motivo', opts.reason.slice(0, 200)],
+        ]));
+      return;
+    }
     fire('❌ Exame falhou',
       template('❌ Exame falhou na extração', '#ef4444', [
         ['Usuário', name],

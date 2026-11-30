@@ -38,6 +38,8 @@ import { usePremium } from '../../components/PremiumGate';
 import { groupByYear } from '../../utils/groupByYear';
 import { categorizeExam, CATS } from '../../utils/medicalData';
 import { PageContainer } from '../../components/layout/PageContainer';
+import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
+import { ExamDetourDialog, DETOUR_CHIP, DETOUR_LINE, detourCtaLabel, type DetourKind } from '../../components/ExamDetour';
 import { PageHeader } from '../../components/layout/PageHeader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ListSkeleton } from '../../components/Skeleton';
@@ -517,6 +519,7 @@ const ExamCards = () => {
   const [sfilter, setSfilter] = useState<'all' | 'altered' | 'recent'>('all');
   const [q, setQ] = useState('');
   const [delTarget, setDelTarget] = useState<{ id: string; title: string } | null>(null);
+  const [detourExam, setDetourExam] = useState<any>(null); // documento desviável aberto no diálogo "dá pra aproveitar"
   const [expandedAccordions, setExpandedAccordions] = useState<Record<string, boolean>>({});
 
   const isAccordionExpanded = (key: string, defaultVal: boolean) =>
@@ -617,7 +620,11 @@ const ExamCards = () => {
 
   const all = data ?? [];
   const processing = all.filter((r: any) => r.status === 'UPLOADED' || r.status === 'EXTRACTING');
-  const failed = all.filter((r: any) => r.status === 'FAILED');
+  // DESVIO (30/11/26): documento que NÃO é exame, mas tem destino útil — pedido de exame → lembrete,
+  // receita → remédios, comprovante de agendamento → lembrete da coleta. Fica num grupo próprio, neutro:
+  // não é "falha" a consertar com re-extrair. Depois que a pessoa cuida dele, o servidor tira da lista.
+  const detours = all.filter((r: any) => r.status === 'FAILED' && r.detourKind);
+  const failed = all.filter((r: any) => r.status === 'FAILED' && !r.detourKind);
   const extracted = all.filter((r: any) => r.status === 'EXTRACTED');
   // REJECTED (CPF divergente): visíveis pro dono decidir (apelar ou excluir) — mas FORA do
   // histórico válido, hero, contagens e indicadores (nem entram em `extracted`).
@@ -662,9 +669,20 @@ const ExamCards = () => {
   const emptyBlock = (
     filtering
       ? <EmptyState variant="card" emoji="🔍" title={translate('exams.empty_search_title')} desc={translate('exams.empty_search_desc')} />
-      : failed.length > 0 || rejected.length > 0
+      : failed.length > 0 || rejected.length > 0 || detours.length > 0
         ? <EmptyState variant="card" title="Nenhum exame pronto ainda" desc="Os envios desta página precisam de atenção — re-extrai ou confere acima. Envie um novo documento quando quiser." />
         : <EmptyState variant="card" title={translate('exams.empty_title')} desc={translate('exams.empty_desc')} cta={translate('exams.send')} onCta={() => navigate('/exams/create')} cta2="Ver com dados de exemplo" onCta2={() => navigate('/?demo=1')} bonus={firstBonus ?? undefined} />
+  );
+
+  // DESVIO: um só diálogo (montado uma vez, usado nas duas visões). Quando a pessoa cuida do documento,
+  // o servidor o tira da lista — refresh() e o grupo some enquanto a folha ainda mostra o resultado.
+  const detourDialog = (
+    <ExamDetourDialog
+      exam={detourExam}
+      open={!!detourExam}
+      onOpenChange={(o) => { if (!o) setDetourExam(null); }}
+      onDone={() => refresh()}
+    />
   );
 
   const renderCard = (r: any) => {
@@ -927,17 +945,19 @@ const ExamCards = () => {
                 />
               )}
               {/* "Pronto" não é informação: todo exame da lista que chegou aqui está pronto. O chip de
-                  status só aparece quando diz algo diferente (Falhou, Enviado, Extraindo, Rejeitado). */}
+                  status só aparece quando diz algo diferente (Falhou, Enviado, Extraindo, Rejeitado).
+                  Documento desviável (pedido, receita, comprovante) diz O QUE É, em tom neutro — não é falha. */}
               {r.status !== 'EXTRACTED' && (
               <Chip
                 size="small"
-                label={statusLabel[r.status] ?? r.status}
+                label={r.detourKind ? (DETOUR_CHIP[r.detourKind as DetourKind] ?? 'Documento') : (statusLabel[r.status] ?? r.status)}
                 sx={{
                   height: 24,
                   fontSize: 12,
                   fontWeight: 700,
-                  bgcolor: (t) => alpha(toneMain(t, sc), 0.12),
-                  color: (t) => statusText(t, sc),
+                  ...(r.detourKind
+                    ? { bgcolor: 'action.selected', color: 'text.secondary' }
+                    : { bgcolor: (t) => alpha(toneMain(t, sc), 0.12), color: (t) => statusText(t, sc) }),
                 }}
               />
               )}
@@ -951,11 +971,25 @@ const ExamCards = () => {
                 dependia de `filePath` (que a API nunca manda) e punha o token na URL do <img>
                 (401) → nunca apareceu. Agora: a API diz `fileKind` e a foto baixa com header. */}
             {r.fileKind === 'image' && <ExamFilePreview examId={r.id} sx={{ mb: 0.75 }} />}
+            {r.detourKind ? (
+              <>
+                <Typography component="span" sx={{ color: 'text.secondary', display: 'flex', alignItems: 'flex-start', gap: 0.5, lineHeight: 1.4, fontSize: 13 }}>
+                  <DescriptionOutlinedIcon sx={{ fontSize: 16, flexShrink: 0, mt: '2px' }} aria-hidden="true" />
+                  {DETOUR_LINE[r.detourKind as DetourKind] ?? 'Este documento não traz valores de exame.'}
+                </Typography>
+                <Button size="small" variant="contained" startIcon={<EventAvailableOutlinedIcon />} onClick={(e) => { e.stopPropagation(); setDetourExam(r); }} sx={{ mt: 0.75, textTransform: 'none', fontWeight: 800, minHeight: 44, px: 2, borderRadius: RADIUS.button }}>
+                  {detourCtaLabel(r.detourKind)}
+                </Button>
+              </>
+            ) : (
+              <>
             <Typography component="span" sx={{ color: (t) => SEM.bad[t.palette.mode], display: 'flex', alignItems: 'flex-start', gap: 0.5, lineHeight: 1.4, fontSize: 13 }}>
               <WarningAmberIcon sx={{ fontSize: 16, flexShrink: 0, mt: '2px' }} aria-hidden="true" />
               {(r.extractionError || 'Falha na leitura do documento').slice(0, 140)}
             </Typography>
             <Button size="small" onClick={(e) => reextract(e, r.id)} startIcon={<ReplayIcon />} sx={{ mt: 0.5, textTransform: 'none', fontWeight: 700, minHeight: 44, color: (t) => tealText(t.palette.mode) }}>{translate('exams.reextract')}</Button>
+              </>
+            )}
           </Box>
         )}
         {r.status === 'REJECTED' && (
@@ -1006,6 +1040,7 @@ const ExamCards = () => {
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, position: 'sticky', top: 8, maxHeight: 'calc(100dvh - 16px)', overflowY: 'auto', pr: 0.5 }}>
           <PageHeader icon={<DescriptionOutlinedIcon />} title={translate('exams.title')} subtitle={translate('exams.subtitle', { count: total ?? 0 })} />
           <ConfirmDialog open={!!delTarget} onClose={() => setDelTarget(null)} onConfirm={confirmDel} title={translate('exams.delete_title')} message={delTarget ? translate('exams.delete_msg', { title: delTarget.title }) : ''} confirmLabel={translate('ra.action.delete')} />
+          {detourDialog}
           <ExamFilterToolbar
             q={q} setQ={setQ}
             sfilter={sfilter} setSfilter={setSfilter}
@@ -1022,6 +1057,15 @@ const ExamCards = () => {
             <Box>
               <GroupTitle icon={<ScheduleIcon />} title={translate('exams.processing')} count={processing.length} tone="info" />
               <Stack spacing={1.5}>{processing.map((r: any) => <ProcessingCard key={r.id} r={r} onCancel={(e: any) => del(e, r.id, r.title || 'Exame em processamento')} />)}</Stack>
+            </Box>
+          )}
+          {detours.length > 0 && (
+            <Box>
+              <GroupTitle icon={<DescriptionOutlinedIcon />} title="Não é um exame, mas dá para aproveitar" count={detours.length} />
+              <Typography sx={{ mb: 1.25, fontSize: 13, lineHeight: 1.5, color: 'text.secondary' }}>
+                Pedido de exame, receita e comprovante não têm valores. Com um toque viram lembrete ou remédio, e saem daqui.
+              </Typography>
+              <Stack spacing={1.5}>{detours.map((r: any) => renderCard(r))}</Stack>
             </Box>
           )}
           {failed.length > 0 && (
@@ -1128,6 +1172,7 @@ const ExamCards = () => {
         message={delTarget ? translate('exams.delete_msg', { title: delTarget.title }) : ''}
         confirmLabel={translate('ra.action.delete')}
       />
+      {detourDialog}
 
       {/* Toolbar Unificada de Filtros: Busca + Alternância + Régua Única de Chips */}
       <ExamFilterToolbar
@@ -1163,6 +1208,15 @@ const ExamCards = () => {
           <Stack spacing={1.5}>
             {processing.map((r: any) => <ProcessingCard key={r.id} r={r} onCancel={(e: any) => del(e, r.id, r.title || 'Exame em processamento')} />)}
           </Stack>
+        </Box>
+      )}
+      {detours.length > 0 && (
+        <Box>
+          <GroupTitle icon={<DescriptionOutlinedIcon />} title="Não é um exame, mas dá para aproveitar" count={detours.length} />
+          <Typography sx={{ mb: 1.25, fontSize: 13, lineHeight: 1.5, color: 'text.secondary' }}>
+            Pedido de exame, receita e comprovante não têm valores. Com um toque viram lembrete ou remédio, e saem daqui.
+          </Typography>
+          <Stack spacing={1.5}>{detours.map((r: any) => renderCard(r))}</Stack>
         </Box>
       )}
       {failed.length > 0 && (

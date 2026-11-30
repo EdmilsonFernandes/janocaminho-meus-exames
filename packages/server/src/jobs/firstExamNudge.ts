@@ -87,11 +87,15 @@ async function maybeNudge(u: {
   const sent = await prisma.notification.count({ where: { userId: u.id, type: TYPE } });
   if (sent >= MAX_NUDGES) return;
 
-  // Segmento: tentou e falhou (FAILED) vs ainda não enviou nenhum.
-  const failed = await prisma.exam.findFirst({
-    where: { patient: { ownerId: u.id }, status: 'FAILED' },
-    select: { id: true },
-  });
+  // Segmento: tentou e falhou (FAILED) vs ainda não enviou nenhum. Documento desviável que a pessoa já
+  // cuidou (pedido de exame → lembrete, receita → remédios, 30/11/26) não é "não conseguimos ler".
+  // Coluna aditiva: banco sem ela usa a regra de antes.
+  const failedWhere = { patient: { ownerId: u.id }, status: 'FAILED' } as const;
+  const failed = await prisma.exam.findFirst({ where: { ...failedWhere, detourHandledAt: null }, select: { id: true } })
+    .catch((e: any) => {
+      if (e?.code !== 'P2022') throw e;
+      return prisma.exam.findFirst({ where: failedWhere, select: { id: true } });
+    });
   const first = (u.patients[0]?.fullName || '').split(' ')[0] || 'Você';
 
   let title: string;

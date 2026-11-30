@@ -197,6 +197,17 @@ router.get('/:id/exam-histogram', async (req: AuthedRequest, res, next) => {
   } catch (e) { next(e); }
 });
 
+/** Exames FAILED que são falha de leitura (com "Re-extrair"). Documento desviável (pedido de exame, receita,
+ *  comprovante — 30/11/26) fica fora. A coluna é aditiva: banco sem ela conta como antes. */
+async function countReadFailures(patientId: string): Promise<number> {
+  try {
+    return await prisma.exam.count({ where: { patientId, status: 'FAILED', detourKind: null } });
+  } catch (e: any) {
+    if (e?.code !== 'P2022') throw e;
+    return prisma.exam.count({ where: { patientId, status: 'FAILED' } });
+  }
+}
+
 // DASHBOARD-SUMMARY (1 round-trip) — consolida os 8 GETs que o Dashboard V2 fazia no load
 // (exams×2, failed, rejected, flag-summary, health-summary, patients, billing). Em 3G o
 // first paint do APK pagava 8 RTTs; agora paga 1. Mesma semântica de cada fonte (drift-zero
@@ -217,7 +228,9 @@ router.get('/:id/dashboard-summary', async (req: AuthedRequest, res, next) => {
       // "último exame" e a Home dizia "hoje" sobre resultados de meses atrás. A falha aparece à parte
       // (exams.failed + faixa de reenvio).
       prisma.exam.findFirst({ where: { patientId: id, status: 'EXTRACTED', performedAt: { not: null } }, orderBy: { performedAt: 'desc' }, select: { performedAt: true } }),
-      prisma.exam.count({ where: { patientId: id, status: 'FAILED' } }),
+      // Falha de leitura de verdade (Home: "falhou na leitura — toque em Re-extrair"). Documento desviável
+      // (pedido de exame, receita, comprovante) não entra: não tem "Re-extrair", tem outro destino na lista.
+      countReadFailures(id),
       prisma.exam.count({ where: { patientId: id, status: 'REJECTED' } }),
       // Em processamento (E1): alimenta a strip "analisando… há 1:32" do dashboard.
       prisma.exam.findMany({ where: { patientId: id, status: { in: ['UPLOADED', 'EXTRACTING'] } }, orderBy: { createdAt: 'asc' }, select: { createdAt: true } }),
