@@ -56,9 +56,17 @@ export const MobileBottomNav = () => {
       const r = el.getBoundingClientRect();
       if (!r.height) return;
       let top = r.top;
-      el.querySelectorAll('button > *').forEach((c) => { const t = (c as HTMLElement).getBoundingClientRect().top; if (t < top) top = t; });
+      // Filho escondido (display:none → retângulo todo zero) devolvia top=0 e a barra "cobria" a tela
+      // inteira: ~850px de vazio no fim de TODA tela (bug do 648). Ignora caixa sem tamanho e limita
+      // o quanto um filho pode subir acima da barra (o robô sobe ~12px; 40px é folga).
+      el.querySelectorAll('button > *').forEach((c) => {
+        const cr = (c as HTMLElement).getBoundingClientRect();
+        if (!cr.width || !cr.height) return;
+        if (cr.top < top) top = cr.top;
+      });
+      top = Math.max(top, r.top - 40);
       const covered = Math.ceil(window.innerHeight - top) + 8;
-      document.documentElement.style.setProperty('--me-bottom-nav-h', `${Math.max(covered, 76)}px`);
+      document.documentElement.style.setProperty('--me-bottom-nav-h', `${Math.min(Math.max(covered, 76), 200)}px`);
     };
     update();
     const ro = new ResizeObserver(update);

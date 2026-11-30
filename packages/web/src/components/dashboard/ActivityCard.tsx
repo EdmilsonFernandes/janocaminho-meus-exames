@@ -542,7 +542,7 @@ export const ActivityView = ({
           {primaryKcal > 0 && (
             <MetricMini icon={<LocalFireDepartmentIcon sx={{ fontSize: 15 }} />} tone={SEM.warn[theme.palette.mode]} label={s.kcalIsTotal ? 'Calorias totais' : 'Calorias'} labelTitle={s.kcalIsTotal ? 'Inclui metabolismo basal (Samsung Health só publica o total do dia)' : undefined} value={fmtKcal(primaryKcal)} unit="kcal" contextLabel={periodMetricLabel} />
           )}
-          <MetricMini icon={<RouteIcon sx={{ fontSize: 15 }} />} tone={SEM.info[theme.palette.mode]} label="Distância" value={fmtKm(primaryKm)} unit="km" contextLabel={periodMetricLabel} />
+          <MetricMini icon={<RouteIcon sx={{ fontSize: 15 }} />} tone={SEM.info[theme.palette.mode]} label="Distância" labelTitle={s.kmEstimated ? 'Estimada pelos passos: o Samsung Health só grava a distância dos treinos' : undefined} value={`${s.kmEstimated ? '≈ ' : ''}${fmtKm(primaryKm)}`} unit="km" contextLabel={periodMetricLabel} />
           {(s.hrRest ?? 0) > 0 && (
             <MetricMini icon={<FavoriteIcon sx={{ fontSize: 15 }} />} tone={SEM.bad[theme.palette.mode]} label="FC mais baixa" value={`${Math.round(s.hrRest ?? 0)}`} unit="bpm" contextLabel={periodMetricLabel} />
           )}

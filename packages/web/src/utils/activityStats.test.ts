@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { barHeight, fmtKcal, fmtKm, fmtSleep, fmtSteps, metersToKm, normalizeDays, STEPS_GOAL, summarize, weekOfExam, type ActivityDay } from './activityStats';
+import { barHeight, fmtKcal, fmtKm, fmtSleep, fmtSteps, metersToKm, normalizeDays, resolveKm, STEPS_GOAL, summarize, weekOfExam, type ActivityDay } from './activityStats';
 
 /** Fábrica de dias em ordem DESC (contrato do bridge — mais recente primeiro). */
 const day = (date: string, steps: number, kcal: number, km: number): ActivityDay => ({ date, steps, kcal, km });
@@ -224,5 +224,22 @@ describe('sono: normalizeDays', () => {
     const out = normalizeDays([{ date: '2026-10-16', steps: 1, kcal: 1, km: 1, sleepMin: 431.6 }, { date: '2026-10-15', steps: 1, kcal: 1, km: 1, sleepMin: -5 }]);
     expect(out[0].sleepMin).toBe(432);
     expect(out[1].sleepMin).toBe(0);
+  });
+});
+
+describe('resolveKm — distância quando o Samsung só grava treino', () => {
+  it('estima pelos passos quando a distância gravada é bem menor', () => {
+    expect(resolveKm(9000, 1.2)).toEqual({ km: 6.86, estimated: true });
+  });
+  it('mantém a distância gravada quando ela é coerente com os passos', () => {
+    expect(resolveKm(9000, 6.1)).toEqual({ km: 6.1, estimated: false });
+  });
+  it('não estima com poucos passos', () => {
+    expect(resolveKm(120, 0)).toEqual({ km: 0, estimated: false });
+  });
+  it('normalizeDays marca o dia estimado', () => {
+    const [d] = normalizeDays([{ date: '2026-11-30', steps: 8000, km: 1.2 }]);
+    expect(d.km).toBeCloseTo(6.1, 1);
+    expect(d.kmEstimated).toBe(true);
   });
 });

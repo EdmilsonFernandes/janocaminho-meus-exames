@@ -480,7 +480,7 @@ export const SinaisPage = () => {
               )}
               <TrendCard
                 icon={<RouteIcon sx={{ fontSize: 16 }} />} tone={SEM.info[theme.palette.mode]} label="Distância"
-                value={fmtKm(range === 'today' ? s.km : s.avgKm)} valueSub={range === 'today' ? 'hoje' : 'média/dia'}
+                value={`${s.kmEstimated ? '≈ ' : ''}${fmtKm(range === 'today' ? s.km : s.avgKm)}`} valueSub={`${range === 'today' ? 'hoje' : 'média/dia'}${s.kmEstimated ? ' · pelos passos' : ''}`}
                 series={s.series.map((d) => ({ date: d.date, v: d.km }))}
                 goal={undefined} fmtBar={(v) => `${fmtKm(v)} km`}
                 delta={deltaPct(days, 'km', range)} deltaGoodWhenLower={false}

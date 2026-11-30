@@ -8,7 +8,7 @@
  * A web nunca tenta acessar o Health Connect: apenas lê o snapshot consolidado.
  */
 import { API_URL, apiHeaders } from '../config';
-import type { ActivityDay } from '../utils/activityStats';
+import { resolveKm, type ActivityDay } from '../utils/activityStats';
 
 export interface MetricSummary {
   latest: number | null;
@@ -57,12 +57,14 @@ export const summaryToDays = (s: ActivitySummaryRemote): ActivityDay[] => {
     fn(d);
     byDate.set(date, d);
   };
-  for (const p of s.metrics.STEPS?.series30 ?? []) put(p.date, (d) => { d.steps = p.value; });
-  for (const p of s.metrics.CALORIES?.series30 ?? []) put(p.date, (d) => { d.kcal = p.value; });
-  for (const p of s.metrics.DISTANCE?.series30 ?? []) put(p.date, (d) => { d.km = p.value; });
-  for (const p of s.metrics.HEART_RATE?.series30 ?? []) put(p.date, (d) => { d.hrRest = p.value; d.hrAvg = p.value; });
-  for (const p of s.metrics.EXERCISE_MINUTES?.series30 ?? []) put(p.date, (d) => { d.exerciseMin = p.value; });
-  for (const p of s.metrics.SLEEP_MINUTES?.series30 ?? []) put(p.date, (d) => { d.sleepMin = p.value; });
+  for (const p of s.metrics?.STEPS?.series30 ?? []) put(p.date, (d) => { d.steps = p.value; });
+  for (const p of s.metrics?.CALORIES?.series30 ?? []) put(p.date, (d) => { d.kcal = p.value; });
+  for (const p of s.metrics?.DISTANCE?.series30 ?? []) put(p.date, (d) => { d.km = p.value; });
+  for (const p of s.metrics?.HEART_RATE?.series30 ?? []) put(p.date, (d) => { d.hrRest = p.value; d.hrAvg = p.value; });
+  for (const p of s.metrics?.EXERCISE_MINUTES?.series30 ?? []) put(p.date, (d) => { d.exerciseMin = p.value; });
+  for (const p of s.metrics?.SLEEP_MINUTES?.series30 ?? []) put(p.date, (d) => { d.sleepMin = p.value; });
+  // Distância gravada antes do 650 só tinha os treinos (Samsung) — mesma regra do bridge.
+  for (const d of byDate.values()) { const r = resolveKm(d.steps, d.km); d.km = r.km; d.kmEstimated = r.estimated; }
   return [...byDate.values()].sort((a, b) => (a.date < b.date ? 1 : -1));
 };
 

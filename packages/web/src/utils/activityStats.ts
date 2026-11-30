@@ -16,6 +16,8 @@ export interface ActivityDay {
    *  caloria ativa no HC) — inclui metabolismo basal; a UI rotula "total do dia". */
   kcalIsTotal?: boolean;
   km: number;
+  /** true quando a distância foi ESTIMADA pelos passos (ver normalizeDays) — a UI mostra "≈". */
+  kmEstimated?: boolean;
   /** FR média do dia (bpm) — 0 se sem dado */
   hrAvg?: number;
   /** FR máxima do dia (bpm) — 0 se sem dado */
@@ -51,6 +53,8 @@ export interface ActivitySummary {
    *  do período precisa ser honesto (média mistura ativas + totais). */
   kcalIsTotal: boolean;
   km: number;
+  /** true se algum dia do período teve a distância estimada pelos passos. */
+  kmEstimated: boolean;
   /** Totais do período selecionado. */
   totalSteps: number;
   totalKcal: number;
@@ -83,12 +87,12 @@ export interface ActivitySummary {
 /** Resumo do range a partir da série de dias (esperada em ordem DESC — mais recente primeiro). */
 export const summarize = (days: ActivityDay[], range: ActivityRange): ActivitySummary => {
   if (!days.length) {
-    return { steps: 0, kcal: 0, kcalIsTotal: false, km: 0, totalSteps: 0, totalKcal: 0, totalKm: 0, avgSteps: 0, avgKcal: 0, avgKm: 0, hrAvg: 0, hrMax: 0, hrRest: 0, exerciseMin: 0, totalExercise: 0, sleepMin: 0, series: [], daysCounted: 0, goalRatio: 0 };
+    return { steps: 0, kcal: 0, kcalIsTotal: false, km: 0, kmEstimated: false, totalSteps: 0, totalKcal: 0, totalKm: 0, avgSteps: 0, avgKcal: 0, avgKm: 0, hrAvg: 0, hrMax: 0, hrRest: 0, exerciseMin: 0, totalExercise: 0, sleepMin: 0, series: [], daysCounted: 0, goalRatio: 0 };
   }
   if (range === 'today') {
     const d = days[0];
     return {
-      steps: d.steps, kcal: d.kcal, kcalIsTotal: d.kcal > 0 && !!d.kcalIsTotal, km: d.km,
+      steps: d.steps, kcal: d.kcal, kcalIsTotal: d.kcal > 0 && !!d.kcalIsTotal, km: d.km, kmEstimated: !!d.kmEstimated,
       totalSteps: d.steps, totalKcal: d.kcal, totalKm: d.km,
       avgSteps: d.steps, avgKcal: d.kcal, avgKm: d.km,
       hrAvg: d.hrAvg ?? 0, hrMax: d.hrMax ?? 0, hrRest: d.hrRest ?? 0,
@@ -119,6 +123,7 @@ export const summarize = (days: ActivityDay[], range: ActivityRange): ActivitySu
     // (Samsung) — a média mistura semânticas e o usuário merece saber.
     kcalIsTotal: slice.some((d) => d.kcal > 0 && !!d.kcalIsTotal),
     km: avgKm,
+    kmEstimated: slice.some((d) => !!d.kmEstimated),
     totalSteps,
     totalKcal,
     totalKm,
@@ -180,19 +185,37 @@ export const weekOfExam = (days: ActivityDay[], examDate: string): { avgSteps: n
   return { avgSteps: Math.round(avg('steps')), avgKcal: Math.round(avg('kcal')), kcalIsTotal: inWindow.some((d) => d.kcal > 0 && !!d.kcalIsTotal), avgKm: Math.round(avg('km') * 10) / 10, daysCounted: inWindow.length };
 };
 
+/** Passada média de adulto (~0,76 m) — a mesma conta que os apps de saúde usam sem altura. */
+export const STRIDE_KM = 0.000762;
+
+/**
+ * Distância do dia. O Samsung Health grava PASSOS o dia inteiro no Health Connect, mas DISTÂNCIA
+ * só nos treinos registrados — o card ficava parado em "1,2 km" (a caminhada da manhã) enquanto os
+ * passos subiam (reporte do dono 30/11/26). Quando a distância gravada é menos de 60% do que os
+ * passos dão, usa a estimativa pelos passos e marca como estimada; senão fica a gravada (GPS/relógio).
+ */
+export const resolveKm = (steps: number, km: number): { km: number; estimated: boolean } => {
+  const fromSteps = steps * STRIDE_KM;
+  if (steps >= 300 && km < fromSteps * 0.6) return { km: Math.round(fromSteps * 100) / 100, estimated: true };
+  return { km, estimated: false };
+};
+
 /** Normaliza o payload cru do bridge p/ ActivityDay[] (ORDENA desc + dedup por data). */
 export const normalizeDays = (raw: Array<Partial<ActivityDay>>): ActivityDay[] => {
   const byDate = new Map<string, ActivityDay>();
   for (const r of raw) {
     if (!r?.date) continue;
+    const steps = Math.max(0, Math.round(Number(r.steps ?? 0)));
+    // Bridge já envia KM (não metros) — NÃO converter (bug: metersToKm dividia por 1000)
+    const dist = resolveKm(steps, Math.max(0, Number(r.km ?? 0)));
     byDate.set(r.date, {
       date: r.date,
-      steps: Math.max(0, Math.round(Number(r.steps ?? 0))),
+      steps,
       kcal: Math.max(0, Number(r.kcal ?? 0)),
       // Flag do fallback (Samsung): só faz sentido acompanhando um valor > 0
       kcalIsTotal: Number(r.kcal ?? 0) > 0 && !!r.kcalIsTotal,
-      // Bridge já envia KM (não metros) — NÃO converter (bug: metersToKm dividia por 1000)
-      km: Math.max(0, Number(r.km ?? 0)),
+      km: dist.km,
+      kmEstimated: dist.estimated,
       hrAvg: Math.max(0, Math.round(Number(r.hrAvg ?? 0))),
       hrMax: Math.max(0, Math.round(Number(r.hrMax ?? 0))),
       hrRest: Math.max(0, Math.round(Number(r.hrRest ?? 0))),

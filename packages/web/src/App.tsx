@@ -1715,7 +1715,8 @@ const AppLayout = (props: any) => {
                 // Espaço embaixo pra NÃO cobrir conteúdo com o menu rodapé (mobile). Usa a altura REAL medida do
                 // MobileBottomNav (var publicada por ResizeObserver) — nunca px fixo (o robô elevado deixou o nav
                 // maior que o chute antigo de 72px e cortava o rodapé de TODA tela, inclusive admin). +14px respiro.
-                '& .RaLayout-content, & main': { padding: { xs: '2px 0 calc(var(--me-bottom-nav-h, 76px) + 14px)', sm: '6px 0 28px' } },
+                // SÓ no .RaLayout-content: o <main> do RA é o pai dele — somar nos dois dobrava o vazio.
+                '& .RaLayout-content': { padding: { xs: '2px 0 calc(var(--me-bottom-nav-h, 76px) + 14px)', sm: '6px 0 28px' } },
                 '& .RaList-toolbar, [class*="List-toolbar"]': { minHeight: '40px !important', paddingBottom: '4px !important' },
               }} />
             {/* Notificação "relatório pronto" (sobrevive a trocar de tela durante a geração). */}
