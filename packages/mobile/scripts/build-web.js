@@ -50,6 +50,46 @@ for (const entry of fs.readdirSync(src)) {
   fs.cpSync(path.join(src, entry), path.join(dest, entry), { recursive: true });
 }
 
+// GUARDA ANTI-ARQUIVO-VELHO (30/11/26, incidente AAB 648): a limpeza acima avisa e segue quando o Windows
+// trava um arquivo (EBUSY/EPERM) — e o `www` fica com DOIS jogos de chunks (o 648 saiu com 368 arquivos e
+// 12,85 MB de JS contra 256 e 7,55 MB). Aqui `dist` é a única verdade: tudo em `www` que não está em
+// `dist` é resto de build anterior e é removido. Se ainda sobrar algo, o build FALHA (um pacote sujo é pior
+// do que um build que não termina).
+const distFiles = new Set();
+(function collect(dir, rel) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) collect(path.join(dir, e.name), r);
+    else distFiles.add(r);
+  }
+})(src, '');
+const stale = [];
+(function sweep(dir, rel) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) sweep(path.join(dir, e.name), r);
+    else if (!distFiles.has(r)) stale.push(path.join(dir, e.name));
+  }
+})(dest, '');
+let left = [];
+for (let attempt = 1; attempt <= 3 && stale.length; attempt++) {
+  left = [];
+  for (const f of stale) {
+    try {
+      fs.rmSync(f, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+    } catch (e) {
+      left.push(f);
+    }
+  }
+  if (left.length) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700);
+}
+if (left.length) {
+  console.error('[mobile] ERRO CRÍTICO: arquivos de build anterior não saíram de www/ (arquivo travado?):');
+  for (const f of left.slice(0, 12)) console.error('  -', path.relative(dest, f));
+  process.exit(1);
+}
+if (stale.length) console.log(`[mobile] ${stale.length} arquivo(s) de build anterior removido(s) de www/`);
+
 if (!fs.existsSync(path.join(dest, 'index.html'))) {
   console.error('[mobile] ERRO CRÍTICO: www/index.html não foi encontrado!');
   process.exit(1);

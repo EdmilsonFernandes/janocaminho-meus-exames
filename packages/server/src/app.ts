@@ -315,7 +315,17 @@ app.get('/api/public/config', (_req, res) => {
   });
 });
 // Força-atualização (público, sem auth): app compara a versão instalada com a mínima exigida.
-app.get('/api/app/version', (_req, res) => res.json({ latest: config.appLatestVersion, minRequired: config.appMinVersion }));
+// `latest` vem do build-info DESTE servidor (gerado no mesmo commit do versionName do app). Antes lia o
+// build.gradle pelo caminho do repositório, que não existe na imagem: caía no "1.4.15" fixo e a tela de
+// atualização obrigatória anunciava uma versão que nunca existiu.
+app.get('/api/app/version', (_req, res) => {
+  const latestCode = Number(APP_BUILD_INFO.versionCode);
+  res.json({
+    latest: APP_BUILD_INFO.version || config.appLatestVersion,
+    latestCode: Number.isFinite(latestCode) && latestCode > 0 ? latestCode : null,
+    minRequired: config.appMinVersion,
+  });
+});
 
 app.use('/api/auth', authRoutes);
 // Foto do paciente: AUTENTICADA via ?t= (token na query — <img src> não envia header). Antes era
