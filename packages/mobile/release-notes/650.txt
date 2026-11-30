@@ -1,0 +1,2 @@
+• Telas sem espaço vazio enorme ao rolar até o fim.
+• Atividades: distância acompanha seus passos do dia (≈ quando estimada).
