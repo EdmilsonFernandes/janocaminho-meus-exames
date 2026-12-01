@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { Box, Card, CardContent, Typography, Button, Alert, Stack } from '@mui/material';
+import { useEffect, useRef, useState } from 'react';
+import { Box, Card, CardContent, Typography, Button, Alert, Stack, Portal } from '@mui/material';
 import CheckIcon from '@mui/icons-material/CheckCircle';
 import BoltIcon from '@mui/icons-material/Bolt';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
@@ -65,6 +65,21 @@ export const PlansPage = () => {
   const [coupon, setCoupon] = useState<string | null>(null);
   // Pacote selecionado nos radio cards (#015). Null = default (pendente > popular > 1º).
   const [selPack, setSelPack] = useState<string | null>(null);
+  // Barra fixa do CTA (celular): visível só com a lista de pacotes na tela e o botão do fim da lista fora dela.
+  const packsRef = useRef<HTMLDivElement>(null);
+  const ctaRef = useRef<HTMLDivElement>(null);
+  const [packsSeen, setPacksSeen] = useState(false);
+  const [ctaSeen, setCtaSeen] = useState(true);
+  const floatCta = packsSeen && !ctaSeen;
+  useEffect(() => {
+    const a = packsRef.current; const c = ctaRef.current;
+    if (!a || !c || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver((es) => es.forEach((e) => {
+      if (e.target === a) setPacksSeen(e.isIntersecting); else setCtaSeen(e.isIntersecting);
+    }), { rootMargin: '0px 0px -120px 0px' });
+    io.observe(a); io.observe(c);
+    return () => io.disconnect();
+  }, [plans?.creditPacks?.length]);
 
   const checkPendingPix = () => {
     fetch(`${API_URL}/billing/pending-payment`, { headers: { Authorization: `Bearer ${token()}` } })
@@ -148,6 +163,52 @@ export const PlansPage = () => {
   // REVERTIDO: compra PIX volta a funcionar no app Android também.
   // (A Play Store rejeita venda de bem digital sem conta de organização — assumido pelo Edmilson.)
   const isNative = false;
+
+  // CTA do pacote escolhido — o mesmo nó aparece no fim da lista e, no celular, numa barra fixa acima do
+  // rodapé enquanto a lista está na tela e o botão original não (antes: tocar no pacote e rolar para achar o botão).
+  const packCta = selPackObj ? (() => {
+      const reads = Math.max(1, Math.floor(selPackObj.credits / rd));
+      const isPending = !!pendingPix && pendingPix.credits === selPackObj.credits && pendingPix.price === selPackObj.price;
+      const secsLeft = isPending ? Math.max(0, Math.floor((new Date(pendingPix.expiresAt).getTime() - Date.now()) / 1000)) : 0;
+      const mmLeft = String(Math.floor(secsLeft / 60)).padStart(2, '0');
+      const ssLeft = String(secsLeft % 60).padStart(2, '0');
+      if (isPending) {
+        return (
+          <Stack spacing={1} sx={{ mt: 0.5 }}>
+            <Button variant="contained" fullWidth onClick={() => setPixPack('__pending__')}
+              startIcon={<QrCode2Icon />}
+              sx={{ bgcolor: '#d97706', '&:hover': { bgcolor: '#b45309' }, textTransform: 'none', fontWeight: 800, borderRadius: '999px', py: 1.3, boxShadow: '0 4px 12px rgba(217,119,6,.3)' }}>
+              Abrir QR Code · {mmLeft}:{ssLeft}
+            </Button>
+            <Button size="small" variant="outlined" fullWidth
+              startIcon={<ContentCopyIcon fontSize="small" />}
+              onClick={() => { navigator.clipboard?.writeText(pendingPix.qrCode || ''); notify('Código PIX copiado! Cole no app do banco.', { type: 'success' }); }}
+              sx={{ textTransform: 'none', fontWeight: 700, fontSize: 12, borderRadius: '999px', borderColor: 'rgba(217,119,6,.4)', color: '#b45309', '&:hover': { borderColor: '#d97706', bgcolor: 'rgba(217,119,6,.06)' } }}>
+              Copiar código PIX
+            </Button>
+          </Stack>
+        );
+      }
+      return (
+        <Button variant="contained" fullWidth disabled={!payOn}
+          endIcon={<ArrowForwardIcon sx={{ fontSize: 18, transition: 'transform .2s ease' }} />}
+          onClick={() => {
+            // PIX-only (cardEnabled=false) → 1-clique direto no QR; religado → escolhe forma.
+            if (cardEnabled) { setChooserLabel(`${reads} leituras • ${brl(selPackObj.price)}`); setChooserPrice(selPackObj.price); setChooserPack(selPackObj.id); }
+            else setPixPack(selPackObj.id);
+          }}
+          sx={{
+            mt: 0.5, borderRadius: '999px', py: 1.4, fontWeight: 800, fontSize: 15, textTransform: 'none',
+            fontFamily: '"Poppins",sans-serif',
+            background: 'linear-gradient(135deg,#20b2aa,#178f89)',
+            boxShadow: '0 8px 24px -6px rgba(32,178,170,.45)',
+            '&:hover': { background: 'linear-gradient(135deg,#20b2aa,#178f89)', filter: 'brightness(1.06)' },
+            '&:hover .MuiButton-endIcon': { transform: 'translateX(3px)' },
+          }}>
+          Comprar {reads} {reads === 1 ? 'leitura' : 'leituras'} · {brl(selPackObj.price)}
+        </Button>
+      );
+  })() : null;
 
   return (
     <PageContainer width={860} sx={{ pb: { xs: 10, sm: 5 } }}>
@@ -415,7 +476,7 @@ export const PlansPage = () => {
           Fluxos preservados: cardEnabled → PaymentChooser; PIX-only → PixModal
           1-clique; pendente → badge âmbar + retomada do QR no CTA. ══ */}
       {packs.length > 0 && (
-        <Box sx={fadeUp(1)}>
+        <Box ref={packsRef} sx={fadeUp(1)}>
           <PlanRadioCards
             label="Pacotes de leituras"
             options={packs.map((p) => {
@@ -437,51 +498,17 @@ export const PlansPage = () => {
             summaryLabel={selPackObj ? (() => { const n = Math.max(1, Math.floor(selPackObj.credits / rd)); return `${n} ${n === 1 ? 'leitura' : 'leituras'} selecionada${n === 1 ? '' : 's'}`; })() : undefined}
             summaryValue={selPackObj ? brl(selPackObj.price) : undefined}
           />
-          {/* CTA único da seleção (substitui o botão por card do grid antigo) */}
-          {selPackObj && (() => {
-            const reads = Math.max(1, Math.floor(selPackObj.credits / rd));
-            const isPending = !!pendingPix && pendingPix.credits === selPackObj.credits && pendingPix.price === selPackObj.price;
-            const secsLeft = isPending ? Math.max(0, Math.floor((new Date(pendingPix.expiresAt).getTime() - Date.now()) / 1000)) : 0;
-            const mmLeft = String(Math.floor(secsLeft / 60)).padStart(2, '0');
-            const ssLeft = String(secsLeft % 60).padStart(2, '0');
-            if (isPending) {
-              return (
-                <Stack spacing={1} sx={{ mt: 0.5 }}>
-                  <Button variant="contained" fullWidth onClick={() => setPixPack('__pending__')}
-                    startIcon={<QrCode2Icon />}
-                    sx={{ bgcolor: '#d97706', '&:hover': { bgcolor: '#b45309' }, textTransform: 'none', fontWeight: 800, borderRadius: '999px', py: 1.3, boxShadow: '0 4px 12px rgba(217,119,6,.3)' }}>
-                    Abrir QR Code · {mmLeft}:{ssLeft}
-                  </Button>
-                  <Button size="small" variant="outlined" fullWidth
-                    startIcon={<ContentCopyIcon fontSize="small" />}
-                    onClick={() => { navigator.clipboard?.writeText(pendingPix.qrCode || ''); notify('Código PIX copiado! Cole no app do banco.', { type: 'success' }); }}
-                    sx={{ textTransform: 'none', fontWeight: 700, fontSize: 12, borderRadius: '999px', borderColor: 'rgba(217,119,6,.4)', color: '#b45309', '&:hover': { borderColor: '#d97706', bgcolor: 'rgba(217,119,6,.06)' } }}>
-                    Copiar código PIX
-                  </Button>
-                </Stack>
-              );
-            }
-            return (
-              <Button variant="contained" fullWidth disabled={!payOn}
-                endIcon={<ArrowForwardIcon sx={{ fontSize: 18, transition: 'transform .2s ease' }} />}
-                onClick={() => {
-                  // PIX-only (cardEnabled=false) → 1-clique direto no QR; religado → escolhe forma.
-                  if (cardEnabled) { setChooserLabel(`${reads} leituras • ${brl(selPackObj.price)}`); setChooserPrice(selPackObj.price); setChooserPack(selPackObj.id); }
-                  else setPixPack(selPackObj.id);
-                }}
-                sx={{
-                  mt: 0.5, borderRadius: '999px', py: 1.4, fontWeight: 800, fontSize: 15, textTransform: 'none',
-                  fontFamily: '"Poppins",sans-serif',
-                  background: 'linear-gradient(135deg,#20b2aa,#178f89)',
-                  boxShadow: '0 8px 24px -6px rgba(32,178,170,.45)',
-                  '&:hover': { background: 'linear-gradient(135deg,#20b2aa,#178f89)', filter: 'brightness(1.06)' },
-                  '&:hover .MuiButton-endIcon': { transform: 'translateX(3px)' },
-                }}>
-                Comprar {reads} {reads === 1 ? 'leitura' : 'leituras'} · {brl(selPackObj.price)}
-              </Button>
-            );
-          })()}
+          <Box ref={ctaRef}>{packCta}</Box>
         </Box>
+      )}
+      {packCta && floatCta && (
+        <Portal>
+        <Box sx={(th) => ({ display: { xs: 'block', sm: 'none' }, position: 'fixed', left: 12, right: 12, zIndex: 1100,
+          bottom: 'calc(var(--me-bottom-nav-h, 76px) + 6px)', p: 1, borderRadius: '999px',
+          background: th.palette.background.paper, boxShadow: '0 8px 28px rgba(0,0,0,.16)', '& .MuiButton-root': { mt: 0 } })}>
+          {packCta}
+        </Box>
+        </Portal>
       )}
 
       {/* ══ COMPARATIVO (Lucian #217): Grátis × Premium × Avulsas — header pinado no
