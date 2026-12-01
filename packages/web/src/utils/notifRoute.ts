@@ -19,7 +19,8 @@ export function notifRoute(n: any): string | null {
   if (d.link) return String(d.link);
   if (n.type === 'alert') return '/alterados';
   if (n.type === 'trend') return '/tendencias';
-  if (n.type === 'reminder') return '/lembretes';
+  // Lembrete de DEPENDENTE: a agenda abre já no paciente do lembrete (sem isso abria no titular, sem o lembrete).
+  if (n.type === 'reminder') return d.patientId ? `/lembretes?paciente=${encodeURIComponent(String(d.patientId))}` : '/lembretes';
   if (n.type === 'plan_expiry') return '/planos';
   if (n.type === 'achievement') return '/conquistas';
   if (n.title?.includes('PIX') || n.body?.includes('PIX')) return '/carteira';

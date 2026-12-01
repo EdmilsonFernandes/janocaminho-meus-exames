@@ -457,7 +457,7 @@ async function runExtractionOnce(examId: string): Promise<void> {
         const firstName = String(who || '').split(' ')[0] || 'Tudo pronto';
         const pushTitle = isDependent ? `${firstName}: exame lido 🧬` : 'Seu exame foi lido 🧬';
         const pushBody = `${firstName}, "${title}" está pronto — ${items.length} valores analisados. Toque pra ver o que mudou.`;
-        await sendPushToUser(patient.ownerId, pushTitle, pushBody, { type: 'exam_ready', examId: String(examId) }).catch((e) => console.error('[extraction] push exam_ready falhou:', e?.message));
+        await sendPushToUser(patient.ownerId, pushTitle, pushBody, { type: 'exam_ready', examId: String(examId), patientId: exam.patientId }).catch((e) => console.error('[extraction] push exam_ready falhou:', e?.message));
         if (patient.phone) await sendWhatsAppExamReady(patient.phone, { name: firstName, exam: title, count: items.length });
         // §4 (spec teleconsulta): share POR-EXAME congela o recorte — exame novo não entra
         // sozinho. Pergunta ao paciente (1 toque adiciona só este exame ao share). Share

@@ -13,4 +13,8 @@ describe('destino do toque na notificação', () => {
   it('chamada de teleconsulta continua com prioridade', () => {
     expect(notifRoute({ data: { type: 'teleconsulta', reminderId: 'r1', screen: 'alimentacao' } })).toBe('/teleconsulta/r1');
   });
+  it('lembrete de dependente abre a agenda já no paciente do lembrete; sem paciente, na agenda de sempre', () => {
+    expect(notifRoute({ type: 'reminder', data: { type: 'reminder', reminderId: 'r1', patientId: 'p-dep' } })).toBe('/lembretes?paciente=p-dep');
+    expect(notifRoute({ type: 'reminder', data: { type: 'reminder', reminderId: 'r1' } })).toBe('/lembretes');
+  });
 });

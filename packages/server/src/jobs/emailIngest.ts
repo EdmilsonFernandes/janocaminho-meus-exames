@@ -106,10 +106,10 @@ async function ingestOne(code: string, m: { subject: string; from: string; pdfs:
   const fileSha256 = sha256Buffer(pdf.buffer);
 
   // idempotência: mesmo arquivo já na conta → avisa (não duplica) — clareza pro usuário
-  const existing = await prisma.exam.findFirst({ where: { fileSha256, patient: { ownerId: userId } }, select: { id: true, title: true } });
+  const existing = await prisma.exam.findFirst({ where: { fileSha256, patient: { ownerId: userId } }, select: { id: true, title: true, patientId: true } });
   if (existing) {
     await prisma.emailUploadCode.update({ where: { id: ec.id }, data: { usedAt: new Date() } }).catch(() => {});
-    await sendPushToUser(userId, 'Este exame já estava na sua conta ✅', `O PDF que você encaminhou por e-mail é o mesmo de "${existing.title}" — nada foi duplicado.`, { type: 'email_upload_duplicate', route: `/exams/${existing.id}/show` });
+    await sendPushToUser(userId, 'Este exame já estava na sua conta ✅', `O PDF que você encaminhou por e-mail é o mesmo de "${existing.title}" — nada foi duplicado.`, { type: 'email_upload_duplicate', route: `/exams/${existing.id}/show`, patientId: existing.patientId });
     await sendNudgeEmail({ to: ec.user.email, userId, firstName: (ec.user.name || 'Olá').split(' ')[0], title: 'Este exame já estava na sua conta', body: `O PDF que você encaminhou por e-mail (${code}) é o mesmo documento de "${existing.title}" — por isso nada foi duplicado. Se for um exame NOVO, ele deve ter data diferente; em caso de dúvida, envie pelo app.` }).catch(() => {});
     console.log(`[emailIngest] ${code}: duplicata (${existing.id}) — usuário avisado`);
     return;
@@ -148,7 +148,7 @@ async function ingestOne(code: string, m: { subject: string; from: string; pdfs:
     return created;
   });
 
-  await sendPushToUser(userId, 'Exame recebido por e-mail 📧', `"${exam.title}" chegou — a IA já está lendo. Você será avisado quando estiver pronto.`, { type: 'email_upload_received', route: `/exams/${exam.id}/show` });
+  await sendPushToUser(userId, 'Exame recebido por e-mail 📧', `"${exam.title}" chegou — a IA já está lendo. Você será avisado quando estiver pronto.`, { type: 'email_upload_received', route: `/exams/${exam.id}/show`, patientId: exam.patientId });
   // Ciclo completo no MESMO canal: quem encaminhou por e-mail recebe confirmação por e-mail
   // (o push de "pronto" + o e-mail de pronto vêm do pipeline exam_ready).
   await sendNudgeEmail({

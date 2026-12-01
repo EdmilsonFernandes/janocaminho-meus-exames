@@ -36,7 +36,7 @@ export async function notifyNewExamShares(patientId: string, ownerId: string, ex
         ownerId,
         'Novo exame processado',
         `"${examTitle}" — compartilhar com ${s.doctor.name}?`,
-        { type: 'share_exam_prompt', examId, shareId: s.id, doctorId: s.doctor.id },
+        { type: 'share_exam_prompt', examId, shareId: s.id, doctorId: s.doctor.id, patientId },
       );
     }
   } catch (e: any) {

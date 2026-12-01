@@ -36,7 +36,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { API_URL, APP_WEB_URL, token, doctorPhotoUrl } from '../config';
 import { askPushPermission } from '../push';
 import { hapticSuccess, hapticError, hapticLight } from '../utils/haptic';
-import { useSelectedPatient } from '../patient-context';
+import { ownedPatientName, setSelectedPatient, useSelectedPatient } from '../patient-context';
 import { PageContainer } from '../components/layout/PageContainer';
 import { PageHeader } from '../components/layout/PageHeader';
 import { tealText } from '../theme';
@@ -186,6 +186,24 @@ export const RemindersPage = () => {
     const iv = setInterval(refresh, 60_000);
     return () => { window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh); clearInterval(iv); };
   }, []);
+  // LEMBRETE DE OUTRO PACIENTE DA CONTA (01/12): a notificação do lembrete leva o id do paciente; a agenda
+  // passa a mostrar os dados dele (antes abria em quem estava selecionado, sem o lembrete que motivou o toque).
+  const followedParamRef = useRef<string | null>(null);
+  useEffect(() => {
+    const wanted = searchParams.get('paciente');
+    if (!wanted || wanted === pid || followedParamRef.current === wanted) return;
+    followedParamRef.current = wanted;
+    void ownedPatientName(wanted).then((name) => {
+      if (name === null) return; // não é paciente desta conta: segue com quem estava selecionado
+      setSelectedPatient(wanted);
+      const next = new URLSearchParams(searchParams);
+      next.delete('paciente');
+      setSearchParams(next, { replace: true });
+      snackbar({ message: `Agora mostrando os dados de ${name.split(' ')[0]}`, severity: 'info' });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, pid]);
+
   const loadExamRequests = async () => {
     if (!pid) return;
     try {

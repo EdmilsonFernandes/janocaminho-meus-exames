@@ -11,6 +11,7 @@ import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
 import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded';
 import RemoveRoundedIcon from '@mui/icons-material/RemoveRounded';
 import { lastKnownExam, rememberExam, takePrefetched } from '../../utils/examPrefetch';
+import { getSelectedPatient, ownedPatientName, setSelectedPatient } from '../../patient-context';
 import { alpha, keyframes, lighten } from '@mui/material/styles';
 import type { Theme } from '@mui/material/styles';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -252,6 +253,21 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
   // Meta clínica vigente (E2.4 — camada 2): chip 🎯 + texto duplo-estado no item, SEMPRE
   // além do badge da régua do laboratório. Sem meta → render idêntico ao atual.
   const clinicalGoals = useClinicalGoals();
+  // EXAME DE OUTRO PACIENTE DA CONTA (01/12): "Theo: exame lido" (notificação, central de avisos, link de
+  // e-mail) abria o exame de Theo com o TITULAR ainda selecionado — avatar, lista e Início seguiam no
+  // paciente errado e, ao voltar, o exame recém-visto não estava na lista. O servidor só entrega exame da
+  // própria conta, então aqui o app inteiro passa a mostrar os dados do dono do exame, com um aviso curto.
+  const followedExamRef = useRef<string | null | undefined>(null);
+  useEffect(() => {
+    const examPid = exam?.patientId;
+    if (!examPid || !id || examPid === getSelectedPatient() || followedExamRef.current === id) return;
+    followedExamRef.current = id;
+    setSelectedPatient(examPid);
+    void ownedPatientName(examPid).then((name) => {
+      notify(name ? `Agora mostrando os dados de ${name.split(' ')[0]}` : 'Agora mostrando os dados deste paciente', { type: 'info' });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [exam?.patientId, id]);
   useEffect(() => {
     let active = true;
     let timer: any;

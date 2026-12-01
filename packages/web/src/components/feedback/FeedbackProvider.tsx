@@ -23,7 +23,17 @@ interface FeedbackCtx {
   requestInvite: (trigger: string) => void;
 }
 const Ctx = createContext<FeedbackCtx | null>(null);
-const noop: FeedbackCtx = { openSurvey: () => {}, requestInvite: () => {} };
+
+/**
+ * Sem provider em cima, a chamada NÃO PODE ser muda: de 04/11 a 01/12/26 o botão "Dar minha opinião" do
+ * Perfil não fazia nada (o wrapper do provider saiu do App.tsx num diff grande e o fallback era um no-op
+ * silencioso). Agora deixa rastro no console e na analítica — dá para perceber.
+ */
+const withoutProvider = (what: 'openSurvey' | 'requestInvite') => (trigger: string) => {
+  console.error(`[feedback] ${what}("${trigger}") chamado FORA do FeedbackProvider: nada aconteceu.`);
+  try { track('feedback_without_provider', { what, trigger }); } catch { /* analítica nunca derruba */ }
+};
+const noop: FeedbackCtx = { openSurvey: withoutProvider('openSurvey'), requestInvite: withoutProvider('requestInvite') };
 
 export function useFeedback(): FeedbackCtx {
   return useContext(Ctx) ?? noop;
@@ -38,7 +48,10 @@ const onDashboard = () => {
   return path === '/' || path === '';
 };
 
-export const FeedbackProvider = ({ mode, autoInvite = true, children }: { mode: FeedbackMode; autoInvite?: boolean; children: ReactNode }) => {
+/** `invites=false`: só o acesso permanente ("Dar minha opinião") funciona — nenhum cartão de convite aparece,
+ *  nem automático nem contextual. Regra de composição do app (25/11): cartão automático só no Início, um por
+ *  sessão, e com prioridade de alerta de saúde > comemoração > cadastro. */
+export const FeedbackProvider = ({ mode, autoInvite = true, invites = true, children }: { mode: FeedbackMode; autoInvite?: boolean; invites?: boolean; children: ReactNode }) => {
   const [dialog, setDialog] = useState<{ open: boolean; trigger: string; fromInvite: boolean }>({ open: false, trigger: 'profile', fromInvite: false });
   const [invite, setInvite] = useState<{ trigger: string; hasExams?: boolean } | null>(null);
   const busyRef = useRef(false);
@@ -51,6 +64,7 @@ export const FeedbackProvider = ({ mode, autoInvite = true, children }: { mode: 
   }, []);
 
   const requestInvite = useCallback((trigger: string) => {
+    if (!invites) return;
     if (busyRef.current || dialogOpenRef.current) return;
     try { if (sessionStorage.getItem(SESSION_KEY)) return; } catch { /* storage off */ }
     busyRef.current = true;
@@ -67,7 +81,7 @@ export const FeedbackProvider = ({ mode, autoInvite = true, children }: { mode: 
         track('feedback_invite_shown', { mode, trigger });
       } finally { busyRef.current = false; }
     })();
-  }, [mode]);
+  }, [invites, mode]);
 
   // Convite automático: paciente no dashboard (tela principal pronta), médico no portal —
   // sempre com delay (deixa o boot e os modais de boot assentarem).

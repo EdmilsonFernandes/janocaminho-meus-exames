@@ -52,6 +52,7 @@ import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import VideocamIcon from '@mui/icons-material/Videocam';
 import { DrExame } from './components/DrExame';
+import { FeedbackProvider } from './components/feedback/FeedbackProvider';
 import { MascotPulse } from './components/MascotPulse';
 import { dataProvider } from './dataProvider';
 import { API_URL, token, photoUrlFor } from './config';
@@ -1744,6 +1745,15 @@ const AppLayout = (props: any) => {
   );
 };
 
+// "Dar minha opinião" (Perfil) precisa do provider em volta: sem ele a chamada caía num no-op e o botão
+// não abria nada desde 04/11/26. invites=false: só o acesso permanente — nenhum cartão de convite automático
+// (regra de composição: cartão automático só no Início, com prioridade de alerta de saúde).
+const PatientLayout = (props: any) => (
+  <FeedbackProvider mode="patient" invites={false}>
+    <AppLayout {...props} />
+  </FeedbackProvider>
+);
+
 // === Pilha de navegação IN-APP para o botão/gesto VOLTAR (Android/Capacitor) ===
 // App.tsx é a raiz (fora do contexto do Router), então não temos useNavigate/useLocation.
 // Em vez disso, rastreamos a navegação patcheando history.pushState/replaceState + popstate.
@@ -1930,7 +1940,7 @@ export const App = () => {
         darkTheme={textLarge ? darkThemeLarge : darkTheme}
         defaultTheme="light"
         i18nProvider={i18nProvider}
-        layout={AppLayout}
+        layout={PatientLayout}
         dashboard={FlagDashboard}
         loginPage={isNativeApp ? LoginPage : LandingPage}
         title="Meus Exames"
