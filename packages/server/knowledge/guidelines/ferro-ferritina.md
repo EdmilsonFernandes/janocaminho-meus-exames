@@ -1,7 +1,7 @@
 topic: ferro-ferritina
-markers: FERRITINA, Ferritina, Ferro, Ferro Sérico, HEMOGLOBINA, Transferrina, Saturação
-updated: 2026-09
-<!-- conteúdo educativo — dono deve revisar com médico antes de virar verdades em produção -->
+markers: FERRITINA, Ferritina, Ferro, Ferro Sérico, Ferro Serico, HEMOGLOBINA, Transferrina, Saturação
+updated: 2026-12
+<!-- em produção desde 01/12/2026 por decisão do dono (30/11/26); revisão médica ainda pendente -->
 
 ## Pontos-chave
 

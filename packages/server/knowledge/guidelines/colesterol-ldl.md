@@ -1,7 +1,7 @@
 topic: colesterol-ldl
-markers: LDL, COLESTEROL_TOTAL, HDL, TRIGLICERIDES, COLESTEROL_NAO_HDL, NAO_HDL, VLDL, Colesterol, Perfil Lipidico, LDL Colesterol, HDL Colesterol, Colesterol Nao HDL
-updated: 2026-10
-<!-- conteúdo educativo — dono deve revisar com médico antes de virar verdades em produção -->
+markers: LDL, COLESTEROL_TOTAL, HDL, TRIGLICERIDES, COLESTEROL_NAO_HDL, NAO_HDL, VLDL, Colesterol, Perfil Lipidico, LDL Colesterol, HDL Colesterol, Colesterol Nao HDL, TRIGLICERIDEOS, COLESTEROL VLDL
+updated: 2026-12
+<!-- em produção desde 01/12/2026 por decisão do dono (30/11/26); revisão médica ainda pendente -->
 
 ## Pontos-chave
 

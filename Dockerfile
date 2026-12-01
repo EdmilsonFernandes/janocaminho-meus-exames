@@ -60,6 +60,10 @@ RUN npm install --omit=dev --workspaces --include-workspace-root
 COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
 COPY --from=builder /app/packages/server/dist ./packages/server/dist
 COPY --from=builder /app/packages/server/prisma ./packages/server/prisma
+# Base de diretrizes do chat e do resumo: lida em TEMPO DE EXECUÇÃO (não vai no dist). Sem esta linha o
+# app sobe normal e responde sem fonte — foi o que aconteceu de 28/09 a 30/11/26. Só `guidelines/`: os
+# cards de `sports/` são rascunho aguardando revisão médica e ficam fora até lá.
+COPY --from=builder /app/packages/server/knowledge/guidelines ./packages/server/knowledge/guidelines
 COPY --from=builder /app/packages/server/node_modules/.prisma ./packages/server/node_modules/.prisma
 COPY --from=builder /app/packages/web/dist ./packages/web/dist
 EXPOSE 4001

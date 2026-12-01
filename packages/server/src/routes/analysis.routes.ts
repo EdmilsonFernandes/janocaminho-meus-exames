@@ -288,11 +288,13 @@ router.post('/:id/chat', async (req: AuthedRequest, res, next) => {
     }
 
     const exam = await loadExamContext(parent.examId);
-    // FEATURE C — diretrizes por tema: analitos deste exame + a pergunta do paciente.
-    const { block: guidelinesTxt, topics: guidelineTopics } = guidelinesContext(
+    // FEATURE C — diretrizes por tema: analitos deste exame + a pergunta do paciente. Analito fora da
+    // faixa entra antes dos normais; `sources` = fontes dos cards injetados (vão ao rodapé sempre).
+    const { block: guidelinesTxt, topics: guidelineTopics, sources: guidelineSources } = guidelinesContext(
       exam.items.map((i) => i.nameCanonical),
       message,
       guidelinesEnabled(),
+      exam.items.filter((i) => i.flag && i.flag !== 'NORMAL').map((i) => i.nameCanonical),
     );
     const contextText =
       `Exame: ${exam.title} (${exam.kind})\n` +
@@ -309,7 +311,7 @@ router.post('/:id/chat', async (req: AuthedRequest, res, next) => {
       { role: 'assistant' as const, content: t.contentMd },
     ]);
 
-    const { text, model } = await streamChat({ res, contextText, history, message, guidelineTopics });
+    const { text, model, sources = [] } = await streamChat({ res, contextText, history, message, guidelineTopics, baseSources: guidelineSources });
     await prisma.aiAnalysis.create({
       data: {
         examId: parent.examId,
@@ -318,6 +320,8 @@ router.post('/:id/chat', async (req: AuthedRequest, res, next) => {
         userMessage: message,
         contentMd: text,
         modelUsed: model,
+        // fontes das diretrizes usadas: o histórico da conversa mostra o mesmo rodapé da resposta ao vivo
+        structured: { sources } as any,
       },
     });
     void logAiUsage({ userId: req.userId!, feature: 'CHAT', model });

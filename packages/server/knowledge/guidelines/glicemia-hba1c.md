@@ -1,7 +1,7 @@
 topic: glicemia-hba1c
-markers: GLICEMIA, HEMOGLOBINA_GLICADA, GLICOSE, Glicemia de Jejum, HBA1C, Hemoglobina Glicada
-updated: 2026-09
-<!-- conteúdo educativo — dono deve revisar com médico antes de virar verdades em produção -->
+markers: GLICEMIA, HEMOGLOBINA_GLICADA, GLICOSE, Glicemia de Jejum, HBA1C, Hemoglobina Glicada, Glicemia Media Estimada
+updated: 2026-12
+<!-- em produção desde 01/12/2026 por decisão do dono (30/11/26); revisão médica ainda pendente -->
 
 ## Pontos-chave
 

@@ -281,10 +281,13 @@ router.post('/', async (req: AuthedRequest, res, next) => {
     // conversa (nameCanonical dos itens, mesma chave do normalize.ts) + a pergunta contra os
     // cards de knowledge/guidelines/*.md e injeta os pontos-chave com a instrução de citar
     // [FONTE ANO]. Kill-switch: AppSetting guidelines.enabled=0 → block null, nada muda.
-    const { block: guidelinesTxt, topics: guidelineTopics } = guidelinesContext(
+    // Ordem de entrada: tema da pergunta > analito fora da faixa > analito presente (teto de cards).
+    // `guidelineSources` = fontes dos cards injetados: vão ao rodapé mesmo se a IA não citar.
+    const { block: guidelinesTxt, topics: guidelineTopics, sources: guidelineSources } = guidelinesContext(
       recent.flatMap((e) => (e.items as any[]).map((it) => it.nameCanonical)),
       message,
       guidelinesEnabled(),
+      recent.flatMap((e) => (e.items as any[]).filter((it) => it.isAbnormal).map((it) => it.nameCanonical)),
     );
     // Knowledge esportivo entra DEPOIS do guidelines (self-prefix \n; off → '' inaltera).
     let fullContext = guidelinesTxt ? `${contextText}\n${guidelinesTxt}` : contextText;
@@ -292,8 +295,9 @@ router.post('/', async (req: AuthedRequest, res, next) => {
 
     // CACHE DE RESPOSTA (economia de token): mesma pergunta + mesmos dados deste paciente →
     // devolve a resposta que a IA já deu (até 7 dias). Sem IA = sem débito, como o pré-roteador.
-    // A impressão digital usa o bloco COMPLETO dos exames (todo valor conta), não o enxuto.
-    const fp = dataFingerprint([examsBlock, medsBlock, targetsBlock, patient?.clinicalProfile, sports.addendum]);
+    // A impressão digital usa o bloco COMPLETO dos exames (todo valor conta), não o enxuto — e os
+    // cards de diretriz que entraram: base nova ou card editado não pode servir resposta antiga.
+    const fp = dataFingerprint([examsBlock, medsBlock, targetsBlock, patient?.clinicalProfile, sports.addendum, guidelinesTxt]);
     if (economy.cache && !fresh) {
       const cached = await findCachedAnswer({ patientId: pid, message, fp }).catch(() => null);
       if (cached) {
@@ -330,6 +334,7 @@ router.post('/', async (req: AuthedRequest, res, next) => {
     try {
       ({ text, model, sources, offline, usage, ttftMs } = await streamChat({
         res, contextText: fullContext, history, message, guidelineTopics: [...guidelineTopics, ...sports.topics],
+        baseSources: guidelineSources,
         // originNote=true: a tela mostra o selo de origem (app novo). App antigo nao manda o campo e
         // recebe o rodape completo, que explica a indisponibilidade no proprio texto.
         offlineAnswer: () => buildOfflineAnswer(message, recent as any, { originShownByClient: (req.body as any)?.originNote === true }),

@@ -1,7 +1,7 @@
 import type { Response } from 'express';
 import { getChatLlm, getModel } from '../llm';
 import { HEALTH_SYSTEM, diagnosticGuard } from './system';
-import { extractSources } from './guidelines';
+import { extractSources, mergeSources, type GuidelineSource } from './guidelines';
 
 /** Redige PII do texto que o usuário digita no chat (CPF/telefone/e-mail/cartão) antes de mandar
  *  ao LLM (relay Z.ai = processador terceiro). Over-redaction de um número longo é aceitável
@@ -45,6 +45,10 @@ export async function streamChat(opts: {
    *  da resposta ao tema p/ o rodapé "📚 Fontes" da UI. Opcional: sem ele, o parse de
    *  sources ainda roda (topic 'geral'), e se nada for citado nada é emitido. */
   guidelineTopics?: string[];
+  /** Fontes das diretrizes que o servidor PÔS no contexto (as citações dos cards usados). Entram no
+   *  rodapé mesmo se o modelo não citar nada ou a resposta vier cortada (30/11: em produção o rodapé
+   *  dependia só de o modelo lembrar de escrever [FONTE ANO]). */
+  baseSources?: GuidelineSource[];
   /** Resposta SEM IA (dados dos exames) usada quando todos os provedores falham ANTES do 1º
    *  token: a pessoa recebe os fatos em vez de "A IA não respondeu" (24/11). A rota reembolsa. */
   offlineAnswer?: () => string;
@@ -110,10 +114,10 @@ export async function streamChat(opts: {
       // envia o disclaimer extra como um delta final
       res.write(`data: ${JSON.stringify({ type: 'disclaimer', delta: '\n\n*⚠️ Análise educativa — não substitui avaliação médica.*' })}\n\n`);
     }
-    // Feature C — fontes citadas: parse DETERMINÍSTICO dos [FONTE ANO] que a IA realmente
-    // escreveu (zero confiança no LLM p/ estruturar). Vazio → evento não é emitido (UI antiga
-    // e cliente que não lida com o tipo seguem funcionando — degradação silenciosa).
-    const sources = extractSources(full, opts.guidelineTopics ?? []);
+    // Feature C — fontes: as dos cards injetados no contexto (determinístico) + as que a IA
+    // realmente escreveu. Parse DETERMINÍSTICO (zero confiança no LLM p/ estruturar). Vazio → evento
+    // não é emitido (UI antiga e cliente que não lida com o tipo seguem funcionando).
+    const sources = mergeSources(opts.baseSources, extractSources(full, opts.guidelineTopics ?? []));
     if (sources.length) {
       res.write(`data: ${JSON.stringify({ type: 'sources', sources })}\n\n`);
     }

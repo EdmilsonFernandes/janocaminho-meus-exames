@@ -4,6 +4,7 @@ import { app } from './app';
 import { config, hasAnthropicKey } from './config';
 import { APP_BUILD_INFO } from './generated/buildInfo';
 import { prisma } from './prisma';
+import { guidelineCount } from './analysis/guidelines';
 import { startReminderEmailJob } from './jobs/reminderEmails';
 import { startHealthNudgeJob } from './jobs/healthNudges';
 import { startPlanExpiryJob } from './jobs/planExpiry';
@@ -53,6 +54,14 @@ const server = app.listen(config.port, () => {
   console.log(`[server] rodando em http://localhost:${config.port} (env=${config.nodeEnv})`);
   // Identifica qual build está no ar (vai pro log do container no EC2 — rastreio de deploy).
   console.log(`[server] build ${APP_BUILD_INFO.versionLabel} · branch ${APP_BUILD_INFO.branch} · ${APP_BUILD_INFO.builtAt} (${APP_BUILD_INFO.source})`);
+  // Base de diretrizes do chat/resumo: se a imagem não levar a pasta knowledge/, o app sobe normal e
+  // as respostas saem sem fonte — por isso o aviso explícito no log (e o número em /api/health).
+  const guidelineCards = guidelineCount();
+  if (guidelineCards === 0) {
+    console.warn(`[server] ATENÇÃO: 0 cards de diretriz carregados — knowledge/guidelines não chegou a este servidor. Chat e resumo respondem sem fonte.`);
+  } else {
+    console.log(`[server] diretrizes: ${guidelineCards} cards carregados`);
+  }
   startReminderEmailJob();
   startHealthNudgeJob();
   startPlanExpiryJob();

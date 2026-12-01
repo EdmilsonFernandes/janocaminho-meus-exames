@@ -1,7 +1,7 @@
 topic: vitamina-d
 markers: VITAMINA_D, Vitamina D, 25-OH, 25 OH Vitamina D, 25-OH-D, Calciferol
-updated: 2026-09
-<!-- conteúdo educativo — dono deve revisar com médico antes de virar verdades em produção -->
+updated: 2026-12
+<!-- em produção desde 01/12/2026 por decisão do dono (30/11/26); revisão médica ainda pendente -->
 
 ## Pontos-chave
 

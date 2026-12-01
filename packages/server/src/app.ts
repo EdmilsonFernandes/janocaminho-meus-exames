@@ -11,6 +11,7 @@ import { config } from './config';
 import { getSettings } from './utils/settings';
 import { lookupCfm, cfmState } from './utils/cfm';
 import { APP_BUILD_INFO } from './generated/buildInfo';
+import { guidelineCount } from './analysis/guidelines';
 import { prisma } from './prisma';
 import { errorHandler, notFound } from './middleware/errorHandler';
 import { requirePatientPhotoToken } from './middleware/auth';
@@ -206,6 +207,9 @@ app.get('/api/health', async (_req, res) => {
       versionLabel: APP_BUILD_INFO.versionLabel,
       source: APP_BUILD_INFO.source,
     },
+    // Base de diretrizes carregada. 0 em produção = a pasta knowledge/ não chegou à imagem e as
+    // respostas do chat/resumo saem sem fonte (aconteceu de 28/09 a 30/11/26 sem ninguém ver).
+    knowledge: { guidelines: guidelineCount() },
   });
 });
 

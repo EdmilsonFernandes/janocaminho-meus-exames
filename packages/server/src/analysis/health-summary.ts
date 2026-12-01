@@ -7,7 +7,7 @@ import { JSON_SUFFIX, extractJsonObject } from '../utils/json';
 import { patientSlug, memoryDigest, appendPatientMemory, saveFullReport } from './agent-memory';
 import { buildCurrentHealthSummary, formatSnapshotContext, type MarkerState, type CurrentHealthSummary } from './health-state';
 import { normalizeKey } from '../utils/normalize';
-import { guidelinesContext, extractSources } from './guidelines';
+import { guidelinesContext, extractSources, mergeSources } from './guidelines';
 import { guidelinesEnabled } from '../utils/settings';
 import { sportsContextBlocks } from './sports-context';
 import { getUrgencyDetail, type UrgencyItem } from './urgency';
@@ -402,16 +402,19 @@ export async function generateConsolidatedSummary(patientId: string, audience: '
   // FEATURE C — diretrizes de sociedades médicas com citação: mesmos analitos do snapshot
   // (nameCanonical dos exames recentes) casam contra knowledge/guidelines/*.md; os pontos-chave
   // entram no prompt com a instrução de citar [FONTE ANO] inline. Kill-switch: guidelines.enabled.
+  // Analito fora da faixa entra antes dos normais (teto de cards); `sources` = fontes dos cards
+  // injetados, que vão ao relatório mesmo se a IA não citar.
   const recentForGuidelines = await prisma.exam.findMany({
     where: { patientId, status: 'EXTRACTED' },
     orderBy: { performedAt: 'desc' },
     take: 8,
-    select: { items: { select: { nameCanonical: true } } },
+    select: { items: { select: { nameCanonical: true, isAbnormal: true } } },
   }).catch(() => []);
-  const { block: guidelinesTxt, topics: guidelineTopics } = guidelinesContext(
+  const { block: guidelinesTxt, topics: guidelineTopics, sources: guidelineSources } = guidelinesContext(
     recentForGuidelines.flatMap((e) => e.items.map((i) => i.nameCanonical)),
     undefined,
     guidelinesEnabled(),
+    recentForGuidelines.flatMap((e) => e.items.filter((i) => i.isAbnormal).map((i) => i.nameCanonical)),
   );
   // E3.2 (Saúde Esportiva) — addendum declarado + knowledge/sports por analito. Gate duplo
   // (flag + SportsProfile) dentro do sportsContextBlocks; off/sem perfil → '' → o prompt
@@ -523,11 +526,11 @@ export async function generateConsolidatedSummary(patientId: string, audience: '
   // HIPÓTESES EDUCACIONAIS (camada 2): tabela determinística por analito alterado (última
   // medição de 12m — mesma base do urgency acima), contextualizada pelo declarado do paciente.
   summary = attachPossibleCauses(summary, urgencyItems, await loadCausesContext(patientId, perfil));
-  // FEATURE C — fontes citadas: parse determinístico do texto BRUTO da IA (antes de qualquer
-  // coerção — as citações [FONTE ANO] vêm inline no texto/JSON). Sobrescreve qualquer campo
-  // `sources` que o modelo tenha inventado sozinho (fonte de verdade = o que ele ESCREVEU).
+  // FEATURE C — fontes: as dos cards de diretriz injetados no prompt (determinístico) + o parse
+  // determinístico do texto BRUTO da IA (antes de qualquer coerção — as citações [FONTE ANO] vêm
+  // inline no texto/JSON). Sobrescreve qualquer campo `sources` que o modelo inventou sozinho.
   const citedSources = extractSources(text, [...guidelineTopics, ...sports.topics]);
-  summary = { ...summary, sources: citedSources };
+  summary = { ...summary, sources: mergeSources(guidelineSources, citedSources) };
   let contentMd = renderSummaryMd(summary);
   contentMd = diagnosticGuard(contentMd).text;
   appendPatientMemory(slug, `Relatório consolidado (${snapshot.markers} marcadores)`,
@@ -617,10 +620,12 @@ export async function generateHealthSummary(examId: string): Promise<{ summary: 
 
   // FEATURE C — diretrizes com citação: analitos DESTE exame (nameCanonical) contra os
   // cards de knowledge/guidelines/*.md. Kill-switch: AppSetting guidelines.enabled.
-  const { block: guidelinesTxt, topics: guidelineTopics } = guidelinesContext(
+  // Analito fora da faixa entra antes dos normais; `sources` = fontes dos cards injetados.
+  const { block: guidelinesTxt, topics: guidelineTopics, sources: guidelineSources } = guidelinesContext(
     exam.items.map((i) => i.nameCanonical),
     undefined,
     guidelinesEnabled(),
+    exam.items.filter((i) => i.isAbnormal).map((i) => i.nameCanonical),
   );
   // E3.2 — idem consolidado: addendum + knowledge esportivo deste exame (gate no helper).
   const sports = await sportsContextBlocks(exam.patientId, exam.items.map((i) => i.nameCanonical));
@@ -672,9 +677,9 @@ export async function generateHealthSummary(examId: string): Promise<{ summary: 
   const json = extractJsonObject(text);
   const z = HealthSummarySchema.safeParse(json);
   let summary = (z.success ? z.data : json) as HealthSummary;
-  // FEATURE C — fontes citadas: parse determinístico das citações [FONTE ANO] que a IA
-  // escreveu no texto/JSON. Sobrescreve campo `sources` auto-inventado pelo modelo.
-  summary = { ...summary, sources: extractSources(text, [...guidelineTopics, ...sports.topics]) };
+  // FEATURE C — fontes: as dos cards de diretriz injetados + o parse determinístico das citações
+  // [FONTE ANO] que a IA escreveu no texto/JSON. Sobrescreve campo `sources` inventado pelo modelo.
+  summary = { ...summary, sources: mergeSources(guidelineSources, extractSources(text, [...guidelineTopics, ...sports.topics])) };
   // TRIAGEM DE URGÊNCIA (camada 1): regras determinísticas sobre os itens DESTE exame.
   summary = attachUrgency(summary, exam.items);
   // HIPÓTESES EDUCACIONAIS (camada 2): idem consolidado, sobre os itens alterados DESTE exame.
