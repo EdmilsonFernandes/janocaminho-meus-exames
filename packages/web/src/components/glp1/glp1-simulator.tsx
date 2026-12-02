@@ -7,14 +7,14 @@
  */
 import { useState } from 'react';
 import type { ComponentType } from 'react';
-import { ChevronDown, Droplets, Info, Sparkles, Syringe, TriangleAlert } from 'lucide-react';
+import { ChevronDown, Droplets, Info, Minus, MoveHorizontal, Plus, Sparkles, Syringe, TriangleAlert } from 'lucide-react';
 import { InjectorPenIcon, VialLiquidIcon, VialPowderIcon } from './icons';
 import { cn } from 'cn';
 import { Badge } from '@/components/reui/badge';
 import { Alert, AlertDescription } from '@/components/reui/alert';
 import { CountUp } from '@/components/motion/CountUp';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { AnimatedSyringe } from './animated-syringe';
+import { AnimatedSyringe, dragStep } from './animated-syringe';
 import { PenDial } from './pen-dial';
 import { YieldPanel } from './yield-panel';
 import { NumField } from './num-field';
@@ -137,6 +137,15 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   );
 }
 
+function StepBtn({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" aria-label={label} disabled={disabled} onClick={onClick}
+      className="flex size-11 shrink-0 cursor-pointer touch-manipulation items-center justify-center rounded-full border border-solid border-border bg-card font-[inherit] text-foreground transition-[background-color,transform] duration-150 select-none hover:bg-muted active:scale-95 disabled:cursor-default disabled:opacity-40 [&_svg]:size-4">
+      {children}
+    </button>
+  );
+}
+
 function Label({ children }: { children: React.ReactNode }) {
   return <span className="text-xs font-medium text-muted-foreground">{children}</span>;
 }
@@ -168,15 +177,18 @@ function Pick({ label, value, onChange, options }: { label: string; value: strin
 }
 
 function DoseRow({ label, doses, value, onChange }: { label: string; doses: number[]; value: number; onChange: (n: number) => void }) {
-  const [custom, setCustom] = useState(() => !doses.includes(value));
+  const [typing, setTyping] = useState(() => !doses.includes(value));
+  const listed = doses.includes(value);
+  const custom = typing || !listed; // dose fora dos botões (ex.: veio de arrastar a seringa) acende "Outra"
+  const setCustom = setTyping;
   return (
     <div className="flex flex-col gap-1.5">
       <Label>{label}</Label>
       <div className="-mx-3 flex gap-2 overflow-x-auto px-3 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {doses.map((mg) => <Chip key={mg} on={!custom && value === mg} onClick={() => { setCustom(false); onChange(mg); }}>{num(mg)} mg</Chip>)}
-        <Chip on={custom} onClick={() => setCustom(true)}>Outra</Chip>
+        <Chip on={custom} onClick={() => setCustom(true)}>{custom && !listed ? `Outra · ${num(value)} mg` : 'Outra'}</Chip>
       </div>
-      {custom ? <NumField label="Dose da sua receita" unit="mg" value={value} onChange={(n) => { if (n > 0) onChange(n); }} /> : null}
+      {typing ? <NumField label="Dose da sua receita" unit="mg" value={value} onChange={(n) => { if (n > 0) onChange(n); }} /> : null}
     </div>
   );
 }
@@ -223,6 +235,22 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
   const famPens = PENS.filter((p) => p.family === s.penFamily);
   const penDoses = d.penModel ? Array.from(new Set([...DOSES[d.penModel.drug].filter((x) => x <= d.penModel!.fullDoseMg), d.penModel.fullDoseMg])).sort((a, b) => a - b) : [];
   const investigational = s.mode !== 'caneta' && DRUGS[s.drug].investigational;
+  const [touched, setTouched] = useState(false);
+  /** Caminho de volta (UI → mg): UI ÷ 100 = mL; mL × concentração = mg. 3 casas para o êmbolo voltar ao mesmo risco. */
+  const exactConc = s.mode === 'po' ? s.powderMg / s.waterMl : s.vialMg / s.vialMl; // sem arredondar: 10 mg em 3 mL = 3,333…
+  const unitsToMg = (u: number) => Math.round((u / 100) * exactConc * 1000) / 1000;
+  const nudge = (dir: 1 | -1) => {
+    if (!d.draw) return;
+    const st = dragStep(s.syringe);
+    const next = Math.min(s.syringe, Math.max(st, Math.round((d.draw.units + dir * st) / st) * st));
+    setTouched(true);
+    set({ doseMg: unitsToMg(next) });
+  };
+  const clickNudge = (dir: 1 | -1) => {
+    if (!d.pen || !d.penModel) return;
+    const next = Math.min(d.penModel.clicksFull, Math.max(1, d.pen.clicks + dir));
+    set({ penDose: Math.round((next / d.penModel.clicksFull) * d.penModel.fullDoseMg * 1000) / 1000 });
+  };
 
   // um aviso só, o mais importante
   let alert: { tone: 'destructive' | 'warning' | 'info'; node: React.ReactNode } | null = null;
@@ -337,11 +365,25 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
                 </div>
               </div>
             </div>
-            <AnimatedSyringe units={d.draw.units} size={s.syringe} over={d.draw.exceedsSyringe} />
+            <AnimatedSyringe units={d.draw.units} size={s.syringe} over={d.draw.exceedsSyringe} onUnits={(u) => { setTouched(true); set({ doseMg: unitsToMg(u) }); }} />
+            {/* ajuste fino: um risco por toque. Puxar a seringa muda a dose (UI → mg). */}
+            <div className="-mt-1 flex items-center justify-between gap-2">
+              <StepBtn label={`Menos ${num(dragStep(s.syringe), 1)} UI`} disabled={d.draw.units <= dragStep(s.syringe)} onClick={() => nudge(-1)}><Minus aria-hidden="true" /></StepBtn>
+              <span className={cn('flex min-w-0 items-center justify-center gap-1.5 text-center text-xs transition-opacity duration-300', touched ? 'text-muted-foreground/70' : 'text-muted-foreground')}>
+                {touched ? <span className="tabular-nums">{num(d.draw.units, 1)} UI = <strong className="font-semibold text-foreground">{num(s.doseMg)} mg</strong></span> : <><MoveHorizontal className="size-4 shrink-0 text-primary" aria-hidden="true" />Arraste o êmbolo ou a régua para simular</>}
+              </span>
+              <StepBtn label={`Mais ${num(dragStep(s.syringe), 1)} UI`} disabled={d.draw.units >= s.syringe} onClick={() => nudge(1)}><Plus aria-hidden="true" /></StepBtn>
+            </div>
           </>
         ) : d.pen && d.penModel ? (
-          <div className="flex items-center gap-4">
-            <PenDial clicks={d.pen.clicks} clicksFull={d.penModel.clicksFull} over={d.pen.aboveFullDose} />
+          <div className="flex items-center gap-3">
+            <div className="flex shrink-0 flex-col items-center gap-1.5">
+              <PenDial clicks={d.pen.clicks} clicksFull={d.penModel.clicksFull} over={d.pen.aboveFullDose} />
+              <div className="flex items-center gap-2">
+                <StepBtn label="Menos 1 clique" disabled={d.pen.clicks <= 1} onClick={() => clickNudge(-1)}><Minus aria-hidden="true" /></StepBtn>
+                <StepBtn label="Mais 1 clique" disabled={d.pen.clicks >= d.penModel.clicksFull} onClick={() => clickNudge(1)}><Plus aria-hidden="true" /></StepBtn>
+              </div>
+            </div>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="text-xs font-medium text-muted-foreground">Gire o seletor</span>
               <span className="text-lg leading-tight font-bold text-foreground tabular-nums">{d.pen.clicks} cliques</span>
