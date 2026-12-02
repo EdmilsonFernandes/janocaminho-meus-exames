@@ -17,7 +17,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useNotify, useNotificationContext } from 'react-admin';
-import { BellPlus, CalendarCheck, ChevronDown, FlaskConical, Package, Plus, RefreshCw, Syringe, TestTubeDiagonal, Trash2, Waves } from 'lucide-react';
+import { BellPlus, CalendarCheck, Check, ChevronDown, FlaskConical, Package, Pill, Plus, RefreshCw, Syringe, TestTubeDiagonal, Trash2, Waves } from 'lucide-react';
 import { cn } from 'cn';
 import { API_URL, token } from '../config';
 import { useSelectedPatient } from '../patient-context';
@@ -60,6 +60,19 @@ const shortDay = (d: Date) => d.toLocaleDateString('pt-BR', { day: '2-digit', mo
 const toInputDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const startOfDay = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
 
+/** Mesmo princípio ativo, nomes diferentes: serve para não oferecer o que já está na lista. */
+const SAME_DRUG: Record<DrugId, RegExp | null> = {
+  tirzepatida: /tirzepatid|mounjaro|zepbound/i,
+  semaglutida: /semaglutid|ozempic|wegovy|rybelsus/i,
+  retatrutida: null, // sem registro: não entra em Meus Medicamentos (sem preço nem base de interações)
+};
+/** Nome que vai para Meus Medicamentos: a marca quando é caneta, o princípio ativo quando é frasco. */
+function medName(p: Protocol): string {
+  const brand = /^(Mounjaro|Ozempic|Wegovy)\b/.exec(p.label)?.[1];
+  return brand ?? DRUGS[p.drug].name;
+}
+const MED_SKIP = (pid: string | null | undefined, drug: DrugId) => `dx-glp1-med-skip:${pid || 'anon'}:${drug}`;
+
 const EXAMS = ['Glicemia', 'Hemoglobina glicada', 'Lipase e amilase', 'Creatinina', 'TGO e TGP', 'Colesterol e triglicérides', 'Vitamina B12'];
 
 export default function CanetasDosesPage() {
@@ -82,6 +95,9 @@ export default function CanetasDosesPage() {
   const [site, setSite] = useState<SiteId>('abd-e');
   const [when, setWhen] = useState(() => toInputDate(new Date()));
   const [busy, setBusy] = useState(false);
+  /** null = ainda não sei; true = já está em Meus Medicamentos (ou a pessoa dispensou). */
+  const [medKnown, setMedKnown] = useState<boolean | null>(null);
+  const [medAdded, setMedAdded] = useState(false);
 
   // troca de perfil (titular ↔ dependente): cada um tem o seu tratamento
   useEffect(() => { if (pid !== loadedFor) { dirty.current = false; setSynced(false); setRaw(load(pid)); setLoadedFor(pid); } }, [pid, loadedFor]);
@@ -142,6 +158,40 @@ export default function CanetasDosesPage() {
     const now = Date.now();
     return [-4, -3, -2, -1, 0, 1].map((w) => ({ at: now + w * 7 * DAY, mg: derived.doseMg || 0 })).filter((x) => x.mg > 0);
   }, [log, derived.doseMg]);
+
+  // Sugestão de levar o tratamento para Meus Medicamentos (preço em farmácia, interações, resumo do médico).
+  const activeDrug = data.protocol?.drug ?? null;
+  useEffect(() => {
+    setMedAdded(false);
+    const rx = activeDrug ? SAME_DRUG[activeDrug] : null;
+    if (!pid || !activeDrug || !rx) { setMedKnown(null); return; }
+    if (localStorage.getItem(MED_SKIP(pid, activeDrug))) { setMedKnown(true); return; }
+    let alive = true;
+    fetch(`${API_URL}/medications?patientId=${encodeURIComponent(pid)}&active=true`, { headers: { Authorization: `Bearer ${token()}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((list) => { if (alive && Array.isArray(list)) setMedKnown(list.some((m: { name?: string }) => rx.test(String(m?.name ?? '')))); })
+      .catch(() => { /* offline: não oferece */ });
+    return () => { alive = false; };
+  }, [pid, activeDrug]);
+
+  const addToMeds = async () => {
+    if (!protocol || !pid || busy) return;
+    setBusy(true);
+    try {
+      const pen = /^(Mounjaro|Ozempic|Wegovy)\b/.test(protocol.label);
+      const r = await fetch(`${API_URL}/medications`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
+        body: JSON.stringify({ patientId: pid, name: medName(protocol), dosage: `${num(protocol.doseMg)} mg`, frequency: '1 vez por semana', startedAt: protocol.startedAt, notes: `Adicionado por Canetas & Doses (${protocol.label}).`, ...(pen ? { packQty: 1 } : {}) }),
+      });
+      if (!r.ok) throw new Error(String(r.status));
+      setMedAdded(true);
+      notify('Adicionado aos Meus Medicamentos.', { type: 'success' });
+    } catch {
+      notify('Não foi possível adicionar agora. Tente de novo.', { type: 'error' });
+    } finally { setBusy(false); }
+  };
+  const skipMeds = () => { if (activeDrug) { try { localStorage.setItem(MED_SKIP(pid, activeDrug), '1'); } catch { /* */ } } setMedKnown(true); };
 
   const createReminder = async (p: Protocol) => {
     if (!pid) return false;
@@ -254,6 +304,26 @@ export default function CanetasDosesPage() {
               ) : null}
             </FramePanel>
           </Frame>
+        ) : null}
+
+        {protocol && SAME_DRUG[protocol.drug] && (medAdded || medKnown === false) ? (
+          <div className="flex flex-col gap-2.5 rounded-2xl border border-primary/30 bg-primary/6 p-4">
+            <div className="flex items-start gap-3">
+              <IconTile variant="soft" size="sm" className="shrink-0 text-primary" aria-hidden="true">{medAdded ? <Check aria-hidden="true" /> : <Pill aria-hidden="true" />}</IconTile>
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <h2 className="m-0 text-sm font-semibold text-foreground">{medAdded ? `${medName(protocol)} está nos seus medicamentos` : `Adicionar ${medName(protocol)} aos Meus Medicamentos?`}</h2>
+                <p className="m-0 text-sm text-muted-foreground">{medAdded ? 'Lá você compara o preço nas farmácias e confere interações com os outros remédios.' : 'Assim o app compara o preço nas farmácias, confere interações com os seus outros remédios e leva tudo para o resumo do médico.'}</p>
+              </div>
+            </div>
+            {medAdded ? (
+              <Button variant="outline" size="lg" className="h-11 w-full" onClick={() => navigate('/medicamentos')}>Ver Meus Medicamentos</Button>
+            ) : (
+              <div className="flex gap-2">
+                <Button size="lg" className="h-11 flex-1" disabled={busy} onClick={() => void addToMeds()}><Plus aria-hidden="true" />Adicionar</Button>
+                <Button variant="ghost" size="lg" className="h-11 text-muted-foreground" onClick={skipMeds}>Agora não</Button>
+              </div>
+            )}
+          </div>
         ) : null}
 
         {!protocol ? simulator : null}
