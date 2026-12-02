@@ -7,13 +7,14 @@
  */
 import { useState } from 'react';
 import type { ComponentType } from 'react';
-import { ChevronDown, Droplets, Info, Minus, MoveHorizontal, Plus, Sparkles, Syringe, TriangleAlert } from 'lucide-react';
+import { ChevronDown, CircleHelp, Droplets, Info, Minus, MoveHorizontal, Plus, Ruler, Sparkles, Syringe, TriangleAlert } from 'lucide-react';
 import { InjectorPenIcon, VialLiquidIcon, VialPowderIcon } from './icons';
 import { cn } from 'cn';
 import { Badge } from '@/components/reui/badge';
 import { Alert, AlertDescription } from '@/components/reui/alert';
 import { CountUp } from '@/components/motion/CountUp';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
 import { AnimatedSyringe, dragStep } from './animated-syringe';
 import { PenDial } from './pen-dial';
 import { YieldPanel } from './yield-panel';
@@ -353,7 +354,7 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
         )}
       </div>
 
-      <style>{'@keyframes dx-flash{0%{background-color:color-mix(in oklab,var(--primary) 45%,transparent);transform:scale(1.06)}100%{transform:scale(1)}}'}</style>
+      <style>{'@keyframes dx-fade{from{opacity:0;transform:translateY(-2px)}to{opacity:1;transform:none}}@keyframes dx-flash{0%{background-color:color-mix(in oklab,var(--primary) 45%,transparent);transform:scale(1.06)}100%{transform:scale(1)}}'}</style>
       {/* resultado */}
       <div className="flex flex-col gap-3 rounded-2xl border border-primary/30 bg-linear-to-b from-primary/8 to-card p-4" aria-live="polite">
         {d.draw ? (
@@ -368,20 +369,51 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
                 <span className="text-sm text-muted-foreground tabular-nums">{num(d.draw.volumeMl)} mL · {num(d.draw.concentration)} mg/mL</span>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1.5">
-                <Label>Sua seringa</Label>
-                <div role="radiogroup" aria-label="Tamanho da sua seringa" className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+                <span className="flex items-center gap-1">
+                  <Label>Sua seringa</Label>
+                  <Popover>
+                    <PopoverTrigger render={
+                      <button type="button" aria-label="O que é UI e qual seringa escolher"
+                        className="relative flex size-6 cursor-pointer touch-manipulation items-center justify-center rounded-full border-0 bg-transparent p-0 text-muted-foreground after:absolute after:-inset-2.5 after:content-[''] hover:text-foreground">
+                        <CircleHelp className="size-4" aria-hidden="true" />
+                      </button>
+                    } />
+                    <PopoverContent align="end" className="dx-island w-72 gap-2 p-3.5">
+                      <PopoverHeader><PopoverTitle>UI é a marca da seringa</PopoverTitle></PopoverHeader>
+                      <PopoverDescription className="text-sm leading-relaxed text-muted-foreground">
+                        Na seringa de insulina, <strong className="font-semibold text-foreground">100 UI = 1 mL</strong>, seja qual for o tamanho dela. Por isso a dose em UI não muda quando você troca de seringa.
+                      </PopoverDescription>
+                      <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm text-foreground">
+                        {SYRINGES.map((y) => (
+                          <li key={y.size} className="flex items-baseline justify-between gap-2 tabular-nums">
+                            <span className="font-semibold">{y.label}</span>
+                            <span className="text-muted-foreground">cabe {num(y.ml)} mL · risco a cada {y.tick} UI</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="m-0 text-xs text-muted-foreground">Escolha a que você tem em casa: o desenho mostra onde o êmbolo para nela.</p>
+                    </PopoverContent>
+                  </Popover>
+                </span>
+                <div role="radiogroup" aria-label="Tamanho da sua seringa" className="flex gap-0.5 rounded-xl bg-muted p-0.5">
                   {SYRINGES.map((y) => {
                     const on = s.syringe === y.size;
                     return (
-                      <button key={y.size} type="button" role="radio" aria-checked={on} onClick={() => set({ syringe: y.size })}
-                        className={cn("relative h-9 min-w-11 cursor-pointer touch-manipulation rounded-md border-0 px-2 font-[inherit] text-[0.8125rem] font-semibold tabular-nums transition-[background-color,color] duration-150 select-none after:absolute after:inset-x-0 after:-inset-y-1 after:content-['']", on ? 'bg-card text-foreground shadow-sm' : 'bg-transparent text-muted-foreground')}>
-                        {y.size}
+                      <button key={y.size} type="button" role="radio" aria-checked={on} aria-label={`Seringa de ${y.label}, cabe ${num(y.ml)} mL`} onClick={() => set({ syringe: y.size })}
+                        className={cn('flex h-11 min-w-12 cursor-pointer touch-manipulation flex-col items-center justify-center rounded-[10px] border-0 px-1.5 font-[inherit] leading-none tabular-nums transition-[background-color,color,box-shadow] duration-150 select-none', on ? 'bg-card text-foreground shadow-sm' : 'bg-transparent text-muted-foreground')}>
+                        <span className="text-sm font-bold">{y.size}</span>
+                        <span className={cn('mt-0.5 text-[0.625rem] font-medium', on ? 'text-primary' : 'text-muted-foreground')}>{num(y.ml)} mL</span>
                       </button>
                     );
                   })}
                 </div>
               </div>
             </div>
+            {/* o que muda (e o que não muda) ao trocar de seringa */}
+            <p key={s.syringe} className="m-0 -mt-1 flex items-start gap-1.5 rounded-lg bg-muted/60 px-2.5 py-1.5 text-xs text-muted-foreground motion-safe:animate-[dx-fade_.3s_ease-out]">
+              <Ruler className="mt-px size-3.5 shrink-0 text-primary" aria-hidden="true" />
+              <span>Seringa de <strong className="font-semibold text-foreground">{s.syringe} UI</strong>: cabe {num(SYRINGES.find((y) => y.size === s.syringe)!.ml)} mL, com um risco a cada {SYRINGES.find((y) => y.size === s.syringe)!.tick} UI. A dose é a mesma em qualquer seringa; muda só o tamanho e os riscos.</span>
+            </p>
             <AnimatedSyringe className="mx-auto max-w-lg" units={d.draw.units} size={s.syringe} over={d.draw.exceedsSyringe} invite={!touched} onUnits={(u) => { setTouched(true); set({ doseMg: unitsToMg(u) }); }} />
             {/* ajuste fino: um risco por toque. Puxar a seringa muda a dose (UI → mg). */}
             <div className="mx-auto -mt-1 flex w-full max-w-lg items-center justify-between gap-2">
