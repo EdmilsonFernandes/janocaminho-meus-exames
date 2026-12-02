@@ -42,6 +42,7 @@ import { PageHeader } from '../components/layout/PageHeader';
 import { tealText } from '../theme';
 import { openTelemedicinaRoom } from '../utils/telemedicina';
 import { copyText } from '../utils/copyText';
+import { addToCalendar, calendarResultMessage } from '../utils/addToCalendar';
 import { openExamFile } from '../utils/examFile';
 import { Frame, FramePanel } from '@/components/reui/frame';
 import { IconTile } from '@/components/reui/patterns';
@@ -1300,6 +1301,23 @@ export const RemindersPage = () => {
     );
   };
 
+  // "Adicionar ao calendário" (02/12/26) — o celular passa a avisar sozinho, mesmo com o app fechado
+  // ou a notificação dele desligada. No Android abre o app de agenda do aparelho; no navegador baixa um
+  // arquivo de agenda (ou abre o Google Agenda). O título é o que a própria pessoa escreveu no
+  // lembrete, e os avisos do calendário são os que ela já configurou aqui no app.
+  const addCalendar = async (r: any) => {
+    const start = new Date(r.dueDate);
+    const offsets: number[] = Array.isArray(r.notifyOffsetsMin) ? r.notifyOffsetsMin.filter((o: number) => o > 0) : [];
+    const res = await addToCalendar({
+      title: String(r.title ?? 'Lembrete de saúde'),
+      start,
+      end: new Date(start.getTime() + 30 * 60_000),
+      notes: [r.linkUrl ? `Link: ${r.linkUrl}` : '', 'Lembrete do Meus Exames.'].filter(Boolean).join('\n'),
+      alertsMin: offsets.length ? offsets : undefined, // vazio → padrão (1 dia e 1 hora antes)
+    });
+    snackbar({ message: calendarResultMessage[res], severity: res === 'unavailable' ? 'error' : 'info' });
+  };
+
   // 3. RENDERIZADOR DE LEMBRETE DE ROTINA / EXAMES (Tarefas de Saúde)
   // 30/11/26 — 3 linhas escaneáveis no lugar de até 6 selos empilhados:
   //  1) caixa de concluir + título + categoria discreta + lixeira
@@ -1372,6 +1390,18 @@ export const RemindersPage = () => {
                 </Button>
               )}
             </Box>
+
+            {/* Adicionar ao calendário: só o que ainda está por fazer e é no futuro. Ação discreta,
+                ao lado do excluir — a ação principal do cartão continua sendo concluir. */}
+            {!r.done && !isPast && (
+              <IconButton
+                aria-label={`Adicionar "${r.title}" ao calendário`}
+                onClick={() => void addCalendar(r)}
+                sx={{ width: 44, height: 44, flexShrink: 0, color: 'text.disabled', '@media (hover: hover)': { '&:hover': { color: (t) => tealText(t.palette.mode) } } }}
+              >
+                <EventAvailableIcon fontSize="small" />
+              </IconButton>
+            )}
 
             <IconButton
               aria-label={`Excluir "${r.title}"`}

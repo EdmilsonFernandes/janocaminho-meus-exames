@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useNotify } from 'react-admin';
 import {
   Avatar, Box, Button, Card, CardContent, Chip, IconButton, ListItemIcon, Menu, MenuItem as MuiMenuItem, Stack, Typography,
 } from '@mui/material';
@@ -18,7 +19,9 @@ import BlockRoundedIcon from '@mui/icons-material/BlockRounded';
 import PersonOffOutlinedIcon from '@mui/icons-material/PersonOffOutlined';
 import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import MedicalServicesOutlinedIcon from '@mui/icons-material/MedicalServicesOutlined';
+import CalendarTodayRoundedIcon from '@mui/icons-material/CalendarTodayRounded';
 import { plural } from '../../utils/format';
+import { addToCalendar, calendarResultMessage, type CalendarEvent } from '../../utils/addToCalendar';
 import { API_URL, token } from '../../config';
 import { useSelectedPatient } from '../../patient-context';
 import { confirmDialog } from '../ConfirmDialog';
@@ -46,6 +49,7 @@ const fmtDate = (iso: string, tz: string) =>
 
 export const MinhasConsultasRegistradas = ({ prefillDoctor }: Props) => {
   const navigate = useNavigate();
+  const notify = useNotify();
   const [pid] = useSelectedPatient();
   const [items, setItems] = useState<PatientConsultationItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -70,6 +74,24 @@ export const MinhasConsultasRegistradas = ({ prefillDoctor }: Props) => {
   }, [loading]);
 
   const now = Date.now();
+
+  // "Adicionar ao calendário" (02/12/26): o celular passa a avisar sozinho, mesmo com o app fechado
+  // ou a notificação desligada. No Android abre o app de agenda do aparelho; no navegador baixa um
+  // arquivo de agenda (ou abre o Google Agenda). PRIVACIDADE: a agenda pode sincronizar com a conta
+  // da pessoa — por isso entram só médico, especialidade e local; motivo e notas privadas ficam fora.
+  const addCalendar = async (item: PatientConsultationItem) => {
+    const start = new Date(item.scheduledAt);
+    const where = item.mode === 'teleconsulta' ? 'Teleconsulta' : [item.placeName, item.address].filter(Boolean).join(' — ');
+    const res = await addToCalendar({
+      title: item.specialty ? `Consulta com ${item.doctorName} · ${item.specialty}` : `Consulta com ${item.doctorName}`,
+      start,
+      end: new Date(start.getTime() + 60 * 60_000),
+      location: where || undefined,
+      notes: [item.linkUrl ? `Link da chamada: ${item.linkUrl}` : '', 'Registrada no Meus Exames.'].filter(Boolean).join('\n'),
+      alertsMin: [1440, 60], // 1 dia e 1 hora antes
+    } satisfies CalendarEvent);
+    notify(calendarResultMessage[res], { type: res === 'unavailable' ? 'warning' : 'info', autoHideDuration: 6000 });
+  };
   const proximas = useMemo(() => items
     .filter((i) => i.status === 'scheduled' && new Date(i.scheduledAt).getTime() >= now)
     .sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt)), [items]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -285,6 +307,12 @@ export const MinhasConsultasRegistradas = ({ prefillDoctor }: Props) => {
         <MuiMenuItem onClick={() => { const it = menuEl!.item; setMenuEl(null); setEditing(it); setFormOpen(true); }}>
           <ListItemIcon><EditOutlinedIcon sx={{ fontSize: 18 }} /></ListItemIcon> Editar
         </MuiMenuItem>
+        {/* Só para consulta marcada no futuro: adicionar ao calendário o que já passou não ajuda ninguém. */}
+        {menuEl && menuEl.item.status === 'scheduled' && new Date(menuEl.item.scheduledAt).getTime() > Date.now() && (
+          <MuiMenuItem onClick={() => { const it = menuEl!.item; setMenuEl(null); void addCalendar(it); }}>
+            <ListItemIcon><CalendarTodayRoundedIcon sx={{ fontSize: 18 }} /></ListItemIcon> Adicionar ao calendário
+          </MuiMenuItem>
+        )}
         {menuEl && menuEl.item.status !== 'completed' && (
           <MuiMenuItem onClick={() => void setStatus(menuEl!.item, 'completed')}>
             <ListItemIcon><CheckCircleOutlineRoundedIcon sx={{ fontSize: 18, color: '#0f766e' }} /></ListItemIcon> Marcar como realizada

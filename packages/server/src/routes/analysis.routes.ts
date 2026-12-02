@@ -13,6 +13,7 @@ import { guidelinesContext } from '../analysis/guidelines';
 import { hashSharePin } from '../utils/crypto';
 import { dedupSourceExams } from '../utils/dedup-source-exams';
 import { logPaywallHit } from '../utils/paywall';
+import { detectEmergency } from '@meus-exames/shared';
 
 const router = Router();
 router.use(requireAuth);
@@ -311,7 +312,12 @@ router.post('/:id/chat', async (req: AuthedRequest, res, next) => {
       { role: 'assistant' as const, content: t.contentMd },
     ]);
 
-    const { text, model, sources = [] } = await streamChat({ res, contextText, history, message, guidelineTopics, baseSources: guidelineSources });
+    // REDE DE EMERGÊNCIA (02/12/26): o chat embutido da tela do exame é a outra porta de texto livre — mesma proteção.
+    const emergencyKinds = detectEmergency(message)?.kinds;
+    const { text, model, sources = [] } = await streamChat({
+      res, contextText, history, message, guidelineTopics, baseSources: guidelineSources,
+      ...(emergencyKinds ? { emergency: { kinds: emergencyKinds } } : {}),
+    });
     await prisma.aiAnalysis.create({
       data: {
         examId: parent.examId,
@@ -321,7 +327,7 @@ router.post('/:id/chat', async (req: AuthedRequest, res, next) => {
         contentMd: text,
         modelUsed: model,
         // fontes das diretrizes usadas: o histórico da conversa mostra o mesmo rodapé da resposta ao vivo
-        structured: { sources } as any,
+        structured: { sources, ...(emergencyKinds ? { emergency: { kinds: emergencyKinds } } : {}) } as any,
       },
     });
     void logAiUsage({ userId: req.userId!, feature: 'CHAT', model });

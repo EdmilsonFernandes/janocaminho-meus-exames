@@ -145,6 +145,7 @@ import { NotificationBell } from './components/NotificationBell';
 import { NotificationPopup } from './components/NotificationPopup';
 import { OfflineBanner } from './components/OfflineBanner';
 import { initDeepLinks } from './utils/deepLinks';
+import { initShareTarget } from './utils/shareTarget';
 import { Onboarding } from './components/Onboarding';
 import { WhatsNew } from './components/WhatsNew';
 import { PageSkeleton } from './components/PageSkeleton';
@@ -1806,6 +1807,9 @@ export const App = () => {
   const isNativeApp = Capacitor.isNativePlatform();
   // G2 — App Links https abrem o app direto na rota (convite de médico, e-mails).
   useEffect(() => { initDeepLinks(); }, []);
+  // "Compartilhar → Meus Exames" (Android, 02/12/26): PDF/foto de exame vindos de outro app caem
+  // prontos na tela de envio. No navegador é no-op.
+  useEffect(() => { initShareTarget(); }, []);
   // F7 (29/09) — "Aa Texto grande" (Perfil → Preferências): px não escala com o "Tamanho da
   // fonte" do Android no WebView, então a escolha é no app. O toggle grava dx_text_large no
   // localStorage e dispara 'dx-text-large' (padrão dx-profile-updated); aqui trocamos o PAR

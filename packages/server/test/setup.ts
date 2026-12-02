@@ -89,14 +89,31 @@ vi.mock('../src/analysis/health-summary', async (importOriginal) => {
 });
 
 // Chat SSE: encerra a resposta e devolve texto canned.
-vi.mock('../src/analysis/chat', () => ({
-  streamChat: vi.fn(async ({ res }: any) => {
-    if (res.setHeader) res.setHeader('Content-Type', 'text/event-stream');
-    if (res.write) res.write('data: {"delta":"resposta de teste"}\n\n');
-    if (res.end) res.end();
-    return { text: 'Resposta de teste do Dr. Exame.', model: 'glm-4.6' };
-  }),
-}));
+vi.mock('../src/analysis/chat', async () => {
+  // O aviso fixo de emergência usa o texto REAL (pacote shared) no mesmo formato do servidor —
+  // o comportamento do streamChat verdadeiro é coberto em chat-emergency-stream.test.ts.
+  const { emergencyGuidance } = await import('@meus-exames/shared');
+  return {
+    streamChat: vi.fn(async ({ res }: any) => {
+      if (res.setHeader) res.setHeader('Content-Type', 'text/event-stream');
+      if (res.write) res.write('data: {"delta":"resposta de teste"}\n\n');
+      if (res.end) res.end();
+      return { text: 'Resposta de teste do Dr. Exame.', model: 'glm-4.6' };
+    }),
+    streamEmergencyOnly: (res: any, kinds: readonly ('emergency' | 'crisis')[]) => {
+      const text = emergencyGuidance(kinds);
+      if (res.setHeader) res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      if (res.flushHeaders) res.flushHeaders();
+      if (res.write) {
+        res.write(`data: ${JSON.stringify({ type: 'emergency', kinds })}\n\n`);
+        res.write(`data: ${JSON.stringify({ type: 'delta', delta: text })}\n\n`);
+        res.write(`data: ${JSON.stringify({ type: 'done', usage: null, model: 'emergency' })}\n\n`);
+      }
+      if (res.end) res.end();
+      return text;
+    },
+  };
+});
 
 // Plano de ação de risco (GLM): canned — não chama a IA nos testes.
 vi.mock('../src/analysis/risk-action-plan', () => ({
