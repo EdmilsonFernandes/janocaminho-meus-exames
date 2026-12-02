@@ -24,7 +24,7 @@ import { confirmDialog } from '../../components/ConfirmDialog';
 import { PreSendChecklist, shouldShowPreSendCheck, markPdfCheckSeen, suspectDocName, type PreSendKind, type SuspectDoc } from '../../components/PreSendChecklist';
 import { useSelectedPatient } from '../../patient-context';
 import { CREDIT_COSTS } from '../../components/CreditBadge';
-import { takeExamFiles } from '../../utils/examHandoff';
+import { takeExamFiles, EXAM_FILES_STASHED } from '../../utils/examHandoff';
 import { usePlanInfo } from '../../utils/planInfo';
 import { notifyInsufficientCredits, bumpCredits } from '../../utils/credits-events';
 import { Capacitor } from '@capacitor/core';
@@ -240,14 +240,32 @@ export const ExamCreate = () => {
   const logout = useLogout();
 
   useEffect(() => {
-    // Handoff do first-exam flow: arquivo(s) arrastado(s) no dashboard chegam aqui.
-    const stashed = takeExamFiles();
-    if (stashed.length) {
+    // Handoff de arquivos: arrastados no dashboard ou recebidos por "Compartilhar" (Android) chegam aqui.
+    const adoptStashed = () => {
+      const stashed = takeExamFiles();
+      if (!stashed.length) return;
       const tooBig = stashed.filter((f) => f.size > MAX_BYTES);
       const ok = stashed.filter((f) => f.size <= MAX_BYTES);
-      if (ok.length) setFiles((prev) => [...prev, ...ok]);
       if (tooBig.length) notify(`${tooBig.length} arquivo(s) acima de 32MB foram ignorados.`, { type: 'warning' });
-    }
+      if (!ok.length) return;
+      // Mesmo checklist de quem escolhe o arquivo aqui: foto, primeiro PDF ou nome de pedido/receita
+      // (30/11) — o aviso vale antes de gastar o envio, venha o arquivo de onde vier. Quem ainda não
+      // aceitou o aviso de envio já tem o próprio diálogo aberto na tela: não empilha dois.
+      const suspect = suspectDocName(ok);
+      const kind: PreSendKind | null = shouldShowPreSendCheck(ok) ?? (suspect ? 'name' : null);
+      let consentOk = false;
+      try { consentOk = localStorage.getItem(UPLOAD_CONSENT_KEY) === 'accepted'; } catch { /* sem localStorage */ }
+      if (kind && consentOk) { setPendingCheck({ files: ok, kind, suspect }); return; }
+      setFiles((prev) => [...prev, ...ok]);
+    };
+    adoptStashed();
+    // Compartilhou de novo com a tela de envio já aberta: ela não remonta — resgata no aviso.
+    window.addEventListener(EXAM_FILES_STASHED, adoptStashed);
+    return () => window.removeEventListener(EXAM_FILES_STASHED, adoptStashed);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
     fetchPublicConfig().then((c) => setFirstBonus(c.freeSignup)).catch(() => {});
     // Código de envio por e-mail no MOUNT: define se o card existe (enabled) e já
     // deixa o código pronto pro copiar (sem fetch na hora do clique).

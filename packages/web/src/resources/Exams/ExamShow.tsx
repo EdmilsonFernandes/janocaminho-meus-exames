@@ -58,7 +58,9 @@ import { ExamFilePreview } from '../../components/ExamFilePreview';
 import { AnalysisScan } from '../../components/AnalysisScan';
 import { CreditBadge, CREDIT_COSTS } from '../../components/CreditBadge';
 import { notifyInsufficientCredits } from '../../utils/credits-events';
-import type { ClinicalGoalView } from '@meus-exames/shared';
+import { visibleChatText } from '../../utils/chatEmergency';
+import { EmergencyAlert } from '../../components/chat/EmergencyAlert';
+import { detectEmergency, asEmergencyKinds, emergencyGuidance, type ClinicalGoalView, type EmergencyKind } from '@meus-exames/shared';
 import { ConfirmSpend } from '../../components/ConfirmSpend';
 import { DocPreview } from '../../components/DocPreview';
 import { cleanExtractedLabel } from '../../utils/examDisplay';
@@ -140,6 +142,13 @@ const flagMeta: Record<string, { color: 'success' | 'warning' | 'error' | 'defau
   CRITICAL: { color: 'error', label: 'Crítico' },
   UNKNOWN: { color: 'default', label: '—' },
 };
+
+/** Cartão de socorro da ÚLTIMA mensagem quando ela é um turno de emergência — é o que fica fixo
+ *  acima da conversa (a caixa de mensagens tem rolagem e o cartão não pode sair meio cortado). */
+function ultimaEmergencia(msgs: { role: string; emergency?: EmergencyKind[] }[]): EmergencyKind[] | undefined {
+  const last = msgs[msgs.length - 1];
+  return last?.role === 'assistant' && last.emergency?.length ? last.emergency : undefined;
+}
 
 function fmtRef(it: any): string {
   if (it.refText) return it.refText;
@@ -229,7 +238,7 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
   const [detourOpen, setDetourOpen] = useState(false); // diálogo "não é um exame, mas dá pra aproveitar"
   const [detourDone, setDetourDone] = useState(false);
   const [chatInput, setChatInput] = useState('');
-  const [chatMessages, setChatMessages] = useState<{ role: 'user' | 'assistant'; text: string; sources?: { label: string; topic: string }[] }[]>([]);
+  const [chatMessages, setChatMessages] = useState<{ role: 'user' | 'assistant'; text: string; sources?: { label: string; topic: string }[]; emergency?: EmergencyKind[] }[]>([]);
   const [chatBusy, setChatBusy] = useState(false);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [explain, setExplain] = useState<any | null>(null);
@@ -448,13 +457,17 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
     setChatInput('');
     setChatBusy(true);
     const idx = chatMessages.length + 1;
-    setChatMessages((m) => [...m, { role: 'user', text: message }, { role: 'assistant', text: '' }]);
+    // REDE DE EMERGÊNCIA (02/12/26): mesmo tratamento da tela do chat — o cartão de socorro aparece
+    // no ato do envio (detecção local) e o servidor confirma os tipos no primeiro evento do stream.
+    const emg = detectEmergency(message)?.kinds;
+    setChatMessages((m) => [...m, { role: 'user', text: message }, { role: 'assistant', text: '', ...(emg ? { emergency: emg } : {}) }]);
     try {
       const r = await fetch(`${API_URL}/analyses/${summary.id}/chat`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
         body: JSON.stringify({ message }),
       });
-      if (r.status === 402) { const e = await r.json().catch(() => ({})); notifyInsufficientCredits({ message: e.message, cost: CREDIT_COSTS.chat }); setChatMessages((m) => m.slice(0, -2)); setChatBusy(false); return; }
+      // Turno de emergência não é desfeito: o cartão fica mesmo se o servidor recusar.
+      if (r.status === 402) { const e = await r.json().catch(() => ({})); notifyInsufficientCredits({ message: e.message, cost: CREDIT_COSTS.chat }); if (!emg) setChatMessages((m) => m.slice(0, -2)); setChatBusy(false); return; }
       if (!r.ok || !r.body) throw new Error('falha');
       const reader = r.body.getReader(); const dec = new TextDecoder(); let buf = '';
       while (true) {
@@ -465,13 +478,21 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
           const line = p.startsWith('data: ') ? p.slice(6) : p;
           try {
             const evt = JSON.parse(line);
-            if (evt.delta) setChatMessages((m) => { const c = [...m]; c[idx] = { role: 'assistant', text: (c[idx]?.text ?? '') + evt.delta }; return c; });
+            if (evt.type === 'emergency') {
+              const kinds = asEmergencyKinds(evt.kinds);
+              if (kinds) setChatMessages((m) => { const c = [...m]; c[idx] = { ...c[idx], emergency: kinds }; return c; });
+            }
+            if (evt.delta) setChatMessages((m) => { const c = [...m]; c[idx] = { ...c[idx], role: 'assistant', text: (c[idx]?.text ?? '') + evt.delta }; return c; });
             // FEATURE C — fontes [FONTE ANO] citadas pela IA (SSE extra; vazio não é emitido).
-            if (evt.type === 'sources' && Array.isArray(evt.sources)) setChatMessages((m) => { const c = [...m]; c[idx] = { role: 'assistant', text: c[idx]?.text ?? '', sources: evt.sources }; return c; });
+            if (evt.type === 'sources' && Array.isArray(evt.sources)) setChatMessages((m) => { const c = [...m]; c[idx] = { ...c[idx], role: 'assistant', text: c[idx]?.text ?? '', sources: evt.sources }; return c; });
           } catch { /* */ }
         }
       }
-    } catch { notify('Erro no chat', { type: 'error' }); }
+    } catch {
+      notify('Erro no chat', { type: 'error' });
+      // Sem resposta do servidor num turno de emergência: o texto fixo ocupa o lugar da resposta.
+      if (emg) setChatMessages((m) => { const c = [...m]; if (c[idx] && !c[idx].text) c[idx] = { ...c[idx], text: emergencyGuidance(emg) }; return c; });
+    }
     finally { setChatBusy(false); window.dispatchEvent(new Event('creditsChanged')); }
   };
 
@@ -946,7 +967,11 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
           ) : (
             <Card variant="outlined">
               <CardContent>
-                <Typography {...CARD_TITLE} sx={{ mb: 0.75 }}>Análise de saúde</Typography>
+                {/* Aviso de IA: o "?" explica o que a IA faz e o que não faz (o texto do cartão já diz que é educativo). */}
+                <Stack direction="row" spacing={0.5} alignItems="center" sx={{ mb: 0.75 }}>
+                  <Typography {...CARD_TITLE}>Análise de saúde</Typography>
+                  <WhatIsThis topic="ia" />
+                </Stack>
                 <Typography color="text.secondary" sx={{ mb: 2 }}>
                   Gera um resumo educativo comparando com o exame anterior e os pontos a levar ao médico.
                 </Typography>
@@ -977,11 +1002,25 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
           <CardContent>
             <Typography {...CARD_TITLE} sx={{ mb: 1 }}>Conversar com Dr. Exame</Typography>
             <Box sx={{ mb: 1 }}><CreditBadge amount={CREDIT_COSTS.chat} label={`${CREDIT_COSTS.chat} por pergunta`} /></Box>
+            {/* REDE DE EMERGÊNCIA: quando a ÚLTIMA resposta é um turno de emergência, o cartão fica
+                FIXO acima da conversa — a caixa de mensagens tem 320px e rolagem, e um cartão de
+                socorro não pode ficar meio cortado. Quando a conversa segue, ele rola junto com o
+                histórico (continua ali, antes daquela resposta). */}
+            {ultimaEmergencia(chatMessages) && <EmergencyAlert kinds={ultimaEmergencia(chatMessages)!} />}
             <Box sx={{ maxHeight: 320, overflowY: 'auto', mb: 1, p: 1, bgcolor: 'action.hover', borderRadius: RADIUS.sm }}>
               {chatMessages.length === 0 && <Typography color="text.secondary">Ex.: "Por que minha hemoglobina subiu?"</Typography>}
-              {chatMessages.map((m, i) => (
+              {chatMessages.map((m, i) => {
+                // Turno de emergência: o cartão de socorro vem ANTES do texto; o aviso fixo que o
+                // servidor grava no começo da resposta vira o próprio cartão (não se repete no balão).
+                const hasEmergency = m.role === 'assistant' && !!m.emergency?.length;
+                const fixadoAcima = hasEmergency && i === chatMessages.length - 1 && !!ultimaEmergencia(chatMessages);
+                const shown = visibleChatText(m.text, hasEmergency ? m.emergency : undefined);
+                return (
                 <Box key={i} sx={{ textAlign: m.role === 'user' ? 'right' : 'left', mb: 1 }}>
-                  <Box sx={{ display: 'inline-block', maxWidth: '85%', px: 1.25, py: 0.75, borderRadius: RADIUS.md, whiteSpace: 'pre-wrap', wordBreak: 'break-word', bgcolor: m.role === 'user' ? 'primary.main' : 'background.paper', color: m.role === 'user' ? 'primary.contrastText' : 'text.primary', border: m.role === 'user' ? 'none' : '1px solid', borderColor: 'divider' }}>{m.text || '…'}</Box>
+                  {hasEmergency && m.emergency && !fixadoAcima && <EmergencyAlert kinds={m.emergency} />}
+                  {(shown || m.role === 'user' || !hasEmergency) && (
+                  <Box sx={{ display: 'inline-block', maxWidth: '85%', px: 1.25, py: 0.75, borderRadius: RADIUS.md, whiteSpace: 'pre-wrap', wordBreak: 'break-word', bgcolor: m.role === 'user' ? 'primary.main' : 'background.paper', color: m.role === 'user' ? 'primary.contrastText' : 'text.primary', border: m.role === 'user' ? 'none' : '1px solid', borderColor: 'divider' }}>{shown || '…'}</Box>
+                  )}
                   {/* FEATURE C — rodapé discreto com as diretrizes citadas (chips 12px, teal AA) */}
                   {m.role === 'assistant' && !!m.sources?.length && (
                     <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5, alignItems: 'center', mt: 0.5, justifyContent: 'flex-start' }}>
@@ -994,7 +1033,8 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
                     </Box>
                   )}
                 </Box>
-              ))}
+                );
+              })}
             </Box>
             <Divider sx={{ my: 1 }} />
             <Stack direction="row" spacing={1}>

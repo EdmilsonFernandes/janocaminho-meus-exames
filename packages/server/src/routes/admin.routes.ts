@@ -812,9 +812,9 @@ router.get('/feature-usage', async (_req, res, next) => {
       feature('libras', 'Libras ativada', 'conta', Prisma.sql`SELECT r.id AS uid, NULL::timestamp AS at FROM users r WHERE r."librasEnabled" = true`),
     ]);
 
-    // --- PRESENÇA & RETENÇÃO (18/11) — 🟢 online agora (heartbeat 5min) + D1/D7 ---
+    // --- PRESENÇA & RETENÇÃO (18/11) — 🟢 online agora (heartbeat 5min) + D1/D7/D30 ---
     const presenceBase = Prisma.sql`u."role" = 'OWNER' AND COALESCE(u."isTest", false) = false`;
-    const [onlineNow, dauToday, d1R, d7R] = await Promise.all([
+    const [onlineNow, dauToday, d1R, d7R, d30R] = await Promise.all([
       prisma.$queryRaw<{ cnt: number }[]>`SELECT COUNT(*)::int AS cnt FROM users u WHERE ${presenceBase} AND u."lastActiveAt" > now() - interval '5 minutes'`,
       prisma.$queryRaw<{ cnt: number }[]>`SELECT COUNT(*)::int AS cnt FROM users u WHERE ${presenceBase} AND u."lastActiveDay" = ${dayStr(now)}`,
       // D1: dos cadastros reais dos últimos 30d, quantos entraram (login) 20h–48h depois do cadastro
@@ -837,7 +837,21 @@ router.get('/feature-usage', async (_req, res, next) => {
                ))::int AS voltou
         FROM users u
         WHERE ${presenceBase} AND u."createdAt" > now() - interval '30 days'`,
-    ]).catch(() => [[{ cnt: 0 }], [{ cnt: 0 }], [{ total: 0, voltou: 0 }], [{ total: 0, voltou: 0 }]] as any);
+      // D30 (02/12/26): cadastros com 31 a 180 dias — a janela do mês JÁ fechou para todos —, login
+      // entre 24h e 31 dias depois do cadastro. É o número que diz se a pessoa virou usuária: D1 e D7
+      // usam os cadastros dos últimos 30d, e esses ainda não tiveram tempo de completar o mês.
+      prisma.$queryRaw<{ total: number; voltou: number }[]>`
+        SELECT COUNT(*)::int AS total,
+               COUNT(*) FILTER (WHERE EXISTS (
+                 SELECT 1 FROM audit_logs a
+                 WHERE a.action = 'LOGIN_SUCCESS' AND a."actorId" = u.id
+                   AND a."createdAt" BETWEEN u."createdAt" + interval '24 hours' AND u."createdAt" + interval '31 days'
+               ))::int AS voltou
+        FROM users u
+        WHERE ${presenceBase}
+          AND u."createdAt" <= now() - interval '31 days'
+          AND u."createdAt" >= now() - interval '180 days'`,
+    ]).catch(() => [[{ cnt: 0 }], [{ cnt: 0 }], [{ total: 0, voltou: 0 }], [{ total: 0, voltou: 0 }], [{ total: 0, voltou: 0 }]] as any);
 
     res.json({
       funnel: {
@@ -853,6 +867,7 @@ router.get('/feature-usage', async (_req, res, next) => {
         wau7: active7,
         d1: { total: Number(d1R[0]?.total ?? 0), voltou: Number(d1R[0]?.voltou ?? 0) },
         d7: { total: Number(d7R[0]?.total ?? 0), voltou: Number(d7R[0]?.voltou ?? 0) },
+        d30: { total: Number(d30R[0]?.total ?? 0), voltou: Number(d30R[0]?.voltou ?? 0) },
       },
       features,
     });

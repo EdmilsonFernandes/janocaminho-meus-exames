@@ -3,6 +3,7 @@
 export * from './schemas/exams';
 export * from './schemas/items';
 export * from './schemas/goals';
+export * from './emergency';
 export * from './idealRanges';
 export * from './mental-health';
 export * from './panorama';

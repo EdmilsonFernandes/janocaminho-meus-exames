@@ -16,7 +16,7 @@ import { Link as RouterLink } from 'react-router-dom';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import { tealText } from '../theme';
 
-export type WhatIsThisTopic = 'faers' | 'percentis' | 'diretrizes';
+export type WhatIsThisTopic = 'faers' | 'percentis' | 'diretrizes' | 'ia';
 
 /** Desliga animação quando o usuário pediu menos movimento (WCAG 2.3.3). */
 const NO_MOTION = { '@media (prefers-reduced-motion: reduce)': { animation: 'none' } } as const;
@@ -43,6 +43,13 @@ const CONTENT: Record<WhatIsThisTopic, {
     title: 'Fontes e diretrizes',
     aria: 'fontes e diretrizes',
     body: 'Quando o Dr. Exame fala de valores, segue as recomendações das sociedades médicas (cardiologia, diabetes, tireoide) — as mesmas que seu médico estuda. A fonte aparece sempre junto, pra você conferir.',
+  },
+  // Aviso de IA (02/12/26): o app já dizia "resumo educativo, não substitui o médico" em cada tela;
+  // este "?" explica em linguagem de gente O QUE a IA faz e o que ela não faz.
+  ia: {
+    title: 'Como a IA funciona aqui',
+    aria: 'como a inteligência artificial funciona',
+    body: 'A inteligência artificial do Dr. Exame lê o laudo e escreve os textos em português simples. Ela NÃO diagnostica e NÃO receita: a comparação com a faixa de referência é feita por regra, e a interpretação final é do seu médico. O resumo e o chat são opcionais — só rodam quando você pede.',
   },
 };
 
@@ -114,7 +121,7 @@ const DiretrizesViz = () => (
 
 /** "Saiba mais" — externo (FAERS/OMS) ou interno (como validamos). */
 const LearnMore = ({ topic }: { topic: WhatIsThisTopic }) => {
-  if (topic === 'diretrizes') {
+  if (topic === 'diretrizes' || topic === 'ia') {
     return (
       <Link component={RouterLink} to="/como-validamos" sx={{ fontSize: 12, fontWeight: 700, textDecoration: 'underline' }}>
         Saiba mais: como validamos
@@ -130,7 +137,7 @@ const LearnMore = ({ topic }: { topic: WhatIsThisTopic }) => {
   );
 };
 
-export const WhatIsThis = ({ topic }: { topic: WhatIsThisTopic }) => {
+export const WhatIsThis = ({ topic, compact }: { topic: WhatIsThisTopic; compact?: boolean }) => {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const c = CONTENT[topic];
   const open = Boolean(anchor);
@@ -143,7 +150,8 @@ export const WhatIsThis = ({ topic }: { topic: WhatIsThisTopic }) => {
         aria-haspopup="dialog"
         onClick={(e) => setAnchor(e.currentTarget)}
         sx={{
-          color: 'text.secondary', p: { xs: 0.75, sm: 0.5 },
+          // `compact`: mesma área de toque (44px pelo ::after), visual menor para caber em barras apertadas.
+          color: 'text.secondary', p: compact ? 0.5 : { xs: 0.75, sm: 0.5 },
           '&:hover': { color: '#20b2aa', bgcolor: 'rgba(32,178,170,.08)' },
           // Alvo tátil 44px sem inchar o visual: pseudo-elemento estende a área
           // clicável (hit-test conta o ::after como parte do botão).

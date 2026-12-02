@@ -39,6 +39,9 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
     private boolean biometricBridgeInjected = false;
     // Health Connect (Activity Widget): bridge Kotlin window.DxHealth (mesmo padrão do DxBiometrics).
     private HealthBridge healthBridge;
+    // "Compartilhar → Meus Exames" + "Adicionar ao calendário" (02/12/26): bridge Kotlin window.DxShare
+    // e window.DxCalendar (SystemBridges.kt, mesmo padrão do DxBiometrics/DxHealth).
+    private boolean systemBridgesInjected = false;
     // Atalho "Cartão de emergência" (long-press no ícone): pending até o WebView estar pronto.
     private boolean pendingEmergencyOpen = false;
     private final android.os.Handler uiHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -107,6 +110,18 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
             Log.e("DX_BOOT", "Falha ao injetar BiometricBridge", t);
         }
         try {
+            injectSystemBridges();
+        } catch (Throwable t) {
+            Log.e("DX_BOOT", "Falha ao injetar DxShare/DxCalendar", t);
+        }
+        try {
+            // Arquivo recebido por "Compartilhar" com o app fechado: o intent chega aqui. (Com o app
+            // aberto, chega no onNewIntent.) A página busca os arquivos quando estiver pronta.
+            new ShareBridge(this).handle(getIntent());
+        } catch (Throwable t) {
+            Log.e("DX_BOOT", "Falha ao receber arquivo compartilhado", t);
+        }
+        try {
             if (ACTION_OPEN_EMERGENCY.equals(getIntent() != null ? getIntent().getAction() : null)) {
                 pendingEmergencyOpen = true;
                 maybeOpenEmergency();
@@ -127,6 +142,24 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
             }
         } catch (Throwable t) {
             Log.e("DX_BOOT", "Falha em onNewIntent", t);
+        }
+        try {
+            // Arquivo recebido por "Compartilhar" com o app já aberto (singleTask → onNewIntent).
+            if (intent != null && ShareBridge.isShare(intent)) new ShareBridge(this).handle(intent);
+        } catch (Throwable t) {
+            Log.e("DX_BOOT", "Falha ao receber arquivo compartilhado (onNewIntent)", t);
+        }
+    }
+
+    /** Injeta window.DxShare (arquivos de "Compartilhar") e window.DxCalendar (agenda do celular). */
+    private void injectSystemBridges() {
+        try {
+            if (systemBridgesInjected || bridge == null || bridge.getWebView() == null) return;
+            bridge.getWebView().addJavascriptInterface(new ShareBridge.DxShare(this), "DxShare");
+            bridge.getWebView().addJavascriptInterface(new CalendarBridge(this), "DxCalendar");
+            systemBridgesInjected = true;
+        } catch (Throwable t) {
+            Log.e("DX_BOOT", "injectSystemBridges falhou", t);
         }
     }
 
@@ -168,6 +201,7 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
         super.onStart();
         try { injectHealthBridge(); } catch (Throwable t) { Log.e("DX_BOOT", "onStart injectHealthBridge falhou", t); }
         try { injectBiometricBridge(); } catch (Throwable t) { Log.e("DX_BOOT", "onStart injectBiometricBridge falhou", t); }
+        try { injectSystemBridges(); } catch (Throwable t) { Log.e("DX_BOOT", "onStart injectSystemBridges falhou", t); }
     }
 
     /** Injeta o bridge de Health Connect (window.DxHealth) — passos/calorias/distância do widget. */

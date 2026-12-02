@@ -216,7 +216,11 @@ export const HealthSummary = ({ analysis }: { analysis?: any }) => {
           <DrExame size={48} sx={{ borderRadius: '50%', border: '3px solid #fff', boxShadow: '0 4px 14px rgba(32,178,170,.22)' }} />
           <Box sx={{ flex: 1 }}>
             <Typography variant="h6" sx={{ fontWeight: 800, color: 'text.primary' }}>Análise de Saúde</Typography>
-            <Typography sx={{ color: 'text.secondary', fontSize: 13 }}>Resumo educativo — não substitui consulta médica</Typography>
+            {/* Aviso de IA (02/12/26): o "?" explica, em linguagem de gente, o que a IA faz e o que não faz. */}
+            <Typography component="p" sx={{ color: 'text.secondary', fontSize: 13, m: 0, display: 'flex', alignItems: 'center', flexWrap: 'wrap' }}>
+              Resumo educativo — não substitui consulta médica
+              <WhatIsThis topic="ia" compact />
+            </Typography>
           </Box>
         </Stack>
         {/* Player de Voz com Ondas Sonoras e Ações Rápidas */}

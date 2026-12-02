@@ -29,7 +29,7 @@ interface FeatureRow {
 interface UsageData {
   funnel: { signups: number; verified: number; firstExam: number; usedAI: number; premium: number };
   activity: { active7: number; active30: number };
-  presence?: { onlineNow: number; dauToday: number; wau7: number; d1: { total: number; voltou: number }; d7: { total: number; voltou: number } };
+  presence?: { onlineNow: number; dauToday: number; wau7: number; d1: { total: number; voltou: number }; d7: { total: number; voltou: number }; d30?: { total: number; voltou: number } };
   features: FeatureRow[];
 }
 
@@ -224,7 +224,7 @@ export const UsabilityTab = () => {
     { label: 'Premium ativo', value: f.premium, base: f.verified, color: '#d4a574' },
   ];
 
-  // PRESENÇA (18/11): 🟢 online agora + DAU/WAU + retenção D1/D7 (tile da casa, ReUI vibes)
+  // PRESENÇA (18/11): 🟢 online agora + DAU/WAU + retenção D1/D7/D30 (tile da casa, ReUI vibes)
   const pct = (n?: number, d?: number) => (d && d > 0 ? Math.round(((n ?? 0) / d) * 100) : 0);
   const presenceTiles = [
     { icon: '🟢', label: 'Online agora', value: presence?.onlineNow ?? 0, sub: 'heartbeat 5min' },
@@ -232,12 +232,17 @@ export const UsabilityTab = () => {
     { icon: '🗓️', label: 'Ativos 7d (WAU)', value: presence?.wau7 ?? activity.active7, sub: 'última semana' },
     { icon: '1️⃣', label: 'Voltaram no dia +1', value: `${pct(presence?.d1?.voltou, presence?.d1?.total)}%`, sub: `de ${presence?.d1?.total ?? 0} cadastos 30d` },
     { icon: '7️⃣', label: 'Voltaram na 1ª semana', value: `${pct(presence?.d7?.voltou, presence?.d7?.total)}%`, sub: `de ${presence?.d7?.total ?? 0} cadastos 30d` },
+    // D30 (02/12/26): quem voltou entre o 2º e o 31º dia. O tile só aparece com servidor novo (campo opcional).
+    ...(presence?.d30
+      ? [{ icon: '📅', label: 'Voltaram no 1º mês', value: `${pct(presence.d30.voltou, presence.d30.total)}%`, sub: `de ${presence.d30.total} cadastros com 31 a 180 dias` }]
+      : []),
   ];
 
   return (
     <Stack spacing={2.5}>
-      {/* PRESENÇA & RETENÇÃO — o pulso do app (dono 18/11: "preciso mensurar usabilidade") */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(5, 1fr)' }, gap: 1.25 }}>
+      {/* PRESENÇA & RETENÇÃO — o pulso do app (dono 18/11: "preciso mensurar usabilidade").
+          6 tiles: 2 por linha no celular, 3 no tablet, 1 linha só a partir de md. */}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(6, 1fr)' }, gap: 1.25 }}>
         {presenceTiles.map((t) => (
           <Box key={t.label} sx={{ p: 1.5, borderRadius: '14px', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper' }}>
             <Typography sx={{ fontSize: 18 }}>{t.icon}</Typography>

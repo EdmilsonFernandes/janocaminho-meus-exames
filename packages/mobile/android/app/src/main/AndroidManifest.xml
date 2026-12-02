@@ -53,6 +53,13 @@
         <package android:name="com.google.android.apps.healthdata" />
         <package android:name="com.google.android.healthconnect.controller" />
         <provider android:authorities="androidx.health-connect.provider" />
+        <!-- Agenda do celular ("Adicionar ao calendário", 02/12/26): no Android 11+ o app só enxerga
+             atividades de OUTROS apps se declarar o intent aqui. Sem isto resolveActivity() devolve null
+             e o botão cairia sempre no plano B. -->
+        <intent>
+            <action android:name="android.intent.action.INSERT" />
+            <data android:mimeType="vnd.android.cursor.dir/event" />
+        </intent>
     </queries>
 
     <application
@@ -93,6 +100,23 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="drexame.janocaminho.com.br" />
+            </intent-filter>
+
+            <!-- "Compartilhar → Meus Exames" (02/12/26): recebe PDF e foto de exame de outros apps
+                 (WhatsApp, Arquivos, Drive) direto na tela de envio. Só PDF e imagem — texto puro,
+                 links e outros tipos NÃO mostram o app na folha de compartilhar. Filtro separado do
+                 App Links acima: um intent-filter não interfere na verificação do outro. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/*" />
             </intent-filter>
             <!-- Atalhos estáticos (long-press no ícone): Cartão de emergência -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />

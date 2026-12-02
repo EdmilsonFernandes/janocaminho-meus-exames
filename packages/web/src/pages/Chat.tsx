@@ -41,6 +41,9 @@ import { tealText } from '../theme';
 import { useVoiceInput } from '../hooks/useVoiceInput';
 import { useKeyboardInset } from '../hooks/useKeyboardInset';
 import { notifyInsufficientCredits } from '../utils/credits-events';
+import { visibleChatText } from '../utils/chatEmergency';
+import { EmergencyAlert } from '../components/chat/EmergencyAlert';
+import { detectEmergency, asEmergencyKinds, emergencyGuidance, type EmergencyKind } from '@meus-exames/shared';
 import { Badge as ReuiBadge } from '@/components/reui/badge';
 import { AssistantReplyActions, MessageHeader } from '@/components/reui/message';
 import { useReuiThemeSync } from '@/components/reui/use-reui-theme';
@@ -166,6 +169,10 @@ interface Msg {
   sources?: { label: string; topic: string }[];
   /** Ausente em conversa salva por versão anterior do app → sem selo. */
   origin?: Origin;
+  /** Rede de emergência (02/12/26): a mensagem tem frase de sintoma grave e/ou de crise →
+   *  o cartão de socorro aparece no topo desta resposta. Preenchido já no envio (detecção
+   *  local, sem esperar a rede) e confirmado pelo servidor. */
+  emergency?: EmergencyKind[];
 }
 
 /**
@@ -339,7 +346,7 @@ export const ChatPage = () => {
           turns: {
             userMessage?: string;
             contentMd?: string;
-            structured?: { sources?: { label: string; topic: string }[] } | null;
+            structured?: { sources?: { label: string; topic: string }[]; emergency?: { kinds?: unknown } } | null;
             origin?: string;
           }[]
         ) => {
@@ -353,6 +360,8 @@ export const ChatPage = () => {
                     text: t.contentMd,
                     sources: t.structured?.sources ?? [],
                     origin: asOrigin(t.origin),
+                    // Turno de emergência gravado no servidor: o cartão volta quando a conversa é reaberta.
+                    emergency: asEmergencyKinds(t.structured?.emergency?.kinds),
                   },
                 ]
               : []),
@@ -410,6 +419,9 @@ export const ChatPage = () => {
     if (!opts?.fresh) setInput('');
     setBusy(true);
     nearBottomRef.current = true;
+    // REDE DE EMERGÊNCIA (02/12/26): a detecção roda AQUI, antes da rede — o cartão de socorro
+    // aparece no mesmo toque do envio, e continua na tela se o servidor não responder.
+    const emg = detectEmergency(message)?.kinds;
 
     let cid = curId;
     let work: Conv[] = convs;
@@ -430,7 +442,7 @@ export const ChatPage = () => {
     const baseMsgs: Msg[] = [
       ...work.find((c) => c.id === cid)!.messages,
       { role: 'user', text: message, ts: now },
-      { role: 'assistant', text: '', ts: now },
+      { role: 'assistant', text: '', ts: now, ...(emg ? { emergency: emg } : {}) },
     ];
     work = work.map((c) =>
       c.id === cid
@@ -457,6 +469,26 @@ export const ChatPage = () => {
     const persist = () => {
       if (pid) saveConvs(pid, work);
     };
+    // Falha (rede, IA, crédito) num turno de emergência: o aviso NÃO pode sumir junto com a
+    // mensagem. Ficam a pergunta e o cartão; se nada chegou do servidor, o texto fixo ocupa o
+    // lugar da resposta. Turno normal continua desfazendo as duas mensagens, como sempre.
+    const failTurn = () => {
+      if (!emg) { rollback(); return; }
+      work = work.map((c) =>
+        c.id === cid
+          ? { ...c, messages: c.messages.map((m, i) => (i === assistantIdx && !m.text ? { ...m, text: emergencyGuidance(emg) } : m)) }
+          : c
+      );
+      setConvs(work);
+      persist();
+    };
+    // O servidor é a fonte da verdade dos tipos detectados (mesma função, mas pode mudar de versão).
+    const setEmergency = (kinds: EmergencyKind[]) => {
+      work = work.map((c) =>
+        c.id === cid ? { ...c, messages: c.messages.map((m, i) => (i === assistantIdx ? { ...m, emergency: kinds } : m)) } : c
+      );
+      setConvs(work);
+    };
 
     try {
       const ac = new AbortController();
@@ -474,7 +506,7 @@ export const ChatPage = () => {
       if (r.status === 402) {
         const e = await r.json().catch(() => ({}));
         notifyInsufficientCredits({ message: e.message, cost: CREDIT_COSTS.chat });
-        rollback();
+        failTurn();
         return;
       }
       if (!r.ok || !r.body) throw new Error('falha no chat');
@@ -493,13 +525,18 @@ export const ChatPage = () => {
             const evt = JSON.parse(line);
             if (evt.type === 'error') {
               clearTimeout(watchdog);
-              rollback();
+              failTurn();
               notify(evt.message || 'A IA não respondeu agora. Tente novamente.', {
                 type: 'warning',
               });
               setBusy(false);
               window.dispatchEvent(new Event('creditsChanged'));
               return;
+            }
+            if (evt.type === 'emergency') {
+              // Primeiro evento do servidor num turno de emergência (antes de qualquer texto da IA).
+              const kinds = asEmergencyKinds(evt.kinds);
+              if (kinds) setEmergency(kinds);
             }
             if (evt.delta) {
               gotDelta = true;
@@ -552,7 +589,7 @@ export const ChatPage = () => {
       clearTimeout(watchdog);
       persist();
     } catch {
-      rollback();
+      failTurn();
       notify('A IA não respondeu agora. Seu crédito foi devolvido — tente de novo.', {
         type: 'error',
       });
@@ -766,6 +803,8 @@ export const ChatPage = () => {
                 <span className="inline-flex items-center gap-1">
                   <ShieldCheck className="size-3.5 text-teal-600" />
                   Respostas baseadas nos seus laudos · Caráter educativo, não substitui consulta médica
+                  {/* Aviso de IA antes da 1ª pergunta: o "?" explica o que a IA faz e o que não faz. */}
+                  <WhatIsThis topic="ia" compact />
                 </span>
                 <span className="font-semibold text-foreground/80">
                   {CREDIT_COSTS.chat} crédito{CREDIT_COSTS.chat !== 1 ? 's' : ''} / pergunta
@@ -778,8 +817,11 @@ export const ChatPage = () => {
         <Stack spacing={2} sx={{ py: 0.5 }}>
           {messages.map((m, i) => {
             const isUser = m.role === 'user';
-            const isLastAssistant = m.role === 'assistant' && i === messages.length - 1 && busy && !m.text;
-            const isStreamingThis = m.role === 'assistant' && i === messages.length - 1 && busy && !!m.text;
+            // Resposta do último turno enquanto o envio está em andamento (pontos de "digitando" ou texto chegando).
+            const isLastTurn = m.role === 'assistant' && i === messages.length - 1 && busy;
+            // Turno de emergência: o aviso fixo do começo da resposta já aparece como cartão — o
+            // mesmo texto repetido fica escondido e sobra só a parte que a IA escreveu.
+            const body = visibleChatText(m.text, m.emergency);
             const prevSameRole = i > 0 && messages[i - 1]?.role === m.role;
             // Pergunta que gerou esta resposta — é ela que "Gerar de novo" reenvia.
             const prevMsg = i > 0 ? messages[i - 1] : undefined;
@@ -813,9 +855,14 @@ export const ChatPage = () => {
                         {isUser ? 'Você' : 'Dr. Exame IA'}
                       </span>
                       {!isUser && (
-                        <ReuiBadge variant="primary-light" size="xs">
-                          Análise Educativa
-                        </ReuiBadge>
+                        <>
+                          <ReuiBadge variant="primary-light" size="xs">
+                            Análise Educativa
+                          </ReuiBadge>
+                          {/* Aviso de IA (02/12/26): o "?" explica o que a IA faz e o que não faz. Fica ao lado
+                              do selo (não na barra de cima: lá cortava o título "Assistente Clínico IA" em 390px). */}
+                          <WhatIsThis topic="ia" compact />
+                        </>
                       )}
                       {m.ts && (
                         <>
@@ -849,6 +896,8 @@ export const ChatPage = () => {
                   ) : (
                     <Frame variant="default" className="w-full">
                       <FramePanel className="p-3.5 sm:p-4">
+                        {/* REDE DE EMERGÊNCIA: cartão de socorro no topo da resposta, antes de qualquer texto. */}
+                        {!!m.emergency?.length && <EmergencyAlert kinds={m.emergency} />}
                         <Box
                           sx={{
                             wordBreak: 'break-word',
@@ -900,9 +949,9 @@ export const ChatPage = () => {
                             },
                           }}
                         >
-                          {m.text ? (
-                            <ReactMarkdown>{m.text}</ReactMarkdown>
-                          ) : isLastAssistant ? (
+                          {body ? (
+                            <ReactMarkdown>{body}</ReactMarkdown>
+                          ) : isLastTurn ? (
                             <TypingDots />
                           ) : null}
                         </Box>
@@ -935,9 +984,9 @@ export const ChatPage = () => {
                           </Box>
                         )}
 
-                        {!!m.text && !isStreamingThis && (
+                        {!!m.text && !isLastTurn && (
                           <OriginNote
-                            origin={m.origin}
+                            origin={m.emergency ? undefined : m.origin}
                             cost={CREDIT_COSTS.chat}
                             disabled={busy}
                             onRegenerate={
@@ -946,10 +995,10 @@ export const ChatPage = () => {
                           />
                         )}
                       </FramePanel>
-                      {!!m.text && !isLastAssistant && !isStreamingThis && (
+                      {!!body && !isLastTurn && (
                         <FrameFooter className="px-3 py-1.5 flex items-center justify-between flex-wrap gap-2">
                           <AssistantReplyActions
-                            content={m.text}
+                            content={body}
                             onAskDoctor={(txt) =>
                               navigate(`/perguntas?ask=${encodeURIComponent(txt.slice(0, 600))}`)
                             }

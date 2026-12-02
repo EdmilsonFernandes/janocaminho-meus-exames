@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { prisma } from '../prisma';
 import { requireAuth, AuthedRequest, userPatientIds } from '../middleware/auth';
-import { streamChat } from '../analysis/chat';
+import { streamChat, streamEmergencyOnly } from '../analysis/chat';
 import { memoryDigest, patientSlug, appendConversation } from '../analysis/agent-memory';
 import { chargeCredits, refundCredits, CREDIT_COSTS } from '../utils/credits';
 import { logAiUsage } from '../utils/aiUsage';
-import { tryLocalAnswer, streamLocalAnswer } from '../analysis/chat-router';
+import { tryLocalAnswer, streamLocalAnswer, type LocalAnswer } from '../analysis/chat-router';
 import { buildOfflineAnswer } from '../analysis/chat-offline';
 import { describeStaleness } from '../analysis/health-state';
 import { guidelinesContext } from '../analysis/guidelines';
@@ -15,6 +15,7 @@ import { sportsContextBlocks } from '../analysis/sports-context';
 import { personalizedTargets, formatTarget } from '../analysis/personalized-targets';
 import { medicationsContextBlock } from '../analysis/medications-context';
 import { logPaywallHit } from '../utils/paywall';
+import { detectEmergency, emergencyGuidance } from '@meus-exames/shared';
 
 const router = Router();
 router.use(requireAuth);
@@ -56,12 +57,17 @@ router.post('/', async (req: AuthedRequest, res, next) => {
     // busca no cache e segue o caminho normal da IA (cobra e grava como sempre). Só `true` literal
     // liga; app antigo não manda o campo. O pré-roteador local continua valendo.
     const fresh = (req.body as any)?.fresh === true;
+    // REDE DE EMERGÊNCIA (02/12/26): sintoma grave ou ideação suicida na mensagem → o aviso de
+    // socorro é fixo e não depende da IA. Vale para TODO o resto da rota: pula o pré-roteador e o
+    // cache (que responderiam sem o aviso) e nunca é bloqueado por falta de crédito.
+    const emergencyKinds = detectEmergency(message)?.kinds;
     const pids = await userPatientIds(req.userId!);
     const pid = String((req.body as any)?.patientId ?? req.headers['x-patient-id'] ?? pids[0] ?? '');
     if (!pid || !pids.includes(pid)) { res.status(403).json({ error: 'Paciente inválido' }); return; }
 
     // PRÉ-ROTEADOR: pergunta factual → responde do banco (token zero, grátis). Só interpretativa vai à IA.
-    const local = await tryLocalAnswer({ message, userId: req.userId!, patientId: pid });
+    // Emergência pula: a resposta local traz só o valor do exame, sem o aviso de socorro.
+    const local: LocalAnswer = emergencyKinds ? { answered: false } : await tryLocalAnswer({ message, userId: req.userId!, patientId: pid });
     if (local.answered && local.text != null) {
       streamLocalAnswer(res, local.text);
       await prisma.aiAnalysis.create({ data: { type: 'CHAT', patientId: pid, userMessage: message, contentMd: local.text, modelUsed: 'local-router' } });
@@ -298,7 +304,8 @@ router.post('/', async (req: AuthedRequest, res, next) => {
     // A impressão digital usa o bloco COMPLETO dos exames (todo valor conta), não o enxuto — e os
     // cards de diretriz que entraram: base nova ou card editado não pode servir resposta antiga.
     const fp = dataFingerprint([examsBlock, medsBlock, targetsBlock, patient?.clinicalProfile, sports.addendum, guidelinesTxt]);
-    if (economy.cache && !fresh) {
+    // Cache não vale para emergência: a resposta é sempre nova, com o aviso fixo no começo.
+    if (economy.cache && !fresh && !emergencyKinds) {
       const cached = await findCachedAnswer({ patientId: pid, message, fp }).catch(() => null);
       if (cached) {
         res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -325,6 +332,14 @@ router.post('/', async (req: AuthedRequest, res, next) => {
     // Se a IA falhar depois do débito → reembolso (refundCredits).
     const charged = await chargeCredits(req.userId!, CREDIT_COSTS.chat, 'ai_chat', 'Chat com a IA');
     if (!charged) {
+      if (emergencyKinds) {
+        // Socorro não espera pagamento: sai o aviso fixo (sem IA, sem débito) e o turno fica gravado
+        // com a marca de emergência — o histórico continua mostrando o cartão depois.
+        const text = streamEmergencyOnly(res, emergencyKinds);
+        await prisma.aiAnalysis.create({ data: { type: 'CHAT', patientId: pid, userMessage: message, contentMd: text, modelUsed: 'offline', structured: { emergency: { kinds: emergencyKinds } } as any } });
+        console.log(`[chat] emergência sem crédito: aviso fixo entregue (${emergencyKinds.join('+')})`);
+        return;
+      }
       void logPaywallHit(req.userId!, 'CHAT');
       res.status(402).json({ error: 'insufficient_credits', message: 'Sem créditos para conversar. Compre um pacote de créditos.' });
       return;
@@ -338,6 +353,7 @@ router.post('/', async (req: AuthedRequest, res, next) => {
         // originNote=true: a tela mostra o selo de origem (app novo). App antigo nao manda o campo e
         // recebe o rodape completo, que explica a indisponibilidade no proprio texto.
         offlineAnswer: () => buildOfflineAnswer(message, recent as any, { originShownByClient: (req.body as any)?.originNote === true }),
+        ...(emergencyKinds ? { emergency: { kinds: emergencyKinds } } : {}),
       }));
     } catch (e) {
       await refundCredits(req.userId!, CREDIT_COSTS.chat, 'ai_chat_refund', 'Reembolso: falha na IA (chat)');
@@ -346,8 +362,9 @@ router.post('/', async (req: AuthedRequest, res, next) => {
     if (offline) {
       // IA fora do ar: a pessoa recebeu os dados dos exames (sem IA) → não cobra, não vira
       // memória do agente; fica no histórico da tela marcado como 'offline' (medição + auditoria).
+      // Em turno de emergência o texto é o aviso fixo — a marca `emergency` vai junto para o histórico.
       await refundCredits(req.userId!, CREDIT_COSTS.chat, 'ai_chat_refund', 'Reembolso: IA indisponível (resposta sem IA)');
-      await prisma.aiAnalysis.create({ data: { type: 'CHAT', patientId: pid, userMessage: message, contentMd: text, modelUsed: 'offline' } });
+      await prisma.aiAnalysis.create({ data: { type: 'CHAT', patientId: pid, userMessage: message, contentMd: text, modelUsed: 'offline', ...(emergencyKinds ? { structured: { emergency: { kinds: emergencyKinds } } as any } : {}) } });
       void logAiUsage({ userId: req.userId!, feature: 'CHAT', model: 'offline', latencyMs: Date.now() - t0 });
       console.warn(`[chat] sem IA em ${Date.now() - t0} ms (preparo ${tLlm - t0} ms)`);
       return;
@@ -355,7 +372,8 @@ router.post('/', async (req: AuthedRequest, res, next) => {
     await prisma.aiAnalysis.create({
       // fp = impressão digital dos dados (habilita o cache); tokenUsage = consumo real do provedor
       // (antes não era gravado — sem ele não dá p/ medir economia nem custo por mensagem).
-      data: { type: 'CHAT', patientId: pid, userMessage: message, contentMd: text, modelUsed: model, structured: { sources: sources ?? [], fp } as any, ...(usage ? { tokenUsage: usage as any } : {}) },
+      // emergency = marca do turno de emergência (a tela volta a mostrar o cartão ao reabrir o histórico).
+      data: { type: 'CHAT', patientId: pid, userMessage: message, contentMd: text, modelUsed: model, structured: { sources: sources ?? [], fp, ...(emergencyKinds ? { emergency: { kinds: emergencyKinds } } : {}) } as any, ...(usage ? { tokenUsage: usage as any } : {}) },
     });
     void logAiUsage({ userId: req.userId!, feature: 'CHAT', model, latencyMs: Date.now() - t0 });
     // MEDIÇÃO (27/11): antes o tempo do chat não era registrado — sem isto, "está lento" não tem número.
