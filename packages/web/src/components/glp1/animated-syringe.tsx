@@ -6,9 +6,8 @@
  * agulha fixa e para no risco onde a pessoa deve parar.
  *
  * Com `onUnits`, a pessoa PUXA: arrasta o êmbolo (ajuste grosso) ou a régua da lupa (fino).
- * As duas áreas de toque são donas do gesto (touch-action: none): no celular, com `pan-y`, o
- * navegador cancelava o arrasto ao menor desvio vertical do dedo e era preciso tentar várias
- * vezes. A página rola normalmente em qualquer ponto fora do desenho.
+ * O gesto horizontal é da seringa (touch-action: pan-y no <svg>); a rolagem vertical da página
+ * continua funcionando por cima do desenho.
  * Movimento só com transform; durante o arraste a transição sai para o êmbolo seguir o dedo.
  */
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
@@ -110,7 +109,11 @@ export function AnimatedSyringe({ units: realUnits, size, over = false, classNam
   return (
     <svg ref={svgRef} viewBox={`0 0 ${W} ${LY + LH + 26}`} role="img"
       aria-label={over ? `A dose de ${fmtUi(units)} UI não cabe na seringa de ${size} UI` : `Seringa de ${size} UI preenchida até ${fmtUi(units)} UI`}
-      className={cn('block h-auto w-full select-none', className)} style={{ WebkitTapHighlightColor: 'transparent' }}>
+      className={cn('block h-auto w-full select-none', className)}
+      // touch-action tem de estar no <svg>: nas peças internas (rect) o navegador ignora e cancela o
+      // arrasto no meio para rolar a página — era o "tenho que passar o dedo várias vezes" (02/12).
+      // pan-y: arrasto horizontal é da seringa; rolagem vertical da página continua valendo.
+      style={{ WebkitTapHighlightColor: 'transparent', touchAction: onUnits ? 'pan-y' : undefined }}>
       <defs>
         <linearGradient id={`${uid}-liq`} x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" style={{ stopColor: tone, stopOpacity: 0.78 }} />
@@ -220,8 +223,8 @@ export function AnimatedSyringe({ units: realUnits, size, over = false, classNam
       {/* áreas de toque (por cima de tudo): seringa inteira = ajuste grosso; lupa = ajuste fino */}
       {hit ? (
         <>
-          <rect x={0} y={0} width={W} height={LY - 4} fill="transparent" onPointerDown={start('barrel')} {...hit} style={{ touchAction: 'none', cursor: dragging ? 'grabbing' : 'grab' }} />
-          <rect x={LX - 8} y={LY - 4} width={LW + 16} height={LH + 8} rx="16" fill="transparent" onPointerDown={start('loupe')} {...hit} style={{ touchAction: 'none', cursor: 'ew-resize' }} />
+          <rect x={0} y={0} width={W} height={LY - 4} fill="transparent" onPointerDown={start('barrel')} {...hit} style={{ cursor: dragging ? 'grabbing' : 'grab' }} />
+          <rect x={LX - 8} y={LY - 4} width={LW + 16} height={LH + 8} rx="16" fill="transparent" onPointerDown={start('loupe')} {...hit} style={{ cursor: 'ew-resize' }} />
         </>
       ) : null}
     </svg>
