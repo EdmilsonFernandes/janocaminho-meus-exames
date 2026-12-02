@@ -5,13 +5,21 @@
  * Cada dose é um gomo da barra (entram em cascata). Na caneta, os gomos que ficam depois da
  * validade em uso aparecem tracejados: é remédio que sobra, mas vence.
  */
-import { CalendarClock, Coins, Layers, TriangleAlert } from 'lucide-react';
+import { useId, useState } from 'react';
+import { CalendarClock, Layers, TriangleAlert, Wallet } from 'lucide-react';
 import { cn } from 'cn';
-import { NumField } from './num-field';
+import { Input } from '@/components/ui/input';
 
 const DAY = 86_400_000;
 const num = (n: number, d = 2) => n.toLocaleString('pt-BR', { maximumFractionDigits: d });
-const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: n >= 100 ? 0 : 2 });
+// mínimo e máximo de casas juntos: só o máximo em 0 dá RangeError em WebView antigo (o mínimo padrão é 2)
+const brl = (n: number) => { const d = n >= 100 ? 0 : 2; return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: d, maximumFractionDigits: d }); };
+/** "1.500,50" e "1500,5" → 1500.5; "89.90" → 89.9 (ponto só é milhar quando vem seguido de 3 dígitos). */
+export const parseBrl = (t: string): number => {
+  const clean = t.replace(/[^\d.,]/g, '');
+  const n = Number(clean.includes(',') ? clean.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(clean) ? clean.replace(/\./g, '') : clean);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
 const shortDay = (d: Date) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }).replace('.', '').replace(' de ', ' ');
 
 export function YieldPanel({ kind, totalMg, doseMg, doses, validDoses, inUseDays, leftoverMg, price, onPrice }: {
@@ -20,6 +28,8 @@ export function YieldPanel({ kind, totalMg, doseMg, doses, validDoses, inUseDays
   validDoses?: number; inUseDays?: number; leftoverMg: number;
   price: number; onPrice: (n: number) => void;
 }) {
+  const priceId = useId();
+  const [text, setText] = useState(() => (price > 0 ? price.toLocaleString('pt-BR', { maximumFractionDigits: 2 }) : ''));
   const usable = Math.min(doses, validDoses ?? doses);
   const expires = usable < doses;
   const until = usable > 0 ? new Date(Date.now() + (usable - 1) * 7 * DAY) : null;
@@ -69,18 +79,46 @@ export function YieldPanel({ kind, totalMg, doseMg, doses, validDoses, inUseDays
         <p className="m-0 text-xs text-muted-foreground">Sobram {num(leftoverMg)} mg no fim, menos que uma dose.</p>
       ) : null}
 
-      {/* Preço sempre à vista: custo por dose é o que a pessoa mais quer saber. */}
-      <div className="flex items-end gap-3 border-t border-border/70 pt-2.5">
-        <div className="w-32 shrink-0"><NumField label={`Quanto pagou ${kind === 'caneta' ? 'na caneta' : 'no frasco'}?`} unit="R$" value={price} onChange={onPrice} placeholder="0" /></div>
+      {/* Custo do tratamento: cartão próprio, com os três números lado a lado. */}
+      <div className="flex flex-col rounded-xl border border-primary/25 bg-linear-to-br from-primary/8 to-card p-3">
+        <div className="flex items-center justify-between gap-3">
+          <label htmlFor={priceId} className="flex min-w-0 items-center gap-2">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary"><Wallet className="size-4" aria-hidden="true" /></span>
+            <span className="flex min-w-0 flex-col">
+              <span className="text-sm leading-tight font-semibold text-foreground">Custo do tratamento</span>
+              <span className="text-xs leading-tight text-muted-foreground">Quanto pagou {kind === 'caneta' ? 'na caneta' : 'no frasco'}?</span>
+            </span>
+          </label>
+          <span className="relative flex w-32 shrink-0 items-center">
+            <span className="pointer-events-none absolute left-3 text-sm font-medium text-muted-foreground">R$</span>
+            <Input id={priceId} inputMode="decimal" value={text} placeholder="0" className="h-11 pl-9 text-right text-base font-semibold tabular-nums"
+              onChange={(e) => {
+                const t = e.target.value.replace(/[^\d.,]/g, '');
+                setText(t);
+                onPrice(parseBrl(t));
+              }} />
+          </span>
+        </div>
         {perDose > 0 ? (
-          <div className="flex min-w-0 flex-col pb-1">
-            <span className="text-lg leading-tight font-bold text-foreground tabular-nums">{brl(perDose)} <span className="text-xs font-medium text-muted-foreground">por dose</span></span>
-            <span className="text-xs text-muted-foreground tabular-nums">{brl(perDose * 4.345)} por mês · {brl(price / totalMg)} por mg{expires ? ' (contando só as doses dentro da validade)' : ''}</span>
+          <div className="mt-3 grid grid-cols-3 gap-2 border-0 border-t border-solid border-primary/15 pt-3" aria-live="polite">
+            <Kpi label="por dose" value={brl(perDose)} main />
+            <Kpi label="por mês" value={brl(perDose * 4.345)} />
+            <Kpi label="por mg" value={brl(price / totalMg)} />
           </div>
         ) : (
-          <span className="flex items-center gap-1.5 pb-2 text-xs text-muted-foreground"><Coins className="size-4 shrink-0 text-primary" aria-hidden="true" />Digite o valor e veja quanto sai cada dose e cada mês.</span>
+          <p className="m-0 mt-2 text-xs text-muted-foreground">Digite o valor e veja quanto sai cada dose, cada mês e cada mg.</p>
         )}
+        {perDose > 0 && expires ? <p className="m-0 mt-2 text-xs text-muted-foreground">Contando só as {usable} doses dentro da validade.</p> : null}
       </div>
+    </div>
+  );
+}
+
+function Kpi({ label, value, main }: { label: string; value: string; main?: boolean }) {
+  return (
+    <div className="flex min-w-0 flex-col">
+      <span className={cn('truncate leading-tight font-bold tabular-nums', main ? 'text-lg text-primary' : 'text-base text-foreground')}>{value}</span>
+      <span className="text-[0.6875rem] text-muted-foreground">{label}</span>
     </div>
   );
 }

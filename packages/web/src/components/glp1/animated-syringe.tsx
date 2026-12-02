@@ -10,14 +10,17 @@
  * Movimento só com transform (550ms, ease-out); durante o arraste a transição sai, para o
  * êmbolo acompanhar o dedo sem atraso.
  */
-import { useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { cn } from 'cn';
 import type { SyringeSize } from '@/utils/glp1Calculator';
 
 const X0 = 50; // início do cilindro (lado da agulha)
 const LEN = 156; // comprimento útil (a haste do êmbolo sai inteira pela direita)
 const Y = 16; const H = 30;
-const W = 392;
+const W = 408; // sobra à direita para a pega do êmbolo no fim do curso
+
+/** A demonstração (êmbolo vai e volta) roda uma vez por visita, não a cada troca de aba. */
+let demoDone = false;
 
 // lupa
 const LY = 78; const LH = 74; const LX = 46; const LW = W - 92; const CX = W / 2;
@@ -27,8 +30,10 @@ const fmtUi = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 
 /** Passo do arraste: 1 UI na seringa de 100; meia UI nas de 50 e 30. */
 export const dragStep = (size: SyringeSize) => (size === 100 ? 1 : 0.5);
 
-export function AnimatedSyringe({ units, size, over = false, className, onUnits }: {
+export function AnimatedSyringe({ units: realUnits, size, over = false, className, onUnits, invite = false }: {
   units: number; size: SyringeSize; over?: boolean; className?: string;
+  /** true = a pessoa ainda não mexeu: a pega pulsa e o êmbolo faz uma demonstração curta. */
+  invite?: boolean;
   /** Presente = seringa interativa: recebe as UI escolhidas ao arrastar. */
   onUnits?: (units: number) => void;
 }) {
@@ -36,6 +41,18 @@ export function AnimatedSyringe({ units, size, over = false, className, onUnits 
   const svgRef = useRef<SVGSVGElement>(null);
   const drag = useRef<{ kind: 'abs' | 'rel' | 'loupe'; x: number; from: number } | null>(null);
   const [dragging, setDragging] = useState(false);
+  // Demonstração: uma vez, o êmbolo anda alguns riscos e volta — mostra que dá para puxar.
+  const [demo, setDemo] = useState(0);
+  useEffect(() => {
+    if (!onUnits || !invite || demoDone) return;
+    if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    demoDone = true;
+    const go = window.setTimeout(() => setDemo(size === 100 ? 8 : 4), 900);
+    const back = window.setTimeout(() => setDemo(0), 1500);
+    return () => { window.clearTimeout(go); window.clearTimeout(back); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const units = dragging ? realUnits : Math.min(size, realUnits + demo); // só o desenho anda; a dose não muda
   const frac = Math.max(0, Math.min(1, units / size));
   const minor = size === 100 ? 2 : 1;
   const major = size === 100 ? 10 : 5;
@@ -58,7 +75,7 @@ export function AnimatedSyringe({ units, size, over = false, className, onUnits 
   const emit = (raw: number) => {
     if (!onUnits) return;
     const u = Math.min(size, Math.max(step, Math.round(raw / step) * step));
-    if (Math.abs(u - units) < 0.001) return;
+    if (Math.abs(u - realUnits) < 0.001) return;
     try { if (Number.isInteger(u)) navigator.vibrate?.(4); } catch { /* sem vibração */ }
     onUnits(u);
   };
@@ -68,7 +85,8 @@ export function AnimatedSyringe({ units, size, over = false, className, onUnits 
     const x = toSvgX(e.clientX);
     // No cilindro, tocar num ponto leva o êmbolo até lá; na haste (fora do cilindro), puxa a partir de onde está.
     const mode = kind === 'loupe' ? 'loupe' : x <= X0 + LEN + 4 ? 'abs' : 'rel';
-    drag.current = { kind: mode, x, from: shown };
+    drag.current = { kind: mode, x, from: Math.min(realUnits, size) };
+    setDemo(0);
     setDragging(true);
     if (mode === 'abs') emit(((x - X0) / LEN) * size);
   };
@@ -114,6 +132,14 @@ export function AnimatedSyringe({ units, size, over = false, className, onUnits 
       <g style={{ transform: `translateX(${dx}px)`, transition: ease }}>
         <rect x={X0 + 8} y={Y + H / 2 - 3} width={LEN + 8} height="6" rx="1" className="fill-muted stroke-border" strokeWidth="1" />
         <rect x={X0 + LEN + 16} y={Y - 5} width="6" height={H + 10} rx="2.5" className="fill-muted stroke-border" strokeWidth="1" />
+        {/* pega: botão redondo com setas ↔ na ponta do êmbolo; pulsa até a pessoa mexer */}
+        {onUnits ? (
+          <g>
+            {invite && !dragging ? <circle cx={X0 + LEN + 30} cy={Y + H / 2} r="11" className="origin-center animate-ping motion-reduce:hidden" style={{ fill: tone, opacity: 0.35, transformBox: 'fill-box' }} /> : null}
+            <circle cx={X0 + LEN + 30} cy={Y + H / 2} r="11" strokeWidth="2" style={{ fill: tone, stroke: 'var(--card)', transform: dragging ? 'scale(1.12)' : undefined, transformBox: 'fill-box', transformOrigin: 'center', transition: 'transform 150ms ease-out' }} />
+            <path d={`M${X0 + LEN + 27.5} ${Y + H / 2 - 3.5} l-3.5 3.5 3.5 3.5 M${X0 + LEN + 32.5} ${Y + H / 2 - 3.5} l3.5 3.5 -3.5 3.5`} fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </g>
+        ) : null}
         <rect x={X0} y={Y + 1} width="8" height={H - 2} rx="2" className="fill-foreground/80" />
         {/* pega do êmbolo: três risquinhos que dizem "dá para arrastar" */}
         {onUnits ? (
@@ -136,7 +162,7 @@ export function AnimatedSyringe({ units, size, over = false, className, onUnits 
       <circle cx={X0} cy={Y + H} r="3.5" strokeWidth="1.5" style={{ fill: tone, stroke: 'var(--card)', transform: `translateX(${dx}px)`, transition: ease }} />
 
       {/* ───── lupa: a régua corre, a agulha fica parada ───── */}
-      <rect x={LX} y={LY} width={LW} height={LH} rx="14" strokeOpacity="0.35" strokeWidth="1.2" style={{ fill: 'var(--card)', stroke: tone }} />
+      <rect x={LX} y={LY} width={LW} height={LH} rx="14" strokeOpacity={dragging ? 0.75 : 0.35} strokeWidth={dragging ? 2.2 : 1.2} style={{ fill: 'var(--card)', stroke: tone, transition: 'stroke-width 150ms ease-out, stroke-opacity 150ms ease-out' }} />
       <g clipPath={`url(#${uid}-clip)`}>
         <g style={{ transform: `translateX(${CX - shown * px}px)`, transition: ease }}>
           {/* líquido até a dose */}
@@ -153,8 +179,10 @@ export function AnimatedSyringe({ units, size, over = false, className, onUnits 
       {/* agulha fixa no centro */}
       <line x1={CX} y1={LY + 14} x2={CX} y2={LY + LH + 2} style={{ stroke: tone }} strokeWidth="2.4" strokeLinecap="round" />
       <path d={`M${CX - 6} ${LY + LH + 9} L${CX} ${LY + LH + 1} L${CX + 6} ${LY + LH + 9} Z`} style={{ fill: tone }} />
-      <rect x={CX - 27} y={LY - 12} width="54" height="24" rx="12" style={{ fill: tone }} />
-      <text x={CX} y={LY + 5} textAnchor="middle" fontSize="13" fontWeight="700" fill="#fff" className="tabular-nums">{fmtUi(units)}</text>
+      <g style={{ transform: dragging ? 'scale(1.14)' : undefined, transformBox: 'fill-box', transformOrigin: 'center bottom', transition: 'transform 150ms ease-out' }}>
+        <rect x={CX - 27} y={LY - 12} width="54" height="24" rx="12" style={{ fill: tone }} />
+        <text x={CX} y={LY + 5} textAnchor="middle" fontSize="13" fontWeight="700" fill="#fff" className="tabular-nums">{fmtUi(units)}</text>
+      </g>
       <text x={CX} y={LY + LH + 22} textAnchor="middle" fontSize="11" className="fill-muted-foreground">
         {over ? `passa do fim da seringa de ${size} UI` : onTick ? `o êmbolo para no risco ${fmtUi(units)}` : `entre os riscos ${lo} e ${lo + minor}`}
       </text>
@@ -163,7 +191,7 @@ export function AnimatedSyringe({ units, size, over = false, className, onUnits 
       {hit ? (
         <>
           <rect x={X0 - 14} y={Y - 12} width={W - X0 + 10} height={H + 24} fill="transparent" onPointerDown={start('barrel')} {...hit} />
-          <rect x={LX} y={LY} width={LW} height={LH} rx="14" fill="transparent" onPointerDown={start('loupe')} {...hit} />
+          <rect x={LX} y={LY} width={LW} height={LH} rx="14" fill="transparent" onPointerDown={start('loupe')} {...hit} style={{ ...hit.style, cursor: 'ew-resize' }} />
         </>
       ) : null}
     </svg>

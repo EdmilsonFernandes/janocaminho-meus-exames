@@ -365,13 +365,18 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
                 </div>
               </div>
             </div>
-            <AnimatedSyringe units={d.draw.units} size={s.syringe} over={d.draw.exceedsSyringe} onUnits={(u) => { setTouched(true); set({ doseMg: unitsToMg(u) }); }} />
+            <AnimatedSyringe className="mx-auto max-w-lg" units={d.draw.units} size={s.syringe} over={d.draw.exceedsSyringe} invite={!touched} onUnits={(u) => { setTouched(true); set({ doseMg: unitsToMg(u) }); }} />
             {/* ajuste fino: um risco por toque. Puxar a seringa muda a dose (UI → mg). */}
-            <div className="-mt-1 flex items-center justify-between gap-2">
+            <div className="mx-auto -mt-1 flex w-full max-w-lg items-center justify-between gap-2">
               <StepBtn label={`Menos ${num(dragStep(s.syringe), 1)} UI`} disabled={d.draw.units <= dragStep(s.syringe)} onClick={() => nudge(-1)}><Minus aria-hidden="true" /></StepBtn>
-              <span className={cn('flex min-w-0 items-center justify-center gap-1.5 text-center text-xs transition-opacity duration-300', touched ? 'text-muted-foreground/70' : 'text-muted-foreground')}>
-                {touched ? <span className="tabular-nums">{num(d.draw.units, 1)} UI = <strong className="font-semibold text-foreground">{num(s.doseMg)} mg</strong></span> : <><MoveHorizontal className="size-4 shrink-0 text-primary" aria-hidden="true" />Arraste o êmbolo ou a régua para simular</>}
-              </span>
+              {touched ? (
+                <span className="min-w-0 text-center text-sm text-muted-foreground tabular-nums">{num(d.draw.units, 1)} UI = <strong className="font-semibold text-foreground">{num(s.doseMg)} mg</strong></span>
+              ) : (
+                <span className="flex min-w-0 items-center justify-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-center text-[0.8125rem] leading-tight font-medium text-primary">
+                  <MoveHorizontal className="size-4 shrink-0 motion-safe:animate-[dx-swipe_1.6s_ease-in-out_infinite]" aria-hidden="true" />Puxe o êmbolo ou deslize a régua
+                </span>
+              )}
+              <style>{'@keyframes dx-swipe{0%,100%{transform:translateX(-3px)}50%{transform:translateX(3px)}}'}</style>
               <StepBtn label={`Mais ${num(dragStep(s.syringe), 1)} UI`} disabled={d.draw.units >= s.syringe} onClick={() => nudge(1)}><Plus aria-hidden="true" /></StepBtn>
             </div>
           </>
