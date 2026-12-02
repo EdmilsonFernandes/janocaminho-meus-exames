@@ -94,6 +94,14 @@ router.post('/login', validate(schemas.login), async (req, res, next) => {
     // contato com o suporte MESMO se errar a senha (não recebe "credenciais inválidas",
     // que o faria tentar trocar senha em vão). A mensagem amigável é montada no front (i18n).
     if (user?.blocked) { failAudit('account_blocked'); res.status(403).json({ blocked: true }); return; }
+    // Conta criada pelo Google NÃO tem senha ('google-oauth'). Antes a pessoa digitava
+    // qualquer senha e via só "credenciais inválidas" (prod 01/12: paciente com 7 exames errou
+    // 9x em 4 min). Agora a resposta diz pra usar o botão do Google.
+    if (user && user.passwordHash === 'google-oauth') {
+      failAudit('google_account');
+      res.status(401).json({ error: 'invalid_credentials', googleAccount: true });
+      return;
+    }
     if (!user || !(await comparePassword(String(password ?? ''), user.passwordHash))) {
       failAudit(user ? 'invalid_password' : 'user_not_found');
       res.status(401).json({ error: 'invalid_credentials' });
@@ -367,6 +375,9 @@ router.post('/forgot', async (req, res, next) => {
     const { email } = req.body ?? {};
     const mail = String(email ?? '').toLowerCase().trim();
     const user = await prisma.user.findUnique({ where: { email: mail } });
+    // Rastro no admin: quem pediu "esqueci a senha" (antes não ficava salvo — não dava pra
+    // saber se quem errou a senha tentou recuperar).
+    void audit('PASSWORD_RESET_REQUEST', req, { actorType: 'USER', actorId: user?.id, targetType: 'USER', targetId: user?.id, after: { email: mail, found: !!user, google: user?.passwordHash === 'google-oauth' } });
     // não revela se o e-mail existe (segurança). Throttle por e-mail: se excedeu, NÃO envia
     // (anti-spam/DoS de e-mail via botnet) — mas devolve a mesma resposta genérica (sem vazar).
     if (user && canIssueOtp(mail)) {
@@ -410,6 +421,7 @@ router.post('/reset', async (req, res, next) => {
     // tokenVersion++ invalida TODAS as sessões JWT antigas (senha vazada → reset → token antigo
     // morre) E o próprio reset token (single-use: reuso não casa mais o ver).
     await prisma.user.update({ where: { id: decoded.userId }, data: { passwordHash, tokenVersion: { increment: 1 } } });
+    void audit('PASSWORD_RESET_SUCCESS', req, { actorType: 'USER', actorId: decoded.userId, targetType: 'USER', targetId: decoded.userId });
     res.json({ ok: true });
   } catch (e) {
     res.status(400).json({ error: 'Token inválido ou expirado.' });

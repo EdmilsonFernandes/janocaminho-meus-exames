@@ -1,0 +1,4 @@
+• Entrar ficou mais fácil: se a senha não der certo, o app mostra outros caminhos.
+• Criou a conta com o Google? O app avisa e mostra o botão certo.
+• Corrige e-mail digitado errado (ex.: @gotmail → @hotmail).
+• Ativar a conta: o código chega na hora, com botão para reenviar.

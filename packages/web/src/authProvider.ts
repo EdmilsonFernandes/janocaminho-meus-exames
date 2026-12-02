@@ -19,6 +19,8 @@ export const authProvider = {
     if (r.status === 403 && data.needsVerification) throw { needsVerification: true, email: username };
     // Conta bloqueada pelo admin → sinaliza com flag (a mensagem amigável é i18n, montada no Auth).
     if (r.status === 403 && data.blocked) throw { blocked: true };
+    // Conta criada pelo Google (sem senha) → a tela manda usar o botão do Google.
+    if (r.status === 401 && data.googleAccount) throw { googleAccount: true };
     if (!r.ok) throw new Error('Credenciais inválidas');
     // MFA: senha OK mas 2FA ativo → sinaliza pra UI mostrar o desafio (não grava token)
     if (data.mfaRequired) throw { mfaRequired: true, challengeToken: data.challengeToken, account: data.account };

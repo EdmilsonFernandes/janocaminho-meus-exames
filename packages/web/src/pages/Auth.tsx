@@ -28,6 +28,7 @@ import { MfaChallengeDialog } from '../components/mfa/MfaChallengeDialog';
 import { BiometricService, getDeviceId } from '../components/BiometricService';
 import { formatCpf, isValidCpf } from '../utils/cpf';
 import { tealText } from '../theme';
+import { suggestEmailFix, looksLikeCrm } from '../utils/loginHints';
 import { isAndroidBrowser, openAppOrPlayStore } from '../utils/playStore';
 
 /* ---------- ícones inline (sem dependência de @mui/icons-material) ---------- */
@@ -51,6 +52,9 @@ const breathe = keyframes`0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(32,
 const cardIn = keyframes`from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}`;
 /** Entrada da folha: sobe de baixo (bottom-sheet nativo). */
 const sheetIn = keyframes`from{opacity:0;transform:translateY(34px)}to{opacity:1;transform:translateY(0)}`;
+/** Cartão "não está conseguindo entrar?" e destaque do botão do Google (conta sem senha). */
+const helpIn = keyframes`from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}`;
+const googlePulse = keyframes`0%,100%{box-shadow:0 0 0 0 rgba(32,178,170,0)}50%{box-shadow:0 0 0 6px rgba(32,178,170,.18)}`;
 
 /* Contraste WCAG: o teal assinatura #20b2aa fica em aura/mascote/acentos; superfícies que
  * CARREGAM TEXTO BRANCO usam o intervalo escuro da mesma família (#178f89 ≈ 5.3:1, #0f766e ≈ 6.6:1).
@@ -221,6 +225,20 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
   const [capsOn, setCapsOn] = useState(false);
   const [showForm, setShowForm] = useState(false); // biometria primeiro: form de senha começa recolhido quando há enrolment
   const [mfaChallenge, setMfaChallenge] = useState<{ token: string; account?: string; verifyUrl: string; isDoctor: boolean } | null>(null);
+  // Login mais interativo (falhas reais de prod 01/12/26): conta Google tentando senha,
+  // e-mail com domínio errado, CRM no login de paciente, e-mail ainda não ativado.
+  const [failCount, setFailCount] = useState(0);
+  const [googleHint, setGoogleHint] = useState(false);
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [otpReason, setOtpReason] = useState<'login' | 'activation'>('login');
+  const [resendIn, setResendIn] = useState(0);
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const t = setTimeout(() => setResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resendIn]);
+  const emailFix = role === 'paciente' && emailTouched ? suggestEmailFix(email) : null;
+  const crmInPatient = role === 'paciente' && emailTouched && looksLikeCrm(email);
   const [invite] = useState(() => new URLSearchParams(window.location.hash.split('?')[1] || '').get('invite') || '');
   // Quick-login só aparece se a aba atual bate com o role matriculado (paciente ≠ médico)
   const enrolledRole = BiometricService.getEnrolledRole();
@@ -299,10 +317,21 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
     }
     catch (e: any) {
       if (e?.mfaRequired) { setMfaChallenge({ token: e.challengeToken, account: e.account, verifyUrl: `${API_URL}/auth/mfa/verify`, isDoctor: false }); return; }
-      // Conta não verificada → redireciona pra tela de ativação por e-mail
-      if (e?.needsVerification) { notify(translate('auth.otp_sent'), { type: 'warning' }); setMode('otp'); setLoading(false); return; }
+      // Conta não verificada → manda um código NOVO de verdade e abre a tela de ativação.
+      // BUG (prod): antes só dizia "enviamos o token" sem enviar nada — quem tentava entrar
+      // minutos depois do cadastro ficava esperando um e-mail que não vinha.
+      if (e?.needsVerification) { setLoading(false); setOtpReason('activation'); await sendOtp(); return; }
+      // Conta criada pelo Google não tem senha → aponta pro botão do Google.
+      if (e?.googleAccount) {
+        setGoogleHint(true);
+        setFailCount((n) => n + 1);
+        setErrs({ pwd: 'Sua conta foi criada com o Google. Toque em "Continuar com Google" abaixo.' });
+        return;
+      }
       // Conta bloqueada → mensagem amigável (i18n) de contato com suporte (mesmo se errou a senha).
       if (e?.blocked) { notify(translate('auth.errors.blocked'), { type: 'error' }); setLoading(false); return; }
+      setFailCount((n) => n + 1);
+      setEmailTouched(true);
       setErrs({ pwd: translate('auth.err_wrong') });
     }
     finally { setLoading(false); }
@@ -329,6 +358,7 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
       });
       if (!r.ok) { const d = await r.json().catch(() => ({})); notify(d.error || translate('auth.otp_send_fail'), { type: 'error' }); return; }
       notify(translate('auth.otp_sent'), { type: 'success' });
+      setResendIn(30);
       setMode('otp');
     } catch { notify(translate('auth.otp_send_fail2'), { type: 'error' }); }
     finally { setLoading(false); }
@@ -473,9 +503,22 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
           <TextField
             label={role === 'medico' ? translate('auth.email_or_crm') : translate('auth.email')} type={role === 'medico' ? 'text' : 'email'} required autoComplete="username" value={email}
             error={!!errs.email} helperText={errs.email ?? (role === 'medico' ? translate('auth.crm_hint') : undefined)}
-            onChange={(e) => { setEmail(e.target.value); if (errs.email) setErrs({ ...errs, email: undefined }); }} sx={fieldSx}
+            onChange={(e) => { setEmail(e.target.value); setGoogleHint(false); if (errs.email) setErrs({ ...errs, email: undefined }); }} sx={fieldSx}
+            onBlur={() => setEmailTouched(true)}
             slotProps={{ input: { startAdornment: <InputAdornment position="start"><I.Mail /></InputAdornment> } }}
           />
+          {emailFix && (
+            <Typography sx={{ fontSize: 13, mt: -1, color: 'text.secondary' }}>
+              Você quis dizer{' '}
+              <Link component="button" type="button" sx={{ fontWeight: 700, color: LINK, py: 1.5, my: -1.5, verticalAlign: 'baseline' }} onClick={() => { setEmail(emailFix); setErrs({}); }}>{emailFix}</Link>?
+            </Typography>
+          )}
+          {crmInPatient && (
+            <Typography sx={{ fontSize: 13, mt: -1, color: 'text.secondary' }}>
+              Isso parece um CRM. É médico?{' '}
+              <Link component="button" type="button" sx={{ fontWeight: 700, color: LINK, py: 1.5, my: -1.5, verticalAlign: 'baseline' }} onClick={() => { setRole('medico'); setErrs({}); }}>Entrar como médico</Link>
+            </Typography>
+          )}
           <TextField
             label={translate('auth.password')} type={showPwd ? 'text' : 'password'} required autoComplete="current-password" value={pwd}
             error={!!errs.pwd}
@@ -498,6 +541,22 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
           <Button type="submit" variant="contained" size="large" fullWidth disabled={loading} endIcon={<I.ArrowRight />} sx={primaryBtnSx}>
             {loading ? <CircularProgress size={22} color="inherit" /> : translate('auth.signin')}
           </Button>
+          {role === 'paciente' && failCount >= 2 && !googleHint && (
+            <Box role="status" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '14px', p: 1.75, display: 'flex', flexDirection: 'column', gap: 1, animation: `${helpIn} .25s ease-out` }}>
+              <Typography sx={{ fontWeight: 700, fontSize: 14.5 }}>Não está conseguindo entrar?</Typography>
+              <Typography sx={{ fontSize: 13, color: 'text.secondary', mt: -0.5 }}>Escolha um caminho — leva menos de um minuto.</Typography>
+              <Button type="button" variant="outlined" fullWidth startIcon={<I.Mail />} disabled={loading} onClick={() => { setOtpReason('login'); sendOtp(); }} sx={{ ...tokenBtnSx, minHeight: 44 }}>
+                Entrar com código no e-mail
+              </Button>
+              <Button type="button" variant="text" fullWidth onClick={() => navigate('/recuperar-senha')} sx={{ minHeight: 44, textTransform: 'none', fontWeight: 600, color: LINK }}>
+                Criar uma senha nova
+              </Button>
+              <Typography sx={{ fontSize: 12.5, color: 'text.secondary', textAlign: 'center' }}>
+                Criou a conta com o Google? Use o botão do Google abaixo. Ainda não tem conta?{' '}
+                <Link component="button" type="button" sx={{ fontWeight: 700, color: LINK, py: 1.5, my: -1.5, verticalAlign: 'baseline' }} onClick={() => navigate('/registrar')}>Criar conta</Link>
+              </Typography>
+            </Box>
+          )}
           {/* Google Sign-in — só paciente (médico precisa de CRM, Google não valida) e só se
               VITE_GOOGLE_CLIENT_ID configurado. No APK (WebView) o botão GIS não renderiza
               (origem https://localhost não autorizada) → plugin nativo Capgo; no browser, GIS web. */}
@@ -508,7 +567,12 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
                 <Typography variant="caption" color="text.secondary">ou</Typography>
                 <Box sx={{ flex: 1, height: 1, bgcolor: 'divider' }} />
               </Box>
-              <Box sx={{ display: 'flex', justifyContent: 'center' }}>
+              {googleHint && (
+                <Typography role="status" align="center" sx={{ fontSize: 13, fontWeight: 600, color: (t) => tealText(t.palette.mode), mb: -0.5 }}>
+                  ↓ Sua conta é do Google — entre por aqui
+                </Typography>
+              )}
+              <Box sx={{ display: 'flex', justifyContent: 'center', ...(googleHint ? { p: 0.75, borderRadius: '16px', border: '2px solid #20b2aa', animation: `${googlePulse} 1.6s ease-in-out 3` } : {}) }}>
                 {Capacitor.isNativePlatform() ? (
                   <Button
                     type="button" variant="outlined" size="large"
@@ -583,13 +647,19 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
         </>
       ) : (
         <Box component="form" onSubmit={verifyOtp} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+          {otpReason === 'activation' && (
+            <Typography sx={{ fontWeight: 700, fontSize: 15 }}>Falta só ativar sua conta</Typography>
+          )}
           <Typography color="text.secondary" sx={{ fontSize: 14 }}>{translate('auth.otp_sent_to')} <strong>{email}</strong></Typography>
           <OtpInput value={code} onChange={setCode} />
+          <Typography color="text.secondary" sx={{ fontSize: 12.5, mt: -1 }}>Não chegou? Veja o spam e a aba Promoções. O código vale por alguns minutos.</Typography>
           <Button type="submit" variant="contained" size="large" fullWidth disabled={loading} endIcon={<I.ArrowRight />} sx={primaryBtnSx}>
             {loading ? <CircularProgress size={22} color="inherit" /> : translate('auth.otp_verify')}
           </Button>
           <Stack direction="row" spacing={2} justifyContent="center" sx={{ mt: 0.5 }}>
-            <Link component="button" type="button" variant="body2" sx={{ fontSize: 13, color: LINK, py: 1.5, my: -1.5, px: 0.5 }} onClick={() => sendOtp()}>{translate('auth.otp_resend')}</Link>
+            <Link component="button" type="button" variant="body2" disabled={resendIn > 0 || loading} sx={{ fontSize: 13, color: resendIn > 0 ? 'text.disabled' : LINK, py: 1.5, my: -1.5, px: 0.5, cursor: resendIn > 0 ? 'default' : 'pointer' }} onClick={() => { if (resendIn <= 0) sendOtp(); }}>
+              {resendIn > 0 ? `Reenviar em ${resendIn}s` : translate('auth.otp_resend')}
+            </Link>
             <Link component="button" type="button" variant="body2" sx={{ fontSize: 13, color: 'text.secondary', py: 1.5, my: -1.5, px: 0.5 }} onClick={() => setMode('password')}>{translate('auth.otp_back')}</Link>
           </Stack>
         </Box>

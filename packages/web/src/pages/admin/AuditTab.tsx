@@ -240,6 +240,7 @@ export const AuditTab = () => {
     invite_pending: 'cadastro incompleto (convite pendente)',
     account_blocked: 'conta bloqueada pela administração',
     email_unverified: 'e-mail não verificado',
+    google_account: 'conta criada pelo Google (tentou entrar com senha)',
     velocity: 'velocidade suspeita (≥3 contas em 24h pelo mesmo navegador)',
     email_pattern: 'padrão de e-mail típico de automação',
   };
@@ -252,7 +253,12 @@ export const AuditTab = () => {
       const a = typeof l.after === 'string' ? JSON.parse(l.after) : l.after;
       if (!a) return null;
       const who = a.email || a.login || a.crm || '(sem identificador)';
-      const parts: string[] = [`tentou entrar como: ${who}`];
+      const parts: string[] = [];
+      // Falhas que vêm da rede do Google (74.125/66.102/66.249) são o robô de pré-lançamento
+      // do Play Console (texto aleatório no e-mail) ou o revisor do Google — não é paciente
+      // nem ataque (análise de prod 01/12/26).
+      if (/^(74\.125|66\.102|66\.249)\./.test(String(l.ip ?? ''))) parts.push('🤖 robô/revisor do Google Play');
+      parts.push(`tentou entrar como: ${who}`);
       if (a.reason) parts.push(`motivo: ${LOGIN_REASONS[a.reason] ?? a.reason}`);
       if (a.detail) parts.push(`detalhe: ${a.detail}`);
       if (a.via && a.via !== 'password') parts.push(`via: ${a.via}`);
