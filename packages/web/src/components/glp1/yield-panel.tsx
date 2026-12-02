@@ -46,8 +46,8 @@ export function YieldPanel({ kind, totalMg, doseMg, doses, validDoses, inUseDays
       <div className="grid grid-cols-3 gap-2">
         {expires ? (
           <>
-            <Stat icon={Layers} value={String(doses)} label="doses na caneta" />
-            <Stat icon={CalendarClock} value={String(usable)} label={`dentro de ${inUseDays} dias`} />
+            <Stat icon={Layers} value={String(doses)} label="na caneta" />
+            <Stat icon={CalendarClock} value={String(usable)} label={`em ${inUseDays} dias`} />
           </>
         ) : (
           <>
