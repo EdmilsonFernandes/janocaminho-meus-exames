@@ -12,9 +12,9 @@
  * A simulação fica em localStorage `dx-glp1-v1:anon`; ao criar a conta, a tela Canetas & Doses
  * abre com ela (ver load em CanetasDoses).
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, BellPlus, Check, Package, RotateCw, TestTubeDiagonal, Waves } from 'lucide-react';
+import { ArrowRight, BellPlus, Check, Hand, ListChecks, Package, RotateCw, Share2, ShieldCheck, TestTubeDiagonal, Waves } from 'lucide-react';
 import { Frame, FrameDescription, FrameHeader, FramePanel, FrameTitle } from '@/components/reui/frame';
 import { Badge } from '@/components/reui/badge';
 import { IconTile } from '@/components/reui/icon-tile';
@@ -44,6 +44,12 @@ const IN_APP = [
   { icon: Waves, title: 'Curva com as suas aplicações', text: 'Usa as datas reais, com atraso e dose pulada.' },
   { icon: BellPlus, title: 'Lembrete semanal', text: 'Avisa no dia da dose, direto na Agenda.' },
   { icon: TestTubeDiagonal, title: 'Seus exames no mesmo lugar', text: 'Glicemia, colesterol, fígado e rins explicados e comparados ao longo do tratamento.' },
+];
+
+const HOW = [
+  { icon: ListChecks, title: 'Diga o que você tem', text: 'Ampola pronta, pó com água ou caneta, e o que está escrito no rótulo.' },
+  { icon: Hand, title: 'Puxe a seringa na tela', text: 'Arraste o êmbolo ou toque na dose da receita. As UI viram mg na hora.' },
+  { icon: Package, title: 'Veja quanto rende', text: 'Quantas doses o frasco dá, até que dia dura e quanto sai cada uma.' },
 ];
 
 const FAQ = [
@@ -92,6 +98,27 @@ export function CalculadoraCanetasPage() {
   const drug = DRUGS[derived.drug];
   const doses = useMemo(() => { const now = Date.now(); return [-4, -3, -2, -1, 0, 1].map((w) => ({ at: now + w * 7 * DAY, mg: derived.doseMg })).filter((d) => d.mg > 0); }, [derived.doseMg]);
   const signUp = () => navigate('/registrar');
+  // Compartilhar: quem usa caneta conhece outra pessoa que usa. No celular abre a folha do sistema.
+  const [shared, setShared] = useState(false);
+  const share = async () => {
+    const url = CANONICAL;
+    const text = 'Calculadora grátis para Mounjaro, Ozempic e tirzepatida: quantas UI puxar na seringa e quanto o frasco rende.';
+    try {
+      if (navigator.share) { await navigator.share({ title: 'Calculadora de doses — Dr. Exame', text, url }); return; }
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      setShared(true); window.setTimeout(() => setShared(false), 3000);
+    } catch { /* a pessoa fechou a folha de compartilhar */ }
+  };
+  // Barra fixa do celular: só depois que a pessoa passou do convite (não cobre a ferramenta na chegada).
+  const ctaRef = useRef<HTMLDivElement>(null);
+  const [bar, setBar] = useState(false);
+  useEffect(() => {
+    const el = ctaRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(([e]) => setBar(!e.isIntersecting && e.boundingClientRect.top < 0), { threshold: 0 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   return (
     <div className="dx-island min-h-screen bg-background text-foreground [&_button]:font-[inherit]">
@@ -108,19 +135,20 @@ export function CalculadoraCanetasPage() {
         </div>
       </header>
 
-      <main className="mx-auto flex w-full max-w-[1080px] flex-col gap-8 px-4 py-6 sm:py-10">
-        <section className="flex flex-col items-start gap-3">
+      <main className="mx-auto flex w-full max-w-[1080px] flex-col gap-6 px-4 pt-4 pb-24 sm:gap-8 sm:py-10">
+        <section className="flex flex-col items-start gap-2.5 sm:gap-3">
           <div className="flex flex-wrap gap-1.5">
             <Badge variant="primary-light" size="lg">Grátis</Badge>
             <Badge variant="outline" size="lg">Sem cadastro</Badge>
           </div>
-          <h1 className="m-0 text-3xl leading-[1.1] font-bold tracking-tight text-foreground sm:text-5xl">
+          <h1 className="m-0 text-[1.65rem] leading-[1.12] font-bold tracking-tight text-balance text-foreground sm:text-5xl">
             Mounjaro, Ozempic, Wegovy e retatrutida: <span className="text-primary">a dose certa na seringa ou na caneta.</span>
           </h1>
-          <p className="m-0 max-w-2xl text-base leading-relaxed text-muted-foreground sm:text-lg">
-            Escolha o que você tem em mãos — ampola pronta, pó com água ou caneta — e veja quantas UI puxar ou quantos cliques dar. A conta aparece passo a passo.
+          <p className="m-0 max-w-2xl text-[0.9375rem] leading-relaxed text-muted-foreground sm:text-lg">
+            <span className="sm:hidden">Diga o que você tem em mãos e puxe a seringa na tela: veja as UI, os mg e quanto o frasco rende.</span>
+            <span className="hidden sm:inline">Escolha o que você tem em mãos — ampola pronta, pó com água ou caneta — e puxe a seringa na tela. Veja quantas UI puxar, quantos mg dá cada risco e quanto o frasco rende. A conta aparece passo a passo.</span>
           </p>
-          <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-1.5 p-0 text-sm text-muted-foreground">
+          <ul className="m-0 hidden list-none flex-wrap gap-x-5 gap-y-1.5 p-0 text-sm text-muted-foreground sm:flex">
             {['Tirzepatida, semaglutida e retatrutida', 'Seringas de 100, 50 e 30 UI', 'Não indica dose'].map((t) => (
               <li key={t} className="flex items-center gap-1.5"><Check aria-hidden="true" className="size-4 text-primary" />{t}</li>
             ))}
@@ -134,9 +162,15 @@ export function CalculadoraCanetasPage() {
             <div className="flex flex-col gap-2.5 rounded-2xl border border-primary/30 bg-primary/6 p-4">
               <h2 className="m-0 text-base font-semibold text-foreground">Quer controlar o seu tratamento?</h2>
               <p className="m-0 text-sm text-muted-foreground">Aqui a conta some quando você fecha a página. Com a conta grátis você guarda {sim.mode === 'caneta' ? 'esta caneta' : 'este frasco'}, vê quantas doses restam, recebe lembrete no dia da aplicação e acompanha o rodízio do local.</p>
-              <Button size="lg" className="h-12 w-full text-base" onClick={signUp}>Criar conta grátis e guardar<ArrowRight aria-hidden="true" /></Button>
+              <Button size="lg" className="h-12 w-full text-base" onClick={signUp}>Guardar meu tratamento grátis<ArrowRight aria-hidden="true" /></Button>
               <span className="text-center text-xs text-muted-foreground">Leva 1 minuto. Sem cartão.</span>
             </div>
+            <div ref={ctaRef} />
+
+            <button type="button" onClick={() => void share()}
+              className="flex min-h-12 w-full cursor-pointer touch-manipulation items-center justify-center gap-2 rounded-xl border border-solid border-border bg-card px-4 font-[inherit] text-sm font-semibold text-foreground transition-[background-color,transform] duration-150 select-none hover:bg-muted active:scale-[0.99]">
+              <Share2 className="size-4 text-primary" aria-hidden="true" />{shared ? 'Link copiado. Agora é só colar.' : 'Enviar a calculadora para alguém que usa caneta'}
+            </button>
 
             <Frame>
               <FrameHeader className="flex-row items-center gap-3">
@@ -175,6 +209,26 @@ export function CalculadoraCanetasPage() {
         </div>
 
         <section className="flex flex-col gap-3">
+          <h2 className="m-0 text-2xl font-bold tracking-tight text-foreground">Como funciona</h2>
+          <ol className="m-0 grid list-none gap-3 p-0 sm:grid-cols-3">
+            {HOW.map((h, i) => (
+              <li key={h.title} className="flex gap-3 rounded-2xl border border-solid border-border bg-card p-4 sm:flex-col">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary"><h.icon className="size-5" aria-hidden="true" /></span>
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="text-xs font-semibold tracking-wide text-primary uppercase">Passo {i + 1}</span>
+                  <span className="text-base leading-tight font-semibold text-foreground">{h.title}</span>
+                  <span className="text-sm text-muted-foreground">{h.text}</span>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <p className="m-0 flex items-start gap-2 rounded-xl bg-muted/60 px-3.5 py-3 text-sm text-muted-foreground">
+            <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+            <span>O que você digita aqui fica só neste aparelho. Nada é enviado nem guardado até você criar a conta. A calculadora não indica dose: ela faz a conta da dose que o seu médico receitou.</span>
+          </p>
+        </section>
+
+        <section className="flex flex-col gap-3">
           <h2 className="m-0 text-2xl font-bold tracking-tight text-foreground">Dúvidas comuns</h2>
           <div className="flex flex-col">
             {FAQ.map((f) => (
@@ -192,6 +246,11 @@ export function CalculadoraCanetasPage() {
           Simulação educativa, sem caráter oficial. O Dr. Exame não indica dose nem vende remédio: use os números da sua receita e siga sempre o seu médico.
         </p>
       </main>
+
+      {/* celular: convite fixo depois que a pessoa já usou a ferramenta e seguiu rolando */}
+      <div className={`fixed inset-x-0 bottom-0 z-30 border-0 border-t border-solid border-border bg-background/95 px-4 pt-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom,0px))] backdrop-blur transition-transform duration-300 lg:hidden ${bar ? 'translate-y-0' : 'translate-y-full'}`} aria-hidden={!bar}>
+        <Button size="lg" tabIndex={bar ? 0 : -1} className="h-12 w-full text-base" onClick={signUp}>Guardar meu tratamento grátis<ArrowRight aria-hidden="true" /></Button>
+      </div>
     </div>
   );
 }
