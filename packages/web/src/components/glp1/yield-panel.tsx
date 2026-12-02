@@ -85,11 +85,11 @@ export function YieldPanel({ kind, totalMg, doseMg, doses, validDoses, inUseDays
           <label htmlFor={priceId} className="flex min-w-0 items-center gap-2">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/12 text-primary"><Wallet className="size-4" aria-hidden="true" /></span>
             <span className="flex min-w-0 flex-col">
-              <span className="text-sm leading-tight font-semibold text-foreground">Custo do tratamento</span>
+              <span className="text-[0.8125rem] leading-tight font-semibold text-foreground">Custo do tratamento</span>
               <span className="text-xs leading-tight text-muted-foreground">Quanto pagou {kind === 'caneta' ? 'na caneta' : 'no frasco'}?</span>
             </span>
           </label>
-          <span className="relative flex w-32 shrink-0 items-center">
+          <span className="relative flex w-[7.25rem] shrink-0 items-center">
             <span className="pointer-events-none absolute left-3 text-sm font-medium text-muted-foreground">R$</span>
             <Input id={priceId} inputMode="decimal" value={text} placeholder="0" className="h-11 pl-9 text-right text-base font-semibold tabular-nums"
               onChange={(e) => {

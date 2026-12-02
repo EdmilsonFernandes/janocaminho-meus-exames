@@ -379,7 +379,7 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
                       </button>
                     } />
                     <PopoverContent align="end" className="dx-island w-72 gap-2 p-3.5">
-                      <PopoverHeader><PopoverTitle>UI é a marca da seringa</PopoverTitle></PopoverHeader>
+                      <PopoverHeader><PopoverTitle className="m-0 text-base leading-tight font-semibold">UI é a marca da seringa</PopoverTitle></PopoverHeader>
                       <PopoverDescription className="text-sm leading-relaxed text-muted-foreground">
                         Na seringa de insulina, <strong className="font-semibold text-foreground">100 UI = 1 mL</strong>, seja qual for o tamanho dela. Por isso a dose em UI não muda quando você troca de seringa.
                       </PopoverDescription>
