@@ -313,6 +313,14 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
                 <NumField label="Volume do frasco" unit="mL" value={s.vialMl} onChange={(n) => { if (n > 0) set({ vialMl: n }); }} />
               </div>
             ) : null}
+            {d.draw ? (
+              <p className="m-0 -mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground tabular-nums" aria-live="polite">
+                <span>Este frasco:</span>
+                <strong key={`c${d.draw.concentration}`} className="rounded bg-primary/10 px-1.5 py-0.5 font-semibold text-primary motion-safe:animate-[dx-flash_.6s_ease-out]">{num(d.draw.concentration)} mg em cada mL</strong>
+                <span>·</span>
+                <strong key={`n${d.draw.dosesInVial}`} className="rounded bg-primary/10 px-1.5 py-0.5 font-semibold text-primary motion-safe:animate-[dx-flash_.6s_ease-out]">rende {d.draw.dosesInVial} {d.draw.dosesInVial === 1 ? 'dose' : 'doses'}</strong>
+              </p>
+            ) : null}
             <DoseRow key={s.drug} label="Dose da semana (a da sua receita)" doses={DOSES[s.drug]} value={s.doseMg} onChange={(n) => set({ doseMg: n })} />
           </>
         ) : s.mode === 'po' ? (
@@ -325,6 +333,14 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
                 options={WATERS.map((ml) => ({ value: String(ml), label: `${ml} mL`, badge: ideal === ml ? 'Ideal' : undefined }))} />
             </div>
             {customPowder ? <NumField label="Pó no frasco" unit="mg" value={s.powderMg} onChange={(n) => { if (n > 0) set({ powderMg: n }); }} /> : null}
+            {d.draw ? (
+              <p className="m-0 -mt-1 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground tabular-nums" aria-live="polite">
+                <span>Este frasco:</span>
+                <strong key={`c${d.draw.concentration}`} className="rounded bg-primary/10 px-1.5 py-0.5 font-semibold text-primary motion-safe:animate-[dx-flash_.6s_ease-out]">{num(d.draw.concentration)} mg em cada mL</strong>
+                <span>·</span>
+                <strong key={`n${d.draw.dosesInVial}`} className="rounded bg-primary/10 px-1.5 py-0.5 font-semibold text-primary motion-safe:animate-[dx-flash_.6s_ease-out]">rende {d.draw.dosesInVial} {d.draw.dosesInVial === 1 ? 'dose' : 'doses'}</strong>
+              </p>
+            ) : null}
             <DoseRow key={s.drug} label="Dose da semana (a da sua receita)" doses={DOSES[s.drug]} value={s.doseMg} onChange={(n) => set({ doseMg: n })} />
           </>
         ) : (
@@ -337,6 +353,7 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
         )}
       </div>
 
+      <style>{'@keyframes dx-flash{0%{background-color:color-mix(in oklab,var(--primary) 45%,transparent);transform:scale(1.06)}100%{transform:scale(1)}}'}</style>
       {/* resultado */}
       <div className="flex flex-col gap-3 rounded-2xl border border-primary/30 bg-linear-to-b from-primary/8 to-card p-4" aria-live="polite">
         {d.draw ? (

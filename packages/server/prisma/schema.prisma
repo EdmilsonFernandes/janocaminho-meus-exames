@@ -2102,6 +2102,23 @@ model FoodSummary {
 
 // Medidor de telas (25/11/26): UMA linha por conta+tela+dia, com o total de aberturas no dia.
 // `screen` é só o caminho da rota com ids trocados por ":id" — nunca dado clínico.
+// Visitas das páginas públicas (02/12/26): visitante ANÔNIMO + página + dia. Sem IP, nome ou e-mail.
+model PublicVisit {
+  id        String   @id @default(cuid())
+  visitorId String   @db.VarChar(40)
+  page      String   @db.VarChar(80)
+  day       String   @db.VarChar(10) // YYYY-MM-DD no fuso de São Paulo
+  views     Int      @default(1)
+  source    String?  @db.VarChar(60) // de onde veio na 1ª visita do dia (utm ou site de origem)
+  firstAt   DateTime @default(now())
+  lastAt    DateTime @default(now())
+
+  @@unique([visitorId, page, day])
+  @@index([day])
+  @@index([page, day])
+  @@map("public_visits")
+}
+
 model ScreenView {
   id       String   @id @default(cuid())
   userId   String

@@ -29,6 +29,7 @@ import { BiometricService, getDeviceId } from '../components/BiometricService';
 import { formatCpf, isValidCpf } from '../utils/cpf';
 import { tealText } from '../theme';
 import { suggestEmailFix, looksLikeCrm } from '../utils/loginHints';
+import { trackPublicVisit } from '../utils/publicVisit';
 import { isAndroidBrowser, openAppOrPlayStore } from '../utils/playStore';
 
 /* ---------- ícones inline (sem dependência de @mui/icons-material) ---------- */
@@ -398,6 +399,7 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
       });
       const d = await r.json();
       if (d.token) {
+        if (d.isNew && !isDoctor) trackPublicVisit('/conta-criada');
         if (isDoctor) {
           localStorage.setItem('doctorToken', d.token);
           localStorage.setItem('doctorPhotoToken', d.token);
@@ -727,6 +729,7 @@ export const RegisterPage = () => {
       localStorage.setItem('photoToken', d.token);
       if (d.patientId) { localStorage.setItem('patientId', d.patientId); localStorage.setItem('selPatientId', d.patientId); }
       localStorage.setItem('user', JSON.stringify(d.user));
+      trackPublicVisit('/conta-criada');
       notify('Conta criada! Bem-vindo! 🎉', { type: 'success' });
       navigate(postLoginGo() ?? '/', { replace: true });
     } catch (err: any) { notify(err.message, { type: 'error' }); }
@@ -747,6 +750,7 @@ export const RegisterPage = () => {
       localStorage.setItem('photoToken', d.token);
       if (d.patientId) { localStorage.setItem('patientId', d.patientId); localStorage.setItem('selPatientId', d.patientId); }
       localStorage.setItem('user', JSON.stringify(d.user));
+      trackPublicVisit('/conta-criada');
       notify('Conta ativada! Bem-vindo! 🎉', { type: 'success' });
       navigate(postLoginGo() ?? '/', { replace: true });
     } catch (err: any) { notify(err.message, { type: 'error' }); }

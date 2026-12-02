@@ -17,6 +17,7 @@ import '../../doctor-v2/tw.css';
 import { ListEmpty } from '@/components/reui/list-empty';
 import { tealText } from '../../theme';
 import { ScreenUsagePanel } from './ScreenUsagePanel';
+import { PublicVisitsPanel } from './PublicVisitsPanel';
 import { DetourStatsCard } from './DetourStatsCard';
 
 type Category = 'clinico' | 'ia' | 'rotina' | 'conta';
@@ -271,6 +272,13 @@ export const UsabilityTab = () => {
           Exportar Relatório CSV
         </Button>
       </Box>
+
+      {/* PÁGINAS PÚBLICAS (02/12) — quem visitou o site SEM login, de onde veio e quantos chegaram ao cadastro. */}
+      <Card variant="outlined" sx={{ borderRadius: '16px' }}>
+        <CardContent sx={{ p: { xs: 2, sm: 2.5 } }}>
+          <PublicVisitsPanel />
+        </CardContent>
+      </Card>
 
       {/* TELAS ABERTAS (25/11) — o que as pessoas ABREM; o resto desta aba mostra o que elas GRAVAM. */}
       <Card variant="outlined" sx={{ borderRadius: '16px' }}>

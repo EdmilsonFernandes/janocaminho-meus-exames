@@ -40,6 +40,7 @@ import retestRoutes from './routes/retest.routes';
 import bodyCompositionRoutes from './routes/body-composition.routes';
 import hormoneDoseRoutes from './routes/hormone-dose.routes';
 import glp1Routes from './routes/glp1.routes';
+import publicVisitRoutes from './routes/publicVisit.routes';
 import { getPublicCompoundExplanation } from './analysis/compound-explain';
 import { applyPublicSeo, publicSeoFor, isKnownPath, sitemapXml } from './utils/publicSeo';
 import medicationRoutes from './routes/medication.routes';
@@ -270,6 +271,8 @@ app.get('/api-docs', (_req, res) => res.redirect('/#/api-docs'));
 app.use('/api/public/decifre', decifreRoutes);
 // Lead de e-mail da landing (popup) — público, honeypot + idempotente, sem dado de saúde.
 app.use('/api/public/lead', leadRoutes);
+// Contador anônimo de visitas das páginas públicas (painel do admin). Sem IP nem dado pessoal.
+app.use('/api/public/visit', publicVisitRoutes);
 
 // Config PÚBLICA (sem auth) — créditos de cadastro (freeSignup, do banco) + bônus de indicação.
 // A landing/card/link compartilhado leem daqui → valor sempre coerente c/ o que o server entrega.

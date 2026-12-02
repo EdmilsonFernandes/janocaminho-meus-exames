@@ -37,6 +37,7 @@ import { normalizeCouponCode } from '../utils/coupons';
 import { notifyDoctorKyc } from '../kyc/notify';
 import { strictName } from '../kyc/decide';
 import { stripDoctorTitle } from '../utils/doctorTitle';
+import { publicVisitStats } from './publicVisit.routes';
 import { buildSummary, buildJourney, segmentWhere, listExtras, idsSortedByPaywall, ownerTestPatterns } from './adminUser360';
 import { buildDetourStats } from '../analysis/detourStats';
 
@@ -878,6 +879,15 @@ router.get('/detour-stats', async (req, res, next) => {
     const stats = await buildDetourStats(days as 7 | 30 | 90, { real: realAccountsSql() });
     const since = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(Date.now() - (days - 1) * 86400000));
     res.json({ since, ...stats });
+  } catch (e) { next(e); }
+});
+
+// VISITAS DAS PÁGINAS PÚBLICAS (02/12/26) — visitantes anônimos por página, de onde vieram e
+// quantos abriram o cadastro / criaram conta. ?days=7|30|90. Tabela ausente → zerado, nunca 500.
+router.get('/public-visits', async (req, res, next) => {
+  try {
+    const d = Number(req.query.days);
+    res.json(await publicVisitStats(d === 7 || d === 90 ? d : 30));
   } catch (e) { next(e); }
 });
 
