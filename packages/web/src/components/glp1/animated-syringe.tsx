@@ -185,7 +185,7 @@ export function AnimatedSyringe({ units: realUnits, size, over = false, classNam
         return (
           <g key={u}>
             <line x1={x} y1={Y + 1} x2={x} y2={Y + (big ? 13 : 7)} style={{ stroke: 'var(--foreground)', strokeOpacity: big ? 0.8 : 0.5 }} strokeWidth={big ? 1.1 : 0.6} />
-            {u > 0 && u % labelEvery === 0 ? <text x={x} y={Y - 5} textAnchor="middle" fontSize="9" fontWeight="600" style={{ fill: 'var(--muted-foreground)' }} className="tabular-nums">{u}</text> : null}
+            {u > 0 && u < size && u % labelEvery === 0 ? <text x={x} y={Y - 5} textAnchor="middle" fontSize="9" fontWeight="600" style={{ fill: 'var(--muted-foreground)' }} className="tabular-nums">{u}</text> : null}
           </g>
         );
       })}
