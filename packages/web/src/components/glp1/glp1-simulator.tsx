@@ -7,7 +7,7 @@
  */
 import { useState } from 'react';
 import type { ComponentType } from 'react';
-import { ChevronDown, CircleHelp, Droplets, Info, Minus, MoveHorizontal, Plus, Ruler, Sparkles, Syringe, TriangleAlert } from 'lucide-react';
+import { Check, ChevronDown, CircleHelp, Droplets, Info, Minus, MoveHorizontal, Plus, Ruler, Sparkles, Syringe, TriangleAlert } from 'lucide-react';
 import { InjectorPenIcon, VialLiquidIcon, VialPowderIcon } from './icons';
 import { cn } from 'cn';
 import { Badge } from '@/components/reui/badge';
@@ -237,9 +237,20 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
   const penDoses = d.penModel ? Array.from(new Set([...DOSES[d.penModel.drug].filter((x) => x <= d.penModel!.fullDoseMg), d.penModel.fullDoseMg])).sort((a, b) => a - b) : [];
   const investigational = s.mode !== 'caneta' && DRUGS[s.drug].investigational;
   const [touched, setTouched] = useState(false);
+  const [pulling, setPulling] = useState(false);
+  /** A dose bate com um dos botões (2,5 · 5 · 7,5…)? Fica verde: a pessoa vê que chegou numa dose conhecida. */
+  const known = s.mode !== 'caneta' && DOSES[s.drug].includes(s.doseMg);
   /** Caminho de volta (UI → mg): UI ÷ 100 = mL; mL × concentração = mg. 3 casas para o êmbolo voltar ao mesmo risco. */
   const exactConc = s.mode === 'po' ? s.powderMg / s.waterMl : s.vialMg / s.vialMl; // sem arredondar: 10 mg em 3 mL = 3,333…
   const unitsToMg = (u: number) => Math.round((u / 100) * exactConc * 1000) / 1000;
+  /** Puxou a seringa: UI → mg. Se o risco cair colado numa dose dos botões, gruda nela (ímã). */
+  const pullTo = (u: number) => {
+    const st = dragStep(s.syringe);
+    const near = DOSES[s.drug].find((mg) => Math.abs((mg / exactConc) * 100 - u) < st * 0.6);
+    if (near != null && near !== s.doseMg) { try { navigator.vibrate?.(14); } catch { /* sem vibração */ } }
+    setTouched(true);
+    set({ doseMg: near ?? unitsToMg(u) });
+  };
   const nudge = (dir: 1 | -1) => {
     if (!d.draw) return;
     const st = dragStep(s.syringe);
@@ -354,7 +365,7 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
         )}
       </div>
 
-      <style>{'@keyframes dx-fade{from{opacity:0;transform:translateY(-2px)}to{opacity:1;transform:none}}@keyframes dx-flash{0%{background-color:color-mix(in oklab,var(--primary) 45%,transparent);transform:scale(1.06)}100%{transform:scale(1)}}'}</style>
+      <style>{'@keyframes dx-pop{0%{transform:scale(.9)}60%{transform:scale(1.1)}100%{transform:scale(1)}}@keyframes dx-fade{from{opacity:0;transform:translateY(-2px)}to{opacity:1;transform:none}}@keyframes dx-flash{0%{background-color:color-mix(in oklab,var(--primary) 45%,transparent);transform:scale(1.06)}100%{transform:scale(1)}}'}</style>
       {/* resultado */}
       <div className="flex flex-col gap-3 rounded-2xl border border-primary/30 bg-linear-to-b from-primary/8 to-card p-4" aria-live="polite">
         {d.draw ? (
@@ -366,7 +377,14 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
                   <CountUp value={d.draw.units} duration={450} format={(v) => num(v, 1)} className="text-5xl leading-none tracking-tight" />
                   <span className="text-xl">UI</span>
                 </div>
-                <span className="text-sm text-muted-foreground tabular-nums">{num(d.draw.volumeMl)} mL · {num(d.draw.concentration)} mg/mL</span>
+                <span key={known ? `k${s.doseMg}` : 'u'} className={cn(
+                  'mt-1.5 inline-flex items-center gap-1 self-start rounded-full px-3 py-1 text-lg leading-tight font-bold tabular-nums transition-[background-color,color,transform] duration-200',
+                  known ? 'bg-success/15 text-success motion-safe:animate-[dx-pop_.35s_ease-out]' : 'bg-primary/10 text-primary', pulling && 'scale-105',
+                )}>
+                  {known ? <Check className="size-4" aria-hidden="true" /> : <span className="text-sm font-semibold opacity-70">=</span>}
+                  {num(s.doseMg)} mg
+                </span>
+                <span className="mt-1 text-xs text-muted-foreground tabular-nums">{num(d.draw.volumeMl)} mL · {num(d.draw.concentration)} mg/mL</span>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1.5">
                 <span className="flex items-center gap-1">
@@ -414,12 +432,14 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
               <Ruler className="mt-px size-3.5 shrink-0 text-primary" aria-hidden="true" />
               <span>Seringa de <strong className="font-semibold text-foreground">{s.syringe} UI</strong>: cabe {num(SYRINGES.find((y) => y.size === s.syringe)!.ml)} mL, com um risco a cada {SYRINGES.find((y) => y.size === s.syringe)!.tick} UI. A dose é a mesma em qualquer seringa; muda só o tamanho e os riscos.</span>
             </p>
-            <AnimatedSyringe className="mx-auto max-w-lg" units={d.draw.units} size={s.syringe} over={d.draw.exceedsSyringe} invite={!touched} onUnits={(u) => { setTouched(true); set({ doseMg: unitsToMg(u) }); }} />
+            <AnimatedSyringe className="mx-auto max-w-lg" units={d.draw.units} size={s.syringe} over={d.draw.exceedsSyringe} invite={!touched} onDragChange={setPulling} onUnits={pullTo} />
             {/* ajuste fino: um risco por toque. Puxar a seringa muda a dose (UI → mg). */}
             <div className="mx-auto -mt-1 flex w-full max-w-lg items-center justify-between gap-2">
               <StepBtn label={`Menos ${num(dragStep(s.syringe), 1)} UI`} disabled={d.draw.units <= dragStep(s.syringe)} onClick={() => nudge(-1)}><Minus aria-hidden="true" /></StepBtn>
               {touched ? (
-                <span className="min-w-0 text-center text-sm text-muted-foreground tabular-nums">{num(d.draw.units, 1)} UI = <strong className="font-semibold text-foreground">{num(s.doseMg)} mg</strong></span>
+                <span className={cn('flex min-w-0 items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-center text-base leading-tight font-bold tabular-nums transition-colors duration-200', known ? 'bg-success/15 text-success' : 'bg-muted text-foreground')}>
+                  {known ? <Check className="size-4 shrink-0" aria-hidden="true" /> : null}{num(d.draw.units, 1)} UI = {num(s.doseMg)} mg
+                </span>
               ) : (
                 <span className="flex min-w-0 items-center justify-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-center text-[0.8125rem] leading-tight font-medium text-primary">
                   <MoveHorizontal className="size-4 shrink-0 motion-safe:animate-[dx-swipe_1.6s_ease-in-out_infinite]" aria-hidden="true" />Puxe o êmbolo ou deslize a régua
