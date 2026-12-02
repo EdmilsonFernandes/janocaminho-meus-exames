@@ -113,6 +113,8 @@ const MeasurementHistoryPage = lazy(() => import('./pages/MeasurementHistory').t
 const SaudeMentalPage = lazy(() => import('./pages/SaudeMental').then(m => ({ default: m.SaudeMentalPage })));
 const SinaisPage = lazy(() => import('./pages/Sinais').then(m => ({ default: m.SinaisPage })));
 const RadarHormonalPage = lazy(() => import('./pages/RadarHormonal'));
+const CanetasDosesPage = lazy(() => import('./pages/CanetasDoses'));
+const CalculadoraCanetasPage = lazy(() => import('./pages/CalculadoraCanetas').then(m => ({ default: m.CalculadoraCanetasPage })));
 // Teleconsulta LiveKit (F2) — página imersiva (fora do AppLayout, sem bottom-nav).
 const TeleconsultaPage = lazy(() => import('./pages/Teleconsulta').then(m => ({ default: m.TeleconsultaPage })));
 import { NotFoundPage } from './pages/NotFound';
@@ -125,6 +127,7 @@ import { CreditsChip } from './components/CreditsChip';
 import { ArrowLeft, Menu as MenuLucide } from 'lucide-react';
 import { HeaderIconButton, HeaderWordmark } from '@/components/reui/app-header';
 import { HormoneRadarIcon } from '@/components/reui/icons';
+import { InjectorPenIcon } from '@/components/glp1/icons';
 import { useReuiThemeSync } from '@/components/reui/use-reui-theme';
 import { BootSplash } from './components/BootSplash';
 import { SplashIntro, pickSplashMode, SPLASH_HOLD_MS } from './components/SplashIntro';
@@ -1246,7 +1249,7 @@ const AppMenu = () => {
       <MenuSectionAccordion
         title="Rotina de saúde"
         icon={<MonitorHeartOutlinedIcon />}
-        routes={['/diario', '/medicamentos', '/radar-hormonal', '/sinais', '/medicoes', '/composicao', '/alimentacao', '/saude-mental', '/vacinas', '/despesas', '/conquistas']}
+        routes={['/diario', '/medicamentos', '/radar-hormonal', '/canetas-doses', '/sinais', '/medicoes', '/composicao', '/alimentacao', '/saude-mental', '/vacinas', '/despesas', '/conquistas']}
       >
         <MenuSubLabel>Dia a dia e bem-estar</MenuSubLabel>
         <NavItem to="/diario" primaryText="Diário de Saúde" icon={<FavoriteBorderOutlinedIcon />} dot />
@@ -1258,6 +1261,7 @@ const AppMenu = () => {
         <NavItem to="/sinais" primaryText="Sinais Vitais" icon={<MonitorHeartOutlinedIcon />} />
         <NavItem to="/medicoes" primaryText={translate('menu.measurements', { _: 'Medições corporais' })} icon={<StraightenOutlinedIcon />} />
         <NavItem to="/radar-hormonal" primaryText="Radar Hormonal" icon={<HormoneRadarIcon size={20} />} badge="Novo" />
+        <NavItem to="/canetas-doses" primaryText="Canetas & Doses" icon={<InjectorPenIcon size={20} />} badge="Novo" />
         <MenuSubLabel>Histórico e utilidades</MenuSubLabel>
         <NavItem to="/vacinas" primaryText={translate('menu.vaccines', { _: 'Vacinas' })} icon={<VaccinesOutlinedIcon />} />
         <NavItem to="/despesas" primaryText={translate('menu.expenses', { _: 'Despesas médicas' })} icon={<AccountBalanceWalletOutlinedIcon />} />
@@ -1959,6 +1963,12 @@ export const App = () => {
           {/* Simulador hormonal público (sem login): isca para o Radar do app, que cruza com exames. */}
           <Route path="/simulador-hormonal" element={<Suspense fallback={<PageSkeleton />}><RadarPublicoPage /></Suspense>} />
           <Route path="/calculadora-de-esteres" element={<Suspense fallback={<PageSkeleton />}><RadarPublicoPage /></Suspense>} />
+          {/* Calculadora pública de doses (sem login): isca para Canetas & Doses do app. */}
+          <Route path="/calculadora-mounjaro" element={<Suspense fallback={<PageSkeleton />}><CalculadoraCanetasPage /></Suspense>} />
+          <Route path="/calculadora-tirzepatida" element={<Suspense fallback={<PageSkeleton />}><CalculadoraCanetasPage /></Suspense>} />
+          <Route path="/calculadora-ozempic" element={<Suspense fallback={<PageSkeleton />}><CalculadoraCanetasPage /></Suspense>} />
+          <Route path="/calculadora-wegovy" element={<Suspense fallback={<PageSkeleton />}><CalculadoraCanetasPage /></Suspense>} />
+          <Route path="/calculadora-retatrutida" element={<Suspense fallback={<PageSkeleton />}><CalculadoraCanetasPage /></Suspense>} />
           <Route path="/features" element={<Suspense fallback={<PageSkeleton />}><FeaturesPage /></Suspense>} />
           <Route path="/exames-para-atletas" element={<Suspense fallback={<PageSkeleton />}><SportsLandingPage /></Suspense>} />
           <Route path="/como-funciona" element={<Suspense fallback={<PageSkeleton />}><LandingPage /></Suspense>} />
@@ -2030,6 +2040,7 @@ export const App = () => {
           <Route path="/alimentacao" element={<Suspense fallback={<PageSkeleton />}><FoodGuidePage /></Suspense>} />
           <Route path="/medicamentos" element={<MedicationsPage />} />
           <Route path="/radar-hormonal" element={<Suspense fallback={<PageSkeleton />}><RadarHormonalPage /></Suspense>} />
+          <Route path="/canetas-doses" element={<Suspense fallback={<PageSkeleton />}><CanetasDosesPage /></Suspense>} />
           <Route path="/vacinas" element={<Suspense fallback={<PageSkeleton />}><VaccinesPage /></Suspense>} />
           <Route path="/despesas" element={<Suspense fallback={<PageSkeleton />}><ExpensesPage /></Suspense>} />
           <Route path="/emergencia" element={<Suspense fallback={<PageSkeleton />}><EmergencyCardPage /></Suspense>} />

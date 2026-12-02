@@ -6,7 +6,7 @@ import path from 'path';
 import { publicSeoFor, isKnownPath, sitemapXml, PUBLIC_PATHS } from './publicSeo';
 
 const SITE = 'https://drexame.janocaminho.com.br';
-const PROPRIAS = ['/', '/saude-esportiva', '/simulador-hormonal', '/features', '/faq', '/como-validamos', '/para-medicos', '/termos', '/privacidade'];
+const PROPRIAS = ['/', '/saude-esportiva', '/simulador-hormonal', '/calculadora-mounjaro', '/features', '/faq', '/como-validamos', '/para-medicos', '/termos', '/privacidade'];
 
 describe('SEO das páginas públicas', () => {
   it('cada página com conteúdo próprio tem título e descrição ÚNICOS', () => {

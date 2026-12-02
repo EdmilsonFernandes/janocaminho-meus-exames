@@ -255,6 +255,13 @@ export const buildTheme = (mode: ThemeMode, textScale: TextScale = 'normal'): Th
           },
         },
       },
+      // Avisos (toast) sobem acima da barra inferior no celular: antes cobriam Início/Exames/Agenda.
+      // A variável só existe enquanto a barra está na tela; fora dela (login, páginas públicas) vale 0.
+      MuiSnackbar: {
+        styleOverrides: {
+          root: { '@media (max-width:599.95px)': { bottom: 'calc(var(--me-bottom-nav-h, 0px) + 12px)' } },
+        },
+      },
       MuiCard: {
         styleOverrides: {
           root: {

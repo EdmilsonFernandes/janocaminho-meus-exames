@@ -1,0 +1,108 @@
+/**
+ * Seringa de insulina (U-100) em SVG + lupa do risco.
+ *
+ * Em cima, a seringa inteira: o êmbolo desliza e o líquido para na dose. Embaixo, a "lupa":
+ * a régua ampliada corre por trás de uma agulha fixa e para exatamente no risco onde a pessoa
+ * deve parar — é o que ela vai enxergar na seringa de verdade.
+ * Movimento só com transform (550ms, ease-out); sem laço infinito.
+ */
+import { useId } from 'react';
+import { cn } from 'cn';
+import type { SyringeSize } from '@/utils/glp1Calculator';
+
+const X0 = 50; // início do cilindro (lado da agulha)
+const LEN = 156; // comprimento útil (a haste do êmbolo sai inteira pela direita)
+const Y = 16; const H = 30;
+const EASE = 'transform 550ms cubic-bezier(0.22, 1, 0.36, 1)';
+const W = 392;
+
+// lupa
+const LY = 78; const LH = 74; const LX = 46; const LW = W - 92; const CX = W / 2;
+
+const fmtUi = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+
+export function AnimatedSyringe({ units, size, over = false, className }: { units: number; size: SyringeSize; over?: boolean; className?: string }) {
+  const uid = useId().replace(/:/g, '');
+  const frac = Math.max(0, Math.min(1, units / size));
+  const minor = size === 100 ? 2 : 1;
+  const major = size === 100 ? 10 : 5;
+  const ticks: Array<{ u: number; big: boolean }> = [];
+  for (let u = 0; u <= size; u += minor) ticks.push({ u, big: u % major === 0 });
+  const dx = frac * LEN;
+  const px = size === 100 ? 9 : 17; // px por UI dentro da lupa
+  const shown = Math.min(units, size);
+  const onTick = Math.abs(units / minor - Math.round(units / minor)) < 0.03;
+  const lo = Math.floor(units / minor) * minor;
+  const tone = over ? 'var(--destructive)' : 'var(--primary)'; // var() só vale em style, não em atributo SVG
+
+  return (
+    <svg viewBox={`0 0 ${W} ${LY + LH + 26}`} role="img"
+      aria-label={over ? `A dose de ${fmtUi(units)} UI não cabe na seringa de ${size} UI` : `Seringa de ${size} UI preenchida até ${fmtUi(units)} UI`}
+      className={cn('block h-auto w-full select-none', className)}>
+      <defs>
+        <linearGradient id={`${uid}-liq`} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" style={{ stopColor: tone, stopOpacity: 0.5 }} />
+          <stop offset="0.45" style={{ stopColor: tone, stopOpacity: 0.28 }} />
+          <stop offset="1" style={{ stopColor: tone, stopOpacity: 0.55 }} />
+        </linearGradient>
+        <linearGradient id={`${uid}-glass`} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.55" />
+          <stop offset="0.35" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id={`${uid}-fade`} x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0" style={{ stopColor: "var(--card)", stopOpacity: 1 }} />
+          <stop offset="0.16" style={{ stopColor: "var(--card)", stopOpacity: 0 }} />
+          <stop offset="0.84" style={{ stopColor: "var(--card)", stopOpacity: 0 }} />
+          <stop offset="1" style={{ stopColor: "var(--card)", stopOpacity: 1 }} />
+        </linearGradient>
+        <clipPath id={`${uid}-clip`}><rect x={LX} y={LY} width={LW} height={LH} rx="14" /></clipPath>
+      </defs>
+
+      {/* ───── seringa inteira ───── */}
+      <line x1="4" y1={Y + H / 2} x2={X0 - 12} y2={Y + H / 2} className="stroke-muted-foreground" strokeWidth="1.3" strokeLinecap="round" />
+      <path d={`M${X0 - 12} ${Y + H / 2 - 4} h6 l6 -5 v18 l-6 -5 h-6 z`} className="fill-muted stroke-border" strokeWidth="1" />
+      <rect x={X0} y={Y + 2} width={LEN} height={H - 4} rx="2" fill={`url(#${uid}-liq)`}
+        style={{ transform: `scaleX(${frac})`, transformBox: 'fill-box', transformOrigin: 'left center', transition: EASE }} />
+      <g style={{ transform: `translateX(${dx}px)`, transition: EASE }}>
+        <rect x={X0 + 8} y={Y + H / 2 - 3} width={LEN + 8} height="6" rx="1" className="fill-muted stroke-border" strokeWidth="1" />
+        <rect x={X0 + LEN + 16} y={Y - 5} width="6" height={H + 10} rx="2.5" className="fill-muted stroke-border" strokeWidth="1" />
+        <rect x={X0} y={Y + 1} width="8" height={H - 2} rx="2" className="fill-foreground/80" />
+      </g>
+      <rect x={X0} y={Y} width={LEN} height={H} rx="4" fill="none" className="stroke-foreground/40" strokeWidth="1.3" />
+      <rect x={X0 + 1} y={Y + 1} width={LEN - 2} height={H - 2} rx="3" fill={`url(#${uid}-glass)`} />
+      <rect x={X0 + LEN - 1} y={Y - 8} width="5" height={H + 16} rx="2.5" className="fill-muted stroke-foreground/30" strokeWidth="1" />
+      {ticks.map(({ u, big }) => {
+        const x = X0 + (u / size) * LEN;
+        return <line key={u} x1={x} y1={Y} x2={x} y2={Y + (big ? 10 : 5)} className="stroke-foreground/50" strokeWidth={big ? 1 : 0.5} />;
+      })}
+
+      {/* cone que liga o ponto da seringa à lupa */}
+      <polygon points={`${X0 + dx},${Y + H} ${LX + 14},${LY} ${LX + LW - 14},${LY}`} style={{ fill: tone }} opacity="0.07" />
+      <circle cx={X0} cy={Y + H} r="3.5" strokeWidth="1.5" style={{ fill: tone, stroke: 'var(--card)', transform: `translateX(${dx}px)`, transition: EASE }} />
+
+      {/* ───── lupa: a régua corre, a agulha fica parada ───── */}
+      <rect x={LX} y={LY} width={LW} height={LH} rx="14" strokeOpacity="0.35" strokeWidth="1.2" style={{ fill: 'var(--card)', stroke: tone }} />
+      <g clipPath={`url(#${uid}-clip)`}>
+        <g style={{ transform: `translateX(${CX - shown * px}px)`, transition: EASE }}>
+          {/* líquido até a dose */}
+          <rect x={-400} y={LY + LH - 26} width={400 + shown * px} height="26" style={{ fill: tone }} opacity="0.2" />
+          {ticks.map(({ u, big }) => (
+            <g key={u}>
+              <line x1={u * px} y1={LY + LH - (big ? 30 : 16)} x2={u * px} y2={LY + LH} className="stroke-foreground/60" strokeWidth={big ? 1.6 : 0.9} />
+              {big ? <text x={u * px} y={LY + LH - 36} textAnchor="middle" fontSize="13" className="fill-muted-foreground tabular-nums">{u}</text> : null}
+            </g>
+          ))}
+        </g>
+        <rect x={LX} y={LY} width={LW} height={LH} fill={`url(#${uid}-fade)`} />
+      </g>
+      {/* agulha fixa no centro */}
+      <line x1={CX} y1={LY + 14} x2={CX} y2={LY + LH + 2} style={{ stroke: tone }} strokeWidth="2.4" strokeLinecap="round" />
+      <path d={`M${CX - 6} ${LY + LH + 9} L${CX} ${LY + LH + 1} L${CX + 6} ${LY + LH + 9} Z`} style={{ fill: tone }} />
+      <rect x={CX - 27} y={LY - 12} width="54" height="24" rx="12" style={{ fill: tone }} />
+      <text x={CX} y={LY + 5} textAnchor="middle" fontSize="13" fontWeight="700" fill="#fff" className="tabular-nums">{fmtUi(units)}</text>
+      <text x={CX} y={LY + LH + 22} textAnchor="middle" fontSize="11" className="fill-muted-foreground">
+        {over ? `passa do fim da seringa de ${size} UI` : onTick ? `o êmbolo para no risco ${fmtUi(units)}` : `entre os riscos ${lo} e ${lo + minor}`}
+      </text>
+    </svg>
+  );
+}

@@ -1298,7 +1298,7 @@ export const LandingPage = () => {
 
           {/* Links como <a> de verdade */}
           <Stack direction="row" spacing={3} justifyContent="center" useFlexGap sx={{ flexWrap: 'wrap', rowGap: 1.25 }}>
-            {[{ l: 'Para médicos', h: '#/para-medicos' }, { l: 'Encontrar especialistas', h: '#/encontrar' }, { l: 'Como validamos', h: '#/como-validamos' }, { l: 'Todos os recursos', h: '#/features' }, { l: 'API para devs', h: '#/api-docs' }, { l: 'Dúvidas frequentes', h: '#/faq' }, { l: 'Termos e LGPD', h: '#/termos' }, { l: 'Criar conta', h: '#/registrar' }, { l: 'Entrar', h: '#/entrar' }].map((x) => (
+            {[{ l: 'Para médicos', h: '#/para-medicos' }, { l: 'Encontrar especialistas', h: '#/encontrar' }, { l: 'Como validamos', h: '#/como-validamos' }, { l: 'Calculadora de doses (canetas e ampolas)', h: '#/calculadora-mounjaro' }, { l: 'Todos os recursos', h: '#/features' }, { l: 'API para devs', h: '#/api-docs' }, { l: 'Dúvidas frequentes', h: '#/faq' }, { l: 'Termos e LGPD', h: '#/termos' }, { l: 'Criar conta', h: '#/registrar' }, { l: 'Entrar', h: '#/entrar' }].map((x) => (
               <Box key={x.l} component="a" href={x.h} sx={{ color: '#5fc9c3', fontSize: 14, fontWeight: 700, textDecoration: 'none', transition: 'color .15s ease', '&:hover': { color: '#ffffff', textDecoration: 'underline' } }}>{x.l}</Box>
             ))}
           </Stack>

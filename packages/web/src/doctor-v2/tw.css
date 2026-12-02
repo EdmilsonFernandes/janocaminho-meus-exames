@@ -24,6 +24,7 @@
 @source "../components/clinical";
 @source "../components/bodycomp";
 @source "../components/radar";
+@source "../components/glp1";
 @source "../pages/admin";
 @source "../pages";
 

@@ -311,6 +311,7 @@ model Patient {
   bodyCompositions BodyComposition[]
   hormoneDoses HormoneDose[]
   hormoneProtocol HormoneProtocol?
+  glp1Treatment Glp1Treatment?
   foodSummary  FoodSummary?
   vaccines     Vaccine[]
   expenses     Expense[]
@@ -2139,6 +2140,21 @@ model ScreenEvent {
 // Protocolo do Radar Hormonal (25/11/26): o que a pessoa cadastrou (compostos, intervalo, data de
 // início). Antes vivia só no localStorage do aparelho → app e web mostravam protocolos diferentes.
 // É o cadastro DELA; o servidor só guarda e devolve — não calcula nem sugere esquema.
+// Canetas & Doses (02/12/26): simulação, tratamento ativo e aplicações registradas de quem usa
+// tirzepatida/semaglutida/retatrutida. Uma linha por paciente; o servidor só guarda e devolve o
+// cadastro DELE — não calcula nem sugere dose. Só o próprio paciente lê.
+model Glp1Treatment {
+  id        String   @id @default(cuid())
+  patientId String   @unique
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  ownerId   String
+  data      Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
+
+  @@map("glp1_treatments")
+}
+
 model HormoneProtocol {
   id        String   @id @default(cuid())
   patientId String   @unique

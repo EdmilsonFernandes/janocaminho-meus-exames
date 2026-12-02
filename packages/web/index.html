@@ -249,7 +249,7 @@
           if (l.hash) return;
           var m = l.pathname.match(/^(\/minhasaude)?(\/[a-z0-9-]+)\/?$/i);
           if (!m) return;
-          var PUBLIC_PATHS = ["/saude-esportiva","/simulador-hormonal","/features","/faq","/como-validamos","/para-medicos","/termos","/privacidade","/landing","/como-funciona","/entender-exames-de-sangue","/exames-para-atletas","/calculadora-de-esteres"];
+          var PUBLIC_PATHS = ["/saude-esportiva","/simulador-hormonal","/calculadora-mounjaro","/features","/faq","/como-validamos","/para-medicos","/termos","/privacidade","/landing","/como-funciona","/entender-exames-de-sangue","/exames-para-atletas","/calculadora-de-esteres","/calculadora-tirzepatida","/calculadora-ozempic","/calculadora-wegovy","/calculadora-retatrutida"];
           var rota = m[2].toLowerCase();
           if (PUBLIC_PATHS.indexOf(rota) < 0) return;
           window.history.replaceState(null, '', (m[1] || '') + '/#' + rota + l.search);

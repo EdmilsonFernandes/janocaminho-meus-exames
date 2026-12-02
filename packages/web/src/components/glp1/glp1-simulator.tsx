@@ -1,0 +1,377 @@
+/**
+ * Simulador de doses (ampola pronta · pó + água · caneta). Usado na tela do app e na página
+ * pública. Só faz conta com os números da pessoa; o estado mora em quem chama.
+ *
+ * Compacto de propósito: abas → 3 cartões de remédio → no máximo 2 linhas de configuração →
+ * resultado. O resultado (UI ou cliques) cabe na primeira dobra de um celular de 390px.
+ */
+import { useState } from 'react';
+import type { ComponentType } from 'react';
+import { ChevronDown, Droplets, Info, Sparkles, Syringe, TriangleAlert } from 'lucide-react';
+import { InjectorPenIcon, VialLiquidIcon, VialPowderIcon } from './icons';
+import { cn } from 'cn';
+import { Badge } from '@/components/reui/badge';
+import { Alert, AlertDescription } from '@/components/reui/alert';
+import { CountUp } from '@/components/motion/CountUp';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { AnimatedSyringe } from './animated-syringe';
+import { PenDial } from './pen-dial';
+import { YieldPanel } from './yield-panel';
+import { NumField } from './num-field';
+import {
+  DRUGS, PENS, PEN_FAMILIES, SYRINGES, computeDraw, computePen, idealWaterMl,
+  type DrawResult, type DrugId, type PenFamily, type PenModel, type PenResult, type SyringeSize,
+} from '@/utils/glp1Calculator';
+
+export type SimMode = 'pronta' | 'po' | 'caneta';
+
+export interface SimState {
+  mode: SimMode;
+  drug: DrugId;
+  vialMg: number; vialMl: number;
+  powderMg: number; waterMl: number;
+  doseMg: number;
+  syringe: SyringeSize;
+  penFamily: PenFamily; penId: string; penDose: number;
+  /** Quanto a pessoa pagou pelo frasco/caneta (R$). 0 = não informou. */
+  price: number;
+}
+
+export const DEFAULT_SIM: SimState = {
+  mode: 'po', drug: 'tirzepatida',
+  vialMg: 15, vialMl: 1,
+  powderMg: 60, waterMl: 3,
+  doseMg: 5, syringe: 100,
+  penFamily: 'mounjaro', penId: 'mounjaro-15', penDose: 5,
+  price: 0,
+};
+
+export interface SimDerived {
+  drug: DrugId;
+  /** mg totais do frasco ou da caneta. */
+  totalMg: number;
+  doseMg: number;
+  /** Nome curto do que a pessoa tem na mão (para o estoque e o lembrete). */
+  label: string;
+  /** Como aplicar, em uma linha (ex.: "25 UI na seringa" / "20 cliques"). */
+  howTo: string;
+  draw: DrawResult | null;
+  pen: PenResult | null;
+  penModel: PenModel | null;
+  valid: boolean;
+}
+
+const num = (n: number, d = 2) => n.toLocaleString('pt-BR', { maximumFractionDigits: d });
+
+export function deriveSim(s: SimState): SimDerived {
+  if (s.mode === 'caneta') {
+    const penModel = PENS.find((p) => p.id === s.penId) ?? PENS[0];
+    const pen = computePen(penModel, s.penDose);
+    const fam = PEN_FAMILIES.find((f) => f.id === penModel.family)!.name;
+    return {
+      drug: penModel.drug, totalMg: penModel.totalMg, doseMg: s.penDose,
+      label: `${fam} ${penModel.label}`, howTo: pen ? `${pen.clicks} cliques` : '',
+      draw: null, pen, penModel, valid: !!pen && !pen.aboveFullDose,
+    };
+  }
+  const po = s.mode === 'po';
+  const totalMg = po ? s.powderMg : s.vialMg;
+  const totalMl = po ? s.waterMl : s.vialMl;
+  const draw = computeDraw(totalMg, totalMl, s.doseMg, s.syringe, po ? 'po' : 'pronta');
+  return {
+    drug: s.drug, totalMg, doseMg: s.doseMg,
+    label: `${DRUGS[s.drug].name} ${num(totalMg)} mg${po ? ` + ${num(totalMl)} mL` : ` / ${num(totalMl)} mL`}`,
+    howTo: draw ? `${num(draw.units, 1)} UI (${num(draw.volumeMl)} mL) na seringa` : '',
+    draw, pen: null, penModel: null, valid: !!draw && !draw.exceedsSyringe,
+  };
+}
+
+// ───────────────────────── peças ─────────────────────────
+
+const DOSES: Record<DrugId, number[]> = {
+  tirzepatida: [2.5, 5, 7.5, 10, 12.5, 15],
+  semaglutida: [0.25, 0.5, 1, 1.7, 2.4],
+  retatrutida: [2, 4, 6, 8, 10, 12],
+};
+const VIAL_PRESETS = [{ mg: 15, ml: 1 }, { mg: 15, ml: 0.5 }, { mg: 30, ml: 1 }, { mg: 60, ml: 2 }];
+const POWDERS = [10, 15, 30, 60];
+const WATERS = [1, 2, 3, 5];
+const OTHER = 'outro';
+
+type IconType = ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' | 'false' }>;
+const DRUG_CARDS: Array<{ id: DrugId; title: string; sub: string; icon: IconType }> = [
+  { id: 'tirzepatida', title: 'Mounjaro', sub: 'Tirzepatida', icon: Droplets },
+  { id: 'semaglutida', title: 'Ozempic', sub: 'Semaglutida', icon: Syringe },
+  { id: 'retatrutida', title: 'Retatrutida', sub: 'Triplo agonista', icon: Sparkles },
+];
+const PEN_CARDS: Array<{ id: PenFamily; title: string; sub: string }> = [
+  { id: 'mounjaro', title: 'Mounjaro', sub: 'Tirzepatida' },
+  { id: 'ozempic', title: 'Ozempic', sub: 'Semaglutida' },
+  { id: 'wegovy', title: 'Wegovy', sub: 'Semaglutida' },
+];
+
+function PickCard({ on, title, sub, icon: Icon, onClick }: { on: boolean; title: string; sub: string; icon: IconType; onClick: () => void }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick}
+      className={cn(
+        'flex min-h-[4.25rem] min-w-0 cursor-pointer touch-manipulation flex-col items-start gap-1 rounded-xl border border-solid p-2.5 font-[inherit] text-left transition-[background-color,border-color,box-shadow,transform] duration-150 select-none active:scale-[0.98]',
+        on ? 'border-primary bg-primary/8 ring-1 ring-primary' : 'border-border bg-card hover:bg-muted/60',
+      )}>
+      <Icon className={cn('size-5', on ? 'text-primary' : 'text-muted-foreground')} aria-hidden="true" />
+      <span className="w-full text-[0.8125rem] leading-tight font-semibold text-balance text-foreground">{title}</span>
+      <span className="w-full truncate text-[0.6875rem] leading-none text-muted-foreground">{sub}</span>
+    </button>
+  );
+}
+
+/** Chip compacto (36px de altura, 44px de área de toque pelo ::after). */
+function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button type="button" aria-pressed={on} onClick={onClick}
+      className={cn(
+        "relative inline-flex h-9 shrink-0 cursor-pointer touch-manipulation items-center rounded-lg border border-solid px-3 font-[inherit] text-[0.8125rem] font-medium whitespace-nowrap tabular-nums transition-[background-color,border-color,color,transform] duration-150 select-none after:absolute after:inset-x-0 after:-inset-y-1 after:content-[''] active:scale-[0.97]",
+        on ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-foreground hover:bg-muted',
+      )}>
+      {children}
+    </button>
+  );
+}
+
+function Label({ children }: { children: React.ReactNode }) {
+  return <span className="text-xs font-medium text-muted-foreground">{children}</span>;
+}
+
+function Pick({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: Array<{ value: string; label: string; badge?: string }> }) {
+  const cur = options.find((o) => o.value === value);
+  return (
+    <label className="flex min-w-0 flex-1 flex-col gap-1">
+      <Label>{label}</Label>
+      <Select value={value} onValueChange={(next) => { if (next != null) onChange(String(next)); }}>
+        <SelectTrigger className="h-11 w-full text-base">
+          <SelectValue>{() => (
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate font-medium tabular-nums">{cur?.label ?? 'Escolha'}</span>
+              {cur?.badge ? <Badge variant="success-light" size="sm">{cur.badge}</Badge> : null}
+            </span>
+          )}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((o) => (
+            <SelectItem key={o.value} value={o.value} className="min-h-11 text-base">
+              <span className="flex items-center gap-2 tabular-nums">{o.label}{o.badge ? <Badge variant="success-light" size="sm">{o.badge}</Badge> : null}</span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </label>
+  );
+}
+
+function DoseRow({ label, doses, value, onChange }: { label: string; doses: number[]; value: number; onChange: (n: number) => void }) {
+  const [custom, setCustom] = useState(() => !doses.includes(value));
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label>{label}</Label>
+      <div className="-mx-3 flex gap-2 overflow-x-auto px-3 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {doses.map((mg) => <Chip key={mg} on={!custom && value === mg} onClick={() => { setCustom(false); onChange(mg); }}>{num(mg)} mg</Chip>)}
+        <Chip on={custom} onClick={() => setCustom(true)}>Outra</Chip>
+      </div>
+      {custom ? <NumField label="Dose da sua receita" unit="mg" value={value} onChange={(n) => { if (n > 0) onChange(n); }} /> : null}
+    </div>
+  );
+}
+
+function Steps({ steps }: { steps: string[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="border-t border-border/70">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+        className="flex h-11 w-full cursor-pointer touch-manipulation items-center justify-between border-0 bg-transparent p-0 font-[inherit] text-sm font-medium text-muted-foreground select-none">
+        Ver passo a passo da conta
+        <ChevronDown className={cn('size-4 transition-transform duration-200', open && 'rotate-180')} aria-hidden="true" />
+      </button>
+      <div className={cn('grid transition-[grid-template-rows] duration-300 ease-out', open ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]')}>
+        <ol className="m-0 flex list-none flex-col gap-1.5 overflow-hidden p-0">
+          {steps.map((s, i) => (
+            <li key={i} className="flex gap-2 text-sm text-foreground last:pb-2">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">{i + 1}</span>
+              <span className="tabular-nums">{s}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </div>
+  );
+}
+
+const TABS: Array<{ id: SimMode; label: string; icon: IconType }> = [
+  { id: 'pronta', label: 'Ampola pronta', icon: VialLiquidIcon },
+  { id: 'po', label: 'Pó + água', icon: VialPowderIcon },
+  { id: 'caneta', label: 'Caneta', icon: InjectorPenIcon },
+];
+
+// ───────────────────────── simulador ─────────────────────────
+
+export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: (next: SimState) => void }) {
+  const s = value;
+  const set = (patch: Partial<SimState>) => onChange({ ...s, ...patch });
+  const d = deriveSim(s);
+  const presetKey = VIAL_PRESETS.find((v) => v.mg === s.vialMg && v.ml === s.vialMl);
+  const [customVial, setCustomVial] = useState(!presetKey);
+  const [customPowder, setCustomPowder] = useState(() => !POWDERS.includes(s.powderMg));
+  const ideal = s.mode === 'po' ? idealWaterMl(s.powderMg, s.doseMg, WATERS) : null;
+  const famPens = PENS.filter((p) => p.family === s.penFamily);
+  const penDoses = d.penModel ? Array.from(new Set([...DOSES[d.penModel.drug].filter((x) => x <= d.penModel!.fullDoseMg), d.penModel.fullDoseMg])).sort((a, b) => a - b) : [];
+  const investigational = s.mode !== 'caneta' && DRUGS[s.drug].investigational;
+
+  // um aviso só, o mais importante
+  let alert: { tone: 'destructive' | 'warning' | 'info'; node: React.ReactNode } | null = null;
+  if (d.draw?.exceedsSyringe) {
+    alert = { tone: 'destructive', node: <>{num(d.draw.units, 1)} UI não cabem na seringa de {s.syringe} UI.{' '}{d.draw.suggestedSyringe ? <button type="button" className="cursor-pointer border-0 bg-transparent p-0 font-[inherit] font-semibold text-inherit underline underline-offset-2" onClick={() => set({ syringe: d.draw!.suggestedSyringe! })}>Usar a de {d.draw.suggestedSyringe} UI</button> : 'Passa de 1 mL: confira a concentração com quem prescreveu.'}</> };
+  } else if (d.draw?.lowPrecision) {
+    alert = { tone: 'warning', node: <>Menos de 10 UI é difícil de medir.{s.mode === 'po' && ideal ? <>{' '}<button type="button" className="cursor-pointer border-0 bg-transparent p-0 font-[inherit] font-semibold text-inherit underline underline-offset-2" onClick={() => set({ waterMl: ideal })}>Usar {ideal} mL de água</button> deixa a leitura mais fácil.</> : s.syringe !== 30 ? ' A seringa de 30 UI lê melhor volumes pequenos.' : ''}</> };
+  } else if (d.pen?.aboveFullDose && d.penModel) {
+    alert = { tone: 'destructive', node: <>Essa dose é maior que a dose cheia desta caneta ({num(d.penModel.fullDoseMg)} mg). Escolha uma caneta de dose maior.</> };
+  } else if (investigational) {
+    alert = { tone: 'warning', node: <>A retatrutida ainda está em estudo, sem registro na Anvisa. Aqui é só a conta, a título de simulação.</> };
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {/* 3 apresentações: cada uma mostra só os campos dela */}
+      <div role="tablist" aria-label="O que você tem em mãos" className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
+        {TABS.map((t) => {
+          const on = s.mode === t.id; const Icon = t.icon;
+          return (
+            <button key={t.id} type="button" role="tab" aria-selected={on} onClick={() => set({ mode: t.id })}
+              className={cn(
+                'flex h-11 cursor-pointer touch-manipulation items-center justify-center gap-1.5 rounded-lg border-0 px-1 font-[inherit] text-[0.8125rem] font-semibold whitespace-nowrap transition-[background-color,color,box-shadow] duration-200 select-none',
+                on ? 'bg-card text-foreground shadow-sm' : 'bg-transparent text-muted-foreground hover:text-foreground',
+              )}>
+              <Icon className={cn('size-4 shrink-0', on && 'text-primary')} aria-hidden="true" />{t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* remédio (ou marca da caneta) */}
+      <div className="grid grid-cols-3 gap-2">
+        {s.mode === 'caneta'
+          ? PEN_CARDS.map((c) => (
+            <PickCard key={c.id} on={s.penFamily === c.id} title={c.title} sub={c.sub} icon={InjectorPenIcon} onClick={() => {
+              const list = PENS.filter((p) => p.family === c.id); const pick = list[list.length - 1];
+              set({ penFamily: c.id, penId: pick.id, penDose: Math.min(s.penDose, pick.fullDoseMg) });
+            }} />
+          ))
+          : DRUG_CARDS.map((c) => (
+            <PickCard key={c.id} on={s.drug === c.id} title={c.title} sub={c.sub} icon={c.icon}
+              onClick={() => set({ drug: c.id, doseMg: DOSES[c.id].includes(s.doseMg) ? s.doseMg : DOSES[c.id][1] })} />
+          ))}
+      </div>
+
+      {/* configuração: no máximo 2 linhas */}
+      <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-3">
+        {s.mode === 'pronta' ? (
+          <>
+            <p className="m-0 flex items-center gap-1.5 rounded-lg border border-info/25 bg-info/6 px-2.5 py-1.5 text-xs text-info-foreground"><Info className="size-3.5 shrink-0 text-info" aria-hidden="true" />Líquido pronto para uso: não adicione água.</p>
+            {s.drug === 'tirzepatida' ? (
+              <Pick label="Rótulo do frasco" value={customVial ? OTHER : `${s.vialMg}|${s.vialMl}`}
+                onChange={(v) => { if (v === OTHER) { setCustomVial(true); return; } const [mg, ml] = v.split('|').map(Number); setCustomVial(false); set({ vialMg: mg, vialMl: ml }); }}
+                options={[...VIAL_PRESETS.map((v) => ({ value: `${v.mg}|${v.ml}`, label: `${num(v.mg)} mg / ${num(v.ml)} mL` })), { value: OTHER, label: 'Outro rótulo' }]} />
+            ) : null}
+            {customVial || s.drug !== 'tirzepatida' ? (
+              <div className="flex gap-2.5">
+                <NumField label="Total no frasco" unit="mg" value={s.vialMg} onChange={(n) => { if (n > 0) set({ vialMg: n }); }} />
+                <NumField label="Volume do frasco" unit="mL" value={s.vialMl} onChange={(n) => { if (n > 0) set({ vialMl: n }); }} />
+              </div>
+            ) : null}
+            <DoseRow key={s.drug} label="Dose da semana (a da sua receita)" doses={DOSES[s.drug]} value={s.doseMg} onChange={(n) => set({ doseMg: n })} />
+          </>
+        ) : s.mode === 'po' ? (
+          <>
+            <div className="grid grid-cols-2 gap-2.5">
+              <Pick label="Frasco (pó)" value={customPowder ? OTHER : String(s.powderMg)}
+                onChange={(v) => { if (v === OTHER) { setCustomPowder(true); return; } setCustomPowder(false); set({ powderMg: Number(v) }); }}
+                options={[...POWDERS.map((mg) => ({ value: String(mg), label: `${mg} mg` })), { value: OTHER, label: 'Outro' }]} />
+              <Pick label="Água adicionada" value={String(s.waterMl)} onChange={(v) => set({ waterMl: Number(v) })}
+                options={WATERS.map((ml) => ({ value: String(ml), label: `${ml} mL`, badge: ideal === ml ? 'Ideal' : undefined }))} />
+            </div>
+            {customPowder ? <NumField label="Pó no frasco" unit="mg" value={s.powderMg} onChange={(n) => { if (n > 0) set({ powderMg: n }); }} /> : null}
+            <DoseRow key={s.drug} label="Dose da semana (a da sua receita)" doses={DOSES[s.drug]} value={s.doseMg} onChange={(n) => set({ doseMg: n })} />
+          </>
+        ) : (
+          <>
+            <Pick label={`Caneta · ${d.penModel?.clicksFull ?? 60} cliques = dose cheia`} value={s.penId}
+              onChange={(v) => { const p = PENS.find((x) => x.id === v); if (p) set({ penId: p.id, penDose: Math.min(s.penDose, p.fullDoseMg) }); }}
+              options={famPens.map((p) => ({ value: p.id, label: `${PEN_FAMILIES.find((f) => f.id === p.family)?.name} ${p.label}` }))} />
+            <DoseRow key={s.penId} label="Dose a aplicar (a da sua receita)" doses={penDoses} value={s.penDose} onChange={(n) => set({ penDose: n })} />
+          </>
+        )}
+      </div>
+
+      {/* resultado */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-primary/30 bg-linear-to-b from-primary/8 to-card p-4" aria-live="polite">
+        {d.draw ? (
+          <>
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 flex-col">
+                <span className="text-xs font-medium text-muted-foreground">Na seringa</span>
+                <div className={cn('flex items-baseline gap-1.5 font-bold tabular-nums', d.draw.exceedsSyringe ? 'text-destructive' : 'text-foreground')}>
+                  <CountUp value={d.draw.units} duration={450} format={(v) => num(v, 1)} className="text-5xl leading-none tracking-tight" />
+                  <span className="text-xl">UI</span>
+                </div>
+                <span className="text-sm text-muted-foreground tabular-nums">{num(d.draw.volumeMl)} mL · {num(d.draw.concentration)} mg/mL</span>
+              </div>
+              <div className="flex shrink-0 flex-col items-end gap-1.5">
+                <Label>Sua seringa</Label>
+                <div role="radiogroup" aria-label="Tamanho da sua seringa" className="flex gap-0.5 rounded-lg bg-muted p-0.5">
+                  {SYRINGES.map((y) => {
+                    const on = s.syringe === y.size;
+                    return (
+                      <button key={y.size} type="button" role="radio" aria-checked={on} onClick={() => set({ syringe: y.size })}
+                        className={cn("relative h-9 min-w-11 cursor-pointer touch-manipulation rounded-md border-0 px-2 font-[inherit] text-[0.8125rem] font-semibold tabular-nums transition-[background-color,color] duration-150 select-none after:absolute after:inset-x-0 after:-inset-y-1 after:content-['']", on ? 'bg-card text-foreground shadow-sm' : 'bg-transparent text-muted-foreground')}>
+                        {y.size}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+            <AnimatedSyringe units={d.draw.units} size={s.syringe} over={d.draw.exceedsSyringe} />
+          </>
+        ) : d.pen && d.penModel ? (
+          <div className="flex items-center gap-4">
+            <PenDial clicks={d.pen.clicks} clicksFull={d.penModel.clicksFull} over={d.pen.aboveFullDose} />
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className="text-xs font-medium text-muted-foreground">Gire o seletor</span>
+              <span className="text-lg leading-tight font-bold text-foreground tabular-nums">{d.pen.clicks} cliques</span>
+              <span className="text-sm text-muted-foreground tabular-nums">≈ {num(d.pen.deliveredMg)} mg · {num(d.pen.approxUnits / 100)} mL</span>
+              <span className="text-xs text-muted-foreground">de {d.penModel.clicksFull} cliques da dose cheia</span>
+            </div>
+          </div>
+        ) : (
+          <p className="m-0 py-6 text-center text-sm text-muted-foreground">Preencha os campos acima para ver a dose.</p>
+        )}
+
+        {alert ? (
+          <Alert variant={alert.tone}><TriangleAlert aria-hidden="true" /><AlertDescription>{alert.node}</AlertDescription></Alert>
+        ) : null}
+
+        {d.valid ? (
+          <YieldPanel
+            kind={s.mode === 'caneta' ? 'caneta' : 'frasco'}
+            totalMg={d.totalMg} doseMg={d.doseMg}
+            doses={d.draw ? d.draw.dosesInVial : d.pen!.dosesInPen}
+            validDoses={d.pen ? d.pen.dosesWithinValidity : undefined}
+            inUseDays={d.penModel?.inUseDays}
+            leftoverMg={d.draw?.leftoverMg ?? 0}
+            price={s.price} onPrice={(n) => set({ price: n })}
+          />
+        ) : null}
+
+        {s.mode === 'caneta' ? <p className="m-0 text-xs text-muted-foreground">Contagem aproximada, feita por usuários. O fabricante não publica tabela de cliques nem orienta fracionar a caneta.</p> : null}
+        {(d.draw ?? d.pen) ? <Steps steps={(d.draw ?? d.pen)!.steps} /> : null}
+      </div>
+    </div>
+  );
+}

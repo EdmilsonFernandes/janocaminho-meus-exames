@@ -39,6 +39,7 @@ import usageRoutes from './routes/usage.routes';
 import retestRoutes from './routes/retest.routes';
 import bodyCompositionRoutes from './routes/body-composition.routes';
 import hormoneDoseRoutes from './routes/hormone-dose.routes';
+import glp1Routes from './routes/glp1.routes';
 import { getPublicCompoundExplanation } from './analysis/compound-explain';
 import { applyPublicSeo, publicSeoFor, isKnownPath, sitemapXml } from './utils/publicSeo';
 import medicationRoutes from './routes/medication.routes';
@@ -230,6 +231,7 @@ Allow: /
 Allow: /landing
 Allow: /saude-esportiva
 Allow: /simulador-hormonal
+Allow: /calculadora-mounjaro
 Allow: /exames-para-atletas
 Allow: /como-funciona
 Allow: /para-medicos
@@ -395,6 +397,7 @@ app.use('/api/retest', retestRoutes); // "próximo exame" do paciente (cartão d
 app.use('/api/emergency', emergencyRouter);
 app.use('/api/body-composition', bodyCompositionRoutes);
 app.use('/api/hormone-doses', hormoneDoseRoutes);
+app.use('/api/glp1', glp1Routes);
 app.use('/api/medications', medicationRoutes);
 const swaggerMobileCss = `
   .topbar { display: none !important; }

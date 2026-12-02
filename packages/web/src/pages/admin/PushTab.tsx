@@ -125,6 +125,9 @@ const TEMPLATES: { emoji: string; title: string; body: string; route?: string; a
   { emoji: '📋', title: 'Envie seu primeiro exame 📋', body: 'Envie seu último exame e deixe o Dr. Exame te ajudar a entender cada valor.', route: '/exams', aud: { engagement: 'noFirstExam' } },
   // ── Geração nova (17/11): hormônios, corporal, alimentação por exame, sinais/relógio ──
   { emoji: '🧬', title: '{{nome}}, seus hormônios numa linha do tempo 🧬', body: 'Testosterona, estradiol, SHBG… veja a TENDÊNCIA de cada um e em que ponto do ciclo você colheu (pico ou vale muda tudo).', route: '/radar-hormonal' },
+  // ── Canetas & Doses (02/12): tocar abre a tela nova ──
+  { emoji: '💉', title: '{{nome}}, quantas UI puxar na seringa? 💉', body: 'Mounjaro, Ozempic, Wegovy, tirzepatida e retatrutida: a nova calculadora mostra a dose na seringa ou os cliques da caneta, e quanto o frasco rende.', route: '/canetas-doses' },
+  { emoji: '📦', title: 'Até quando dura o seu frasco ou caneta? 📦', body: 'Controle o estoque, o rodízio do local e receba lembrete no dia da dose. Novo no Dr. Exame: Canetas & Doses.', route: '/canetas-doses' },
   { emoji: '📊', title: 'Sua composição corporal, período a período 📊', body: 'Peso é só um número. Veja músculo, gordura e água do corpo evoluindo juntos — e o que mudou desde o último exame.', route: '/composicao' },
   { emoji: '🍎', title: 'O que comer pelo SEU exame, {{nome}} 🍎', body: 'Marcador alterado? O guia alimentar sugere alimentos que conversam com o seu resultado — ferro, colesterol, glicose e mais.', route: '/alimentacao', aud: { exams: 'abnormal30d' } },
   { emoji: '⌚', title: 'Conecte seu relógio, {{nome}} ⌚', body: 'Sono, batimentos e calorias direto do seu smartwatch pro app — cruzados com seus exames, sem digitar nada.', route: '/sinais' },

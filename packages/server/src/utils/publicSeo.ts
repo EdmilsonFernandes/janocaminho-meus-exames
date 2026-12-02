@@ -43,6 +43,11 @@ const PAGES: Record<string, Page> = {
     image: `${SITE}/promo/simulador-og.jpg`,
     lastmod: '2026-11-14', priority: '0.8',
   },
+  '/calculadora-mounjaro': {
+    title: 'Calculadora de doses: Mounjaro, Ozempic, Wegovy, tirzepatida e retatrutida | Dr. Exame',
+    description: 'Calcule quantas UI puxar na seringa, quanta água usar no pó e quantos cliques dar na caneta. Mounjaro, Ozempic, Wegovy, tirzepatida e retatrutida. Grátis, sem cadastro.',
+    lastmod: '2026-12-02', priority: '0.8',
+  },
   '/features': {
     title: 'O que o Dr. Exame faz com os seus exames | Dr. Exame',
     description: 'Leitura automática do PDF ou foto, explicação de cada resultado, evolução em gráficos, exames da família em um só lugar e compartilhamento com o seu médico.',
@@ -82,6 +87,10 @@ const ALIASES: Record<string, string> = {
   '/entender-exames-de-sangue': '/',
   '/exames-para-atletas': '/saude-esportiva',
   '/calculadora-de-esteres': '/simulador-hormonal',
+  '/calculadora-tirzepatida': '/calculadora-mounjaro',
+  '/calculadora-ozempic': '/calculadora-mounjaro',
+  '/calculadora-wegovy': '/calculadora-mounjaro',
+  '/calculadora-retatrutida': '/calculadora-mounjaro',
 };
 
 /** 1º segmento das rotas que o app conhece (telas logadas, autenticação, médico…). Fora desta
@@ -91,7 +100,7 @@ const APP_SEGMENTS = new Set([
   'entrar', 'registrar', 'recuperar-senha', 'convite', 'dr', 'doctor', 'emergencia', 'teleconsulta', 'admin',
   'api-docs', 'exams', 'patients', 'items', 'analyses', 'evolucao', 'familia', 'tendencias', 'linha-do-tempo',
   'relatorio', 'alterados', 'lembretes', 'consultas', 'medicoes', 'saude-mental', 'sinais', 'composicao',
-  'alimentacao', 'medicamentos', 'radar-hormonal', 'vacinas', 'despesas', 'diario', 'chat', 'notificacoes',
+  'alimentacao', 'medicamentos', 'radar-hormonal', 'canetas-doses', 'vacinas', 'despesas', 'diario', 'chat', 'notificacoes',
   'planos', 'medicos', 'encontrar', 'conquistas', 'suporte', 'perfil', 'carteira', 'indique', 'perguntas',
   'minhas-perguntas', 'seguranca', 'minhasaude',
 ]);
