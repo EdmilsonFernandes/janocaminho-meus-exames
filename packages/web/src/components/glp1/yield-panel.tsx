@@ -5,7 +5,6 @@
  * Cada dose é um gomo da barra (entram em cascata). Na caneta, os gomos que ficam depois da
  * validade em uso aparecem tracejados: é remédio que sobra, mas vence.
  */
-import { useState } from 'react';
 import { CalendarClock, Coins, Layers, TriangleAlert } from 'lucide-react';
 import { cn } from 'cn';
 import { NumField } from './num-field';
@@ -21,7 +20,6 @@ export function YieldPanel({ kind, totalMg, doseMg, doses, validDoses, inUseDays
   validDoses?: number; inUseDays?: number; leftoverMg: number;
   price: number; onPrice: (n: number) => void;
 }) {
-  const [askPrice, setAskPrice] = useState(price > 0);
   const usable = Math.min(doses, validDoses ?? doses);
   const expires = usable < doses;
   const until = usable > 0 ? new Date(Date.now() + (usable - 1) * 7 * DAY) : null;
@@ -71,21 +69,18 @@ export function YieldPanel({ kind, totalMg, doseMg, doses, validDoses, inUseDays
         <p className="m-0 text-xs text-muted-foreground">Sobram {num(leftoverMg)} mg no fim, menos que uma dose.</p>
       ) : null}
 
-      {askPrice ? (
-        <div className="flex items-end gap-3">
-          <div className="w-32 shrink-0"><NumField label={`Quanto pagou (${kind === 'caneta' ? 'caneta' : 'frasco'})`} unit="R$" value={price} onChange={onPrice} placeholder="0" /></div>
-          {perDose > 0 ? (
-            <div className="flex min-w-0 flex-col pb-1">
-              <span className="text-lg leading-tight font-bold text-foreground tabular-nums">{brl(perDose)} <span className="text-xs font-medium text-muted-foreground">por dose</span></span>
-              <span className="text-xs text-muted-foreground tabular-nums">{brl(perDose * 4.345)} por mês · {brl(price / totalMg)} por mg{expires ? ' (contando só as doses dentro da validade)' : ''}</span>
-            </div>
-          ) : <span className="pb-2 text-xs text-muted-foreground">Mostra o custo de cada dose e de cada mês.</span>}
-        </div>
-      ) : (
-        <button type="button" onClick={() => setAskPrice(true)} className="flex h-11 cursor-pointer touch-manipulation items-center gap-1.5 self-start border-0 bg-transparent p-0 font-[inherit] text-sm font-medium text-primary select-none">
-          <Coins className="size-4" aria-hidden="true" />Quanto sai cada dose?
-        </button>
-      )}
+      {/* Preço sempre à vista: custo por dose é o que a pessoa mais quer saber. */}
+      <div className="flex items-end gap-3 border-t border-border/70 pt-2.5">
+        <div className="w-32 shrink-0"><NumField label={`Quanto pagou ${kind === 'caneta' ? 'na caneta' : 'no frasco'}?`} unit="R$" value={price} onChange={onPrice} placeholder="0" /></div>
+        {perDose > 0 ? (
+          <div className="flex min-w-0 flex-col pb-1">
+            <span className="text-lg leading-tight font-bold text-foreground tabular-nums">{brl(perDose)} <span className="text-xs font-medium text-muted-foreground">por dose</span></span>
+            <span className="text-xs text-muted-foreground tabular-nums">{brl(perDose * 4.345)} por mês · {brl(price / totalMg)} por mg{expires ? ' (contando só as doses dentro da validade)' : ''}</span>
+          </div>
+        ) : (
+          <span className="flex items-center gap-1.5 pb-2 text-xs text-muted-foreground"><Coins className="size-4 shrink-0 text-primary" aria-hidden="true" />Digite o valor e veja quanto sai cada dose e cada mês.</span>
+        )}
+      </div>
     </div>
   );
 }
