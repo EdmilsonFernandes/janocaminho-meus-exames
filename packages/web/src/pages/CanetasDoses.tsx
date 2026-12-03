@@ -17,7 +17,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useNotify, useNotificationContext } from 'react-admin';
-import { BellPlus, CalendarCheck, Check, ChevronDown, FlaskConical, Package, Pill, Plus, RefreshCw, Syringe, TestTubeDiagonal, Trash2, Waves } from 'lucide-react';
+import { BellPlus, CalendarCheck, Check, ChevronDown, FlaskConical, Package, Pill, Plus, RefreshCw, Scale, Syringe, TestTubeDiagonal, Trash2, Waves } from 'lucide-react';
 import { cn } from 'cn';
 import { API_URL, token } from '../config';
 import { useSelectedPatient } from '../patient-context';
@@ -33,8 +33,9 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { BodyMap } from '@/components/glp1/body-map';
 import { InjectorPenIcon } from '@/components/glp1/icons';
 import { LevelCurve } from '@/components/glp1/level-curve';
+import { WeightTrend } from '@/components/glp1/weight-trend';
 import { DEFAULT_SIM, Glp1Simulator, deriveSim, type SimState } from '@/components/glp1/glp1-simulator';
-import { DRUGS, SITES, nextSite, stockInfo, type DrugId, type SiteId } from '@/utils/glp1Calculator';
+import { DRUGS, SITES, nextSite, stockInfo, type DrugId, type SiteId, type WeightPoint } from '@/utils/glp1Calculator';
 
 const DAY = 86_400_000;
 const KEY = (pid: string | null | undefined) => `dx-glp1-v1:${pid || 'anon'}`;
@@ -193,6 +194,35 @@ export default function CanetasDosesPage() {
   };
   const skipMeds = () => { if (activeDrug) { try { localStorage.setItem(MED_SKIP(pid, activeDrug), '1'); } catch { /* */ } } setMedKnown(true); };
 
+  // Peso ao longo do tratamento (Medições › peso): a linha do peso ao lado das aplicações.
+  const [weights, setWeights] = useState<WeightPoint[]>([]);
+  const [savingWeight, setSavingWeight] = useState(false);
+  const hasProtocol = !!data.protocol;
+  useEffect(() => {
+    if (!pid || !hasProtocol) { setWeights([]); return; }
+    let alive = true;
+    fetch(`${API_URL}/measurements?patientId=${encodeURIComponent(pid)}&type=WEIGHT&_start=0&_end=200`, { headers: { Authorization: `Bearer ${token()}` } })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows) => { if (alive && Array.isArray(rows)) setWeights(rows.map((m: { measuredAt: string; value: number }) => ({ at: Date.parse(m.measuredAt), kg: Number(m.value) })).filter((w: WeightPoint) => Number.isFinite(w.at) && Number.isFinite(w.kg))); })
+      .catch(() => { /* offline: o cartão mostra o convite para registrar */ });
+    return () => { alive = false; };
+  }, [pid, hasProtocol]);
+  const addWeight = async (kgValue: number) => {
+    if (!pid || savingWeight) return;
+    setSavingWeight(true);
+    try {
+      const r = await fetch(`${API_URL}/measurements`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
+        body: JSON.stringify({ patientId: pid, type: 'WEIGHT', value: kgValue, unit: 'kg', measuredAt: toInputDate(new Date()) }),
+      });
+      if (!r.ok) throw new Error(String(r.status));
+      const m = await r.json();
+      setWeights((w) => [...w, { at: Date.parse(m.measuredAt), kg: Number(m.value) }]);
+      notify('Peso registrado.', { type: 'success' });
+    } catch { notify('Não foi possível registrar o peso agora. Tente de novo.', { type: 'error' }); }
+    finally { setSavingWeight(false); }
+  };
+
   const createReminder = async (p: Protocol) => {
     if (!pid) return false;
     const due = new Date(nextDose.getTime() <= today.getTime() ? Date.now() + 7 * DAY : nextDose.getTime()); due.setHours(8, 0, 0, 0);
@@ -324,6 +354,21 @@ export default function CanetasDosesPage() {
               </div>
             )}
           </div>
+        ) : null}
+
+        {protocol ? (
+          <Frame>
+            <FrameHeader className="flex-row items-center gap-3">
+              <IconTile variant="soft" size="sm" className="text-primary" aria-hidden="true"><Scale aria-hidden="true" /></IconTile>
+              <div className="flex min-w-0 flex-col gap-px">
+                <FrameTitle role="heading" aria-level={2}>Seu peso no tratamento</FrameTitle>
+                <FrameDescription>A evolução do peso ao lado de cada aplicação.</FrameDescription>
+              </div>
+            </FrameHeader>
+            <FramePanel>
+              <WeightTrend weights={weights} doses={log.map((l) => ({ at: Date.parse(l.takenAt), mg: l.mg }))} startedAt={Date.parse(protocol.startedAt)} onAdd={(v) => void addWeight(v)} saving={savingWeight} />
+            </FramePanel>
+          </Frame>
         ) : null}
 
         {!protocol ? simulator : null}

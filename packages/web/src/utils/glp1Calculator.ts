@@ -261,3 +261,29 @@ export function stockInfo(totalMg: number, doseMg: number, usedMg: number, from:
   const lastsUntil = remainingDoses > 0 ? new Date(from.getTime() + (remainingDoses - 1) * 7 * 86_400_000) : null;
   return { remainingMg, remainingDoses, pct: totalMg > 0 ? Math.round((remainingMg / totalMg) * 100) : 0, lastsUntil };
 }
+
+// ───────────────────────── peso ao longo do tratamento ─────────────────────────
+
+export interface WeightPoint { at: number; kg: number }
+export interface WeightSummary {
+  /** Peso de partida: a medida mais próxima do início (até 21 dias antes ou 7 depois). */
+  baseline: WeightPoint | null;
+  latest: WeightPoint | null;
+  /** latest − baseline, 1 casa. null quando falta uma das pontas ou são a mesma medida. */
+  deltaKg: number | null;
+  /** Dias entre as duas medidas. */
+  days: number;
+}
+
+const DAY_MS = 86_400_000;
+
+/** Quanto o peso mudou desde o começo do tratamento. Mostra o que aconteceu; não atribui causa. */
+export function weightSummary(weights: WeightPoint[], startedAt: number): WeightSummary {
+  const list = weights.filter((w) => Number.isFinite(w.at) && w.kg > 20 && w.kg < 400).sort((a, b) => a.at - b.at);
+  if (!list.length) return { baseline: null, latest: null, deltaKg: null, days: 0 };
+  const near = list.filter((w) => w.at >= startedAt - 21 * DAY_MS && w.at <= startedAt + 7 * DAY_MS);
+  const baseline = near.length ? near.reduce((best, w) => (Math.abs(w.at - startedAt) < Math.abs(best.at - startedAt) ? w : best)) : null;
+  const latest = list[list.length - 1];
+  if (!baseline || latest.at <= baseline.at) return { baseline, latest, deltaKg: null, days: 0 };
+  return { baseline, latest, deltaKg: Math.round((latest.kg - baseline.kg) * 10) / 10, days: Math.round((latest.at - baseline.at) / DAY_MS) };
+}

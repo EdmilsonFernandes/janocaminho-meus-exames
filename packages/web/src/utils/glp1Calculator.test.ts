@@ -118,3 +118,28 @@ describe('stockInfo', () => {
     expect(s.lastsUntil?.toISOString().slice(0, 10)).toBe('2027-02-10');
   });
 });
+
+describe('weightSummary', () => {
+  const D = 86_400_000; const start = Date.UTC(2026, 9, 1);
+  it('compara o peso do começo com o mais recente', async () => {
+    const { weightSummary } = await import('./glp1Calculator');
+    const s = weightSummary([{ at: start - 2 * D, kg: 92.4 }, { at: start + 14 * D, kg: 90.1 }, { at: start + 42 * D, kg: 88.2 }], start);
+    expect(s.baseline?.kg).toBe(92.4);
+    expect(s.latest?.kg).toBe(88.2);
+    expect(s.deltaKg).toBe(-4.2);
+    expect(s.days).toBe(44);
+  });
+  it('sem peso perto do início não inventa variação', async () => {
+    const { weightSummary } = await import('./glp1Calculator');
+    const s = weightSummary([{ at: start - 90 * D, kg: 95 }, { at: start + 30 * D, kg: 90 }], start);
+    expect(s.baseline).toBeNull();
+    expect(s.deltaKg).toBeNull();
+    expect(s.latest?.kg).toBe(90);
+  });
+  it('uma medida só, lista vazia e valor absurdo', async () => {
+    const { weightSummary } = await import('./glp1Calculator');
+    expect(weightSummary([{ at: start, kg: 80 }], start).deltaKg).toBeNull();
+    expect(weightSummary([], start).latest).toBeNull();
+    expect(weightSummary([{ at: start, kg: 800 }], start).latest).toBeNull();
+  });
+});
