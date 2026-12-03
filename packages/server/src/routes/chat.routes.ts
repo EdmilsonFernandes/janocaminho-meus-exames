@@ -12,6 +12,7 @@ import { guidelinesContext } from '../analysis/guidelines';
 import { guidelinesEnabled, sportsModeEnabled, chatEconomy } from '../utils/settings';
 import { findCachedAnswer, dataFingerprint } from '../analysis/chat-cache';
 import { sportsContextBlocks } from '../analysis/sports-context';
+import { coachContextBlocks } from '../analysis/coach-context';
 import { personalizedTargets, formatTarget } from '../analysis/personalized-targets';
 import { medicationsContextBlock } from '../analysis/medications-context';
 import { logPaywallHit } from '../utils/paywall';
@@ -169,6 +170,11 @@ router.post('/', async (req: AuthedRequest, res, next) => {
       message,
     );
 
+    // TREINADOR DE ROTINA (03/12/26) — contexto determinístico da rotina (treinos da semana × meta,
+    // peso, sono, dor). Só entra para quem acompanha treino (workoutGoal 2–5 do dono); sem preferência
+    // ou com tabela ausente em prod → '' → contextText inalterado. Coexiste com o modo esportivo.
+    const coach = await coachContextBlocks(pid, req.userId!);
+
     // histórico da conversa (últimos turnos deste paciente)
     // Turnos 'offline' (resposta sem IA, só os dados dos exames) ficam FORA do histórico
     // mandado ao modelo: não são conversa, e virariam ruído/tokens em todo turno seguinte.
@@ -266,6 +272,7 @@ router.post('/', async (req: AuthedRequest, res, next) => {
       medsBlock +
       targetsBlock +
       sports.addendum +
+      coach.block +
       (currentBlock.length ? `- VALORES ATUAIS (exame MAIS RECENTE por analito — use ESTES ao citar "atual/último resultado"):\n${currentBlock.join('\n')}\n` : '') +
       (slim
         ? `- Exames recentes (títulos e datas — os valores de cada item estão em VALORES ATUAIS e na linha do tempo abaixo):\n${examsBlockSlim}\n`

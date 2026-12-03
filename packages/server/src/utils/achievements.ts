@@ -99,3 +99,84 @@ export function evalBadges(m: UserMetrics, badges: BadgeDef[] = ALL_BADGES): Arr
     return { ...b, earned: val >= b.threshold, progress: Math.min(val / b.threshold, 1) };
   });
 }
+
+// ───────────────────────── AVALIAÇÃO DA CONTA (03/12/26) ─────────────────────────
+// Uma avaliação só para os três lugares que precisam do estado das conquistas: a tela
+// (GET /achievements), o resgate (POST /claim) e o aviso de conquista nova (jobs/achievementNudge).
+// Antes cada um remontava o mesmo cálculo; o aviso só nascia quando a pessoa ABRIA a tela.
+
+export interface BadgeState extends BadgeDef {
+  earned: boolean;
+  progress: number;
+  claimed: boolean;
+  claimable: boolean;
+  /** Chave de resgate/aviso: permanente = id; mensal = `id:YYYY-MM`. */
+  claimKey: string;
+}
+
+export interface AccountBadges {
+  badges: BadgeState[];
+  /** Métricas que geraram o estado (a tela mostra o streak). */
+  metrics: UserMetrics;
+  /** Preferência da pessoa: quer ser avisada de conquista nova? */
+  achievementAlerts: boolean;
+  balance: number;
+}
+
+/**
+ * Estado completo das conquistas de uma conta. `customBadges` = lista configurada pelo admin
+ * (getSettings().badges); ausente = a lista padrão. Sem importar settings aqui de propósito:
+ * settings.ts já importa BADGES deste arquivo (import circular derrubaria o boot).
+ */
+export async function evaluateUserBadges(userId: string, customBadges?: BadgeDef[]): Promise<AccountBadges> {
+  const [metrics, grants, user] = await Promise.all([
+    getUserMetrics(userId),
+    prisma.achievementGrant.findMany({ where: { userId }, select: { badgeId: true, createdAt: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: { achievementAlerts: true, credits: true } }),
+  ]);
+  const claimedSet = new Set(grants.map((g) => g.badgeId));
+  const badges: BadgeState[] = evalBadges(metrics, resolveBadges(customBadges)).map((b) => {
+    const claimKey = claimKeyOf(b);
+    const claimed = claimedSet.has(claimKey);
+    return { ...b, claimed, claimable: b.earned && !claimed, claimKey };
+  });
+  return { badges, metrics, achievementAlerts: user?.achievementAlerts ?? true, balance: user?.credits ?? 0 };
+}
+
+export interface AchievementAlertOptions {
+  /** Saldo atual: no teto mensal (`monthlyClaimCap`) o desafio mensal NÃO paga — avisar seria promessa quebrada. */
+  balance: number;
+  monthlyClaimCap: number;
+  /** Claim-keys já avisadas (notification `achievement` → data.badgeId). */
+  notified: ReadonlySet<string>;
+}
+
+/**
+ * Conquistas resgatáveis que AINDA não foram avisadas — é a lista de avisos a fazer (pura).
+ * Mensais ficam de fora quando o saldo já bateu o teto do mês (o resgate não pagaria).
+ * Ordem: permanente antes de mensal, maior recompensa primeiro — quem avisa 1 por dia pega a 1ª.
+ */
+export function newAchievementAlerts(badges: readonly BadgeState[], opts: AchievementAlertOptions): BadgeState[] {
+  return badges
+    .filter((b) => b.claimable && !opts.notified.has(b.claimKey) && (b.period !== 'monthly' || opts.balance < opts.monthlyClaimCap))
+    .sort((a, b) => Number(a.period === 'monthly') - Number(b.period === 'monthly') || b.reward - a.reward || a.id.localeCompare(b.id));
+}
+
+/** Claim-keys de avisos de conquista já gravados (notification type `achievement`). */
+export function notifiedAchievementKeys(rows: ReadonlyArray<{ data: unknown }>): Set<string> {
+  const out = new Set<string>();
+  for (const r of rows) {
+    const k = (r.data as { badgeId?: unknown } | null)?.badgeId;
+    if (typeof k === 'string' && k) out.add(k);
+  }
+  return out;
+}
+
+/** Texto do aviso de conquista: celebra o cuidado acumulado, sem cobrança por sequência perdida. */
+export function achievementNudgeText(b: Pick<BadgeDef, 'title' | 'desc' | 'reward'>): { title: string; body: string } {
+  const credits = `+${b.reward} crédito${b.reward > 1 ? 's' : ''}`;
+  return {
+    title: `🎉 Marco de cuidado: ${b.title}`,
+    body: `${b.desc} ✓ — ${credits} de IA liberados pra você. Toque para resgatar.`,
+  };
+}

@@ -40,6 +40,7 @@ import { RISK_RULES } from '../analysis/risk-rules';
 import { generateActionPlan } from '../analysis/risk-action-plan';
 import { generateConsolidatedSummary } from '../analysis/health-summary';
 import { generateSoap } from '../analysis/doctor-soap';
+import { appendAiFooter } from '../utils/aiFooter';
 import { suggestCid10 } from '../analysis/cid10';
 import { searchCid10 } from '../utils/cid10';
 import { encryptedCpfData, maskStoredCpf } from '../utils/cpf';
@@ -1036,10 +1037,42 @@ router.get('/patients/:patientId/items/distinct-names', requireDoctor, async (re
   } catch (e) { next(e); }
 });
 
+// Pipeline ÚNICO das séries (03/12/26 — extraído da rota individual p/ o timeseries em lote).
+// DEDUP por dia: 2 exames no mesmo dia com o mesmo analito viram 1 ponto — keep o do exame cujo
+// upload/extração é mais recente (createdAt maior); depois collapse cross-day: mesma medição em
+// datas adjacentes (ex.: TSH 05/03 + 06/03, ambos 25.7) vira 1 ponto. Faixa de referência = MEDIANA
+// das faixas dos pontos (mandato 2026-08-18 — igual ao lado do paciente; fallback: item mais recente).
+// Puro sobre as linhas já buscadas: a rota em lote devolve o mesmo que N chamadas individuais.
+type TimeseriesRow = {
+  valueNumeric: number | null; unit: string | null; flag: string | null; refLow: number | null; refHigh: number | null;
+  exam: { id: string; performedAt: Date | null; title: string; createdAt: Date };
+};
+function timeseriesFromRows(rows: TimeseriesRow[], nameCanonical: string) {
+  type KeptRow = TimeseriesRow & { valueNumeric: number };
+  const byDay = new Map<string, KeptRow>();
+  for (const r of rows) {
+    if (r.valueNumeric == null) continue;
+    const kept: KeptRow = { ...r, valueNumeric: r.valueNumeric };
+    const day = r.exam.performedAt ? new Date(r.exam.performedAt).toDateString() : 's/d';
+    const prev = byDay.get(day);
+    if (!prev || new Date(r.exam.createdAt).getTime() > new Date(prev.exam.createdAt).getTime()) byDay.set(day, kept);
+  }
+  const rawPoints = [...byDay.values()]
+    .sort((a, b) => new Date(a.exam.performedAt ?? 0).getTime() - new Date(b.exam.performedAt ?? 0).getTime())
+    .map((r) => ({ examId: r.exam.id, performedAt: r.exam.performedAt, title: r.exam.title, valueNumeric: r.valueNumeric, unit: r.unit, flag: r.flag, refLow: r.refLow, refHigh: r.refHigh }));
+  const points = collapseAdjacentNearDupes(
+    rawPoints,
+    (p) => new Date(p.performedAt ?? 0).getTime(),
+    (p) => p.valueNumeric,
+  );
+  const latest = points[points.length - 1];
+  const uni = medianRefRange(points);
+  return { nameCanonical, unit: latest?.unit ?? null, refLow: uni.refLow ?? latest?.refLow ?? null, refHigh: uni.refHigh ?? latest?.refHigh ?? null, points };
+}
+const TIMESERIES_SELECT = { id: true, performedAt: true, title: true, createdAt: true } as const;
+
 // SÉRIE TEMPORAL de um analito (espelha /items/timeseries do paciente, escopado a 1 paciente
-// compartilhado + examIds). Mesmo pipeline de dedup (por dia [maior createdAt] + cross-day collapse)
-// p/ o count bater com /distinct-names acima. Faixa de referência = MEDIANA das faixas dos
-// pontos (mandato 2026-08-18 — igual ao lado do paciente; fallback: item mais recente).
+// compartilhado + examIds). Mesmo pipeline de dedup p/ o count bater com /distinct-names acima.
 router.get('/patients/:patientId/items/timeseries', requireDoctor, async (req: any, res, next) => {
   try {
     const nameCanonical = String(req.query.nameCanonical ?? '');
@@ -1049,30 +1082,41 @@ router.get('/patients/:patientId/items/timeseries', requireDoctor, async (req: a
     void auditLog(req, 'doctor_viewed_trends', String(req.params.patientId));
     const rows = await prisma.examItem.findMany({
       where: { nameCanonical, exam: { patientId: req.params.patientId, status: 'EXTRACTED', ...(share.examIds?.length ? { id: { in: share.examIds } } : {}) } },
-      include: { exam: { select: { id: true, performedAt: true, title: true, createdAt: true } } },
+      include: { exam: { select: TIMESERIES_SELECT } },
       orderBy: { exam: { performedAt: 'asc' } },
     });
-    // DEDUP por dia: 2 exames no mesmo dia com o mesmo analito viram 1 ponto — keep o do exame cujo
-    // upload/extração é mais recente (createdAt maior). Sem isto a curva mostra duplicados.
-    const byDay = new Map<string, (typeof rows)[number]>();
+    res.json(timeseriesFromRows(rows, nameCanonical));
+  } catch (e) { next(e); }
+});
+
+// SÉRIE TEMPORAL EM LOTE (03/12/26) — até TIMESERIES_BATCH_MAX analitos em 1 chamada. A Ficha da
+// Consulta pedia até 8 GETs individuais por paciente (mini-gráficos atrasavam no 4G do consultório).
+// Mesmo guard (scope 'exams' + examIds), mesmo query shape e mesmo pipeline do timeseries individual:
+// cada entrada de `series` é byte a byte o que o GET individual devolveria. `names` aceita repetido
+// (?names=A&names=B) ou lista (?names=A,B). Nome sem ponto → série vazia (points: []).
+const TIMESERIES_BATCH_MAX = 12;
+router.get('/patients/:patientId/items/timeseries-batch', requireDoctor, async (req: any, res, next) => {
+  try {
+    const raw = req.query.names;
+    const names = [...new Set((Array.isArray(raw) ? raw : raw != null ? [raw] : []).flatMap((s) => String(s).split(',')).map((s) => s.trim()).filter(Boolean))].slice(0, TIMESERIES_BATCH_MAX);
+    if (!names.length) { res.status(400).json({ error: 'names obrigatório' }); return; }
+    const share = await prisma.doctorShare.findFirst({ where: { doctorId: req.doctorId, patientId: req.params.patientId, active: true, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] } });
+    if (!share?.scopes.includes('exams')) { res.status(403).json({ error: 'Sem permissão.' }); return; }
+    void auditLog(req, 'doctor_viewed_trends', String(req.params.patientId));
+    const rows = await prisma.examItem.findMany({
+      where: { nameCanonical: { in: names }, exam: { patientId: req.params.patientId, status: 'EXTRACTED', ...(share.examIds?.length ? { id: { in: share.examIds } } : {}) } },
+      include: { exam: { select: TIMESERIES_SELECT } },
+      orderBy: { exam: { performedAt: 'asc' } },
+    });
+    const byName = new Map<string, TimeseriesRow[]>();
     for (const r of rows) {
-      if (r.valueNumeric == null) continue;
-      const day = r.exam.performedAt ? new Date(r.exam.performedAt).toDateString() : 's/d';
-      const prev = byDay.get(day);
-      if (!prev || new Date(r.exam.createdAt).getTime() > new Date(prev.exam.createdAt).getTime()) byDay.set(day, r);
+      const arr = byName.get(r.nameCanonical) ?? [];
+      arr.push(r);
+      byName.set(r.nameCanonical, arr);
     }
-    const rawPoints = [...byDay.values()]
-      .sort((a, b) => new Date(a.exam.performedAt ?? 0).getTime() - new Date(b.exam.performedAt ?? 0).getTime())
-      .map((r) => ({ examId: r.exam.id, performedAt: r.exam.performedAt, title: r.exam.title, valueNumeric: r.valueNumeric, unit: r.unit, flag: r.flag, refLow: r.refLow, refHigh: r.refHigh }));
-    // DEDUP cross-day: mesma medição em datas adjacentes (ex.: TSH 05/03 + 06/03, ambos 25.7) vira 1 ponto.
-    const points = collapseAdjacentNearDupes(
-      rawPoints,
-      (p) => new Date(p.performedAt ?? 0).getTime(),
-      (p) => p.valueNumeric ?? 0,
-    );
-    const latest = points[points.length - 1];
-    const uni = medianRefRange(points);
-    res.json({ nameCanonical, unit: latest?.unit ?? null, refLow: uni.refLow ?? latest?.refLow ?? null, refHigh: uni.refHigh ?? latest?.refHigh ?? null, points });
+    const series: Record<string, ReturnType<typeof timeseriesFromRows>> = {};
+    for (const n of names) series[n] = timeseriesFromRows(byName.get(n) ?? [], n);
+    res.json({ series });
   } catch (e) { next(e); }
 });
 
@@ -1864,7 +1908,11 @@ router.post('/patients/:patientId/action-plan', requireDoctor, checkPremiumFeatu
   try {
     if (!(await requireShare(req.doctorId, req.params.patientId))) { res.status(403).json({ error: 'Sem permissão.' }); return; }
     void auditLog(req, 'doctor_generated_action_plan', String(req.params.patientId));
-    const { contentMd, basedOn } = await generateActionPlan(String(req.params.patientId), 'doctor');
+    const generated = await generateActionPlan(String(req.params.patientId), 'doctor');
+    // Mesmo carimbo do SOAP (Res. CFM 2.454/2026): documento clínico com apoio de IA leva o disclosure
+    // já no servidor — idempotente, então o rascunho editado pelo médico não ganha 2ª cópia.
+    const contentMd = appendAiFooter(generated.contentMd);
+    const { basedOn } = generated;
     await saveAnalysisDoc({ patientId: String(req.params.patientId), kind: DOC_KIND.ACTION_PLAN_DOCTOR, contentMd, structured: { basedOn } });
     res.json({ contentMd, basedOn });
   } catch (e: any) {
@@ -1900,26 +1948,62 @@ router.get('/patients/:patientId/pre-visit', requireDoctor, async (req: any, res
     if (!(await requireShare(req.doctorId, req.params.patientId))) { res.status(403).json({ error: 'Sem permissão.' }); return; }
     void auditLog(req, 'doctor_pre_visit', String(req.params.patientId));
     const pid = String(req.params.patientId);
-    const [snapshot, risk, chatTurns, lastNote] = await Promise.all([
+    const [snapshot, risk, chatTurns, lastNote, share, patientRow] = await Promise.all([
       buildCurrentHealthSummary(pid),
       latestRiskAssessment(pid),
       prisma.aiAnalysis.findMany({ where: { patientId: pid, type: 'CHAT', createdAt: { gt: new Date(Date.now() - 90 * 86400000) } }, orderBy: { createdAt: 'desc' }, take: 5, select: { userMessage: true, createdAt: true } }),
       prisma.doctorNote.findFirst({ where: { doctorId: req.doctorId, patientId: pid }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+      // 03/12/26 (Ficha da Consulta): recorte do share (scopes + examIds) p/ a creatinina da TFGe,
+      // e idade/sexo do cadastro p/ o cálculo no cliente. `requireShare` acima só prova que há share.
+      prisma.doctorShare.findFirst({ where: { doctorId: req.doctorId, patientId: pid, active: true, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }, select: { scopes: true, examIds: true } }),
+      prisma.patient.findUnique({ where: { id: pid }, select: { dateOfBirth: true, gender: true } }),
     ]);
     // Top 3: worsening primeiro (piorou), depois topAttention por prioridade.
     // Inclui valor anterior/atual + unidade p/ o médico VALIDAR que a % faz sentido (ex.: ↑279%
     // só é real se antes→agora for plausível — flag de lab com escala errada inflaria o delta).
+    // examId/performedAt (03/12/26): a linha da Ficha abre o laudo original em 1 toque.
     const fmtIssue = (m: any) => ({
-      name: m.name, delta: m.deltaPct, direction: m.trend, priority: m.priority,
+      name: m.name, nameCanonical: m.nameCanonical, delta: m.deltaPct, direction: m.trend, priority: m.priority,
       last: m.latest?.valueNumeric ?? null, lastText: m.latest?.valueText ?? null,
       prev: m.prior?.valueNumeric ?? null, prevText: m.prior?.valueText ?? null, unit: m.unit ?? null,
+      examId: m.latest?.examId ?? null, performedAt: m.latest?.performedAt ?? null,
     });
+    const byImportance = (a: any, b: any) => (PRIORITY_RANK[b.priority as keyof typeof PRIORITY_RANK] ?? 0) - (PRIORITY_RANK[a.priority as keyof typeof PRIORITY_RANK] ?? 0) || Math.abs(b.delta ?? 0) - Math.abs(a.delta ?? 0);
     const candidates = [
       ...snapshot.worsening.map(fmtIssue),
       ...snapshot.topAttention.filter((m: any) => m.trend !== 'piorou').map(fmtIssue),
-    ].sort((a: any, b: any) => (PRIORITY_RANK[b.priority as keyof typeof PRIORITY_RANK] ?? 0) - (PRIORITY_RANK[a.priority as keyof typeof PRIORITY_RANK] ?? 0) || Math.abs(b.delta ?? 0) - Math.abs(a.delta ?? 0));
+    ].sort(byImportance);
+    // MELHOROU / NORMALIZOU (03/12/26 — visão do médico #3): "Desde a sua última anotação" só
+    // mostrava piora. A vitória do tratamento (LDL que normalizou com estatina) também é dado de
+    // consulta. Melhora = mais perto da faixa do que antes (trend 'melhorou'); "normalizou" quando
+    // saiu de alterado p/ dentro da faixa. Só medição atual/recente (≤12m): melhora antiga não é
+    // estado atual. Top 3 — o que piorou continua intacto em topIssues.
+    const improving = snapshot.improving as any[];
+    const normalized = (snapshot.normalized as any[]).filter((m) => !improving.some((i) => i.nameCanonical === m.nameCanonical));
+    const improvedCandidates = [...improving, ...normalized]
+      .filter((m) => m.prior && (m.temporalClass === 'atual' || m.temporalClass === 'recente'))
+      .map((m) => ({ ...fmtIssue(m), direction: !m.isAbnormal && m.priorAbnormal ? 'normalizou' : 'melhorou' }))
+      .sort(byImportance);
+    // CREATININA mais recente (normal OU alterada): a Ficha calcula a TFGe (CKD-EPI 2021) sempre —
+    // creatinina "normal" de laboratório em idoso já dá TFGe < 60. Só com scope 'exams' e dentro do
+    // recorte examIds (mesma regra do /items/abnormal): este endpoint vale para qualquer share ativo.
+    let creatinine: Record<string, unknown> | null = null;
+    if (share?.scopes.includes('exams')) {
+      const row = await prisma.examItem.findFirst({
+        where: { nameCanonical: { in: ['CREATININA', 'CREATININA_SERICA'] }, valueNumeric: { not: null }, exam: { patientId: pid, status: 'EXTRACTED', ...(share.examIds?.length ? { id: { in: share.examIds } } : {}) } },
+        orderBy: [{ exam: { performedAt: { sort: 'desc', nulls: 'last' } } }, { exam: { createdAt: 'desc' } }],
+        select: { id: true, name: true, nameCanonical: true, valueNumeric: true, valueText: true, unit: true, refLow: true, refHigh: true, refText: true, flag: true, examId: true, exam: { select: { title: true, performedAt: true } } },
+      });
+      if (row) {
+        const { exam, ...rest } = row;
+        creatinine = { ...rest, examTitle: exam.title, performedAt: exam.performedAt };
+      }
+    }
     res.json({
       topIssues: candidates.slice(0, 3),
+      improved: improvedCandidates.slice(0, 3),
+      creatinine,
+      patient: { age: patientRow?.dateOfBirth ? calcAge(patientRow.dateOfBirth) : null, gender: patientRow?.gender ?? null },
       risk: risk?.result ? { conditionLabel: risk.result.predictedCondition, riskLevel: risk.result.riskLevel, trend: risk.trend } : null,
       investigate: snapshot.stale.slice(0, 5).map((m: any) => ({ name: m.name, lastMeasured: m.latest.performedAt, ageMonths: m.latest.ageMonths })),
       patientQuestions: chatTurns.map((t: any) => ({ q: t.userMessage, at: t.createdAt })).filter((t: any) => t.q),

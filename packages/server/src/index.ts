@@ -20,6 +20,10 @@ import { startTranscriptionQueueJob } from './jobs/transcriptionQueue';
 import { startReconciliationJob } from './jobs/reconciliation';
 import { startTeleconsultaQueueJob } from './jobs/teleconsultaQueue';
 import { startKycReconcileJob } from './jobs/kycReconcile';
+// Plano de evolução (03/12/26): aviso de conquista desbloqueada (quem está longe do app fica sabendo)
+// e resumo mensal da saúde. Cada job tem o seu arquivo; o registro fica aqui, num lugar só.
+import { startAchievementNudgeJob } from './jobs/achievementNudge';
+import { startMonthlyDigestJob } from './jobs/monthlyDigest';
 import { loadSettings } from './utils/settings';
 import { loadBlockedDomains } from './utils/blockedDomains';
 import { initLlm } from './llm';
@@ -78,6 +82,8 @@ const server = app.listen(config.port, () => {
   startReconciliationJob(); // §15.2 spec gaps teleconsulta: conciliação pago×consulta/encerrada×resumo (10 min)
   startTeleconsultaQueueJob(); // fila imediata "Falar agora": presença/offer/match FIFO (15s)
   startKycReconcileJob(); // KYC médico: reconcilia tentativas sem webhook + expira > 7 dias (10 min)
+  startAchievementNudgeJob(); // plano de evolução: push de conquista desbloqueada (determinístico, 1/dia)
+  startMonthlyDigestJob(); // plano de evolução: "seu mês em saúde" (1× por mês, só com fato real)
   // Radar Hormonal: gera em segundo plano as explicações de composto que faltam (1× por versão do prompt).
   void import('./analysis/compound-explain').then((m) => m.startCompoundKnowledgeWarmup());
   void import('./pricing/worker').then((m) => m.startPriceWorkerJob()); // preços: worker assíncrono (cache 6h, kill-switch env)

@@ -325,7 +325,7 @@ router.get('/config', (_req, res) => {
 //  2) objeto/array (novas categorias): { category: 'plans', value: {...} } — substitui a categoria
 // Validações server-side: preço > 0; packs com id/créditos/preço > 0; founder.price ≤ plano.
 const NUMERIC_CATEGORIES = ['creditCosts', 'uploadRules', 'grants', 'shares', 'guidelines', 'chatEconomy', 'sportsMode', 'doctorKyc', 'sponsorAds', 'feedback'];
-const OBJECT_CATEGORIES = ['plans', 'premium', 'founder', 'creditPacks', 'badges', 'motd', 'referral'];
+const OBJECT_CATEGORIES = ['plans', 'premium', 'founder', 'creditPacks', 'badges', 'motd', 'referral', 'whatsNew'];
 router.patch('/config/costs', async (req, res, next) => {
   try {
     const category = String(req.body?.category);
@@ -375,6 +375,13 @@ router.patch('/config/costs', async (req, res, next) => {
           res.status(400).json({ error: `Preço fundador inválido: deve ser > 0 e MENOR que o preço cheio (R$ ${getMonthlyPlan().price.toFixed(2).replace('.', ',')}).` }); return;
         }
         if (Number(value?.limit) < Number(value?.used ?? 0)) { res.status(400).json({ error: 'Limite fundador menor que as vagas já usadas.' }); return; }
+      }
+      // "Novidades do Dr. Exame" (plano de evolução 03/12/26): { id, items: [{ title, body?, route? }] }.
+      // A forma é conferida aqui; título, rota externa e repetição são limpos no GET /api/whats-new.
+      if (category === 'whatsNew') {
+        if (!value || typeof value !== 'object' || Array.isArray(value) || (value.items !== undefined && !Array.isArray(value.items))) {
+          res.status(400).json({ error: 'Novidades inválidas: envie { id, items: [ { title, body?, route? } ] }.' }); return;
+        }
       }
       const s = await saveSettings(category as SettingCategory, value, true);
       console.log('[admin] config atualizada (persistida no banco):', category, JSON.stringify(value));
@@ -813,40 +820,54 @@ router.get('/feature-usage', async (_req, res, next) => {
     ]);
 
     // --- PRESENÇA & RETENÇÃO (18/11) — 🟢 online agora (heartbeat 5min) + D1/D7/D30 ---
+    // 03/12/26 — "voltou" = ATIVIDADE no dia-alvo, não só login. O app renova a sessão sozinho
+    // (token deslizante: X-Renewed-Token no requireAuth), então quem volta todo dia pelo celular
+    // NUNCA faz login de novo e não entrava na conta — a retenção real era medida para baixo.
+    // Fontes, em ordem de precisão (todas já indexadas com userId na frente da chave):
+    //   1. screen_events — linha do tempo com hora exata (fica 90 dias);
+    //   2. screen_views  — 1 linha por conta+tela+DIA de São Paulo, guardada para sempre (cobre o
+    //                      app antigo, que só mandava `views`, e a janela de 31 dias do D30);
+    //   3. audit_logs    — LOGIN_SUCCESS (quem realmente logou de novo).
+    // Para a fonte por DIA, a janela vira "do dia SEGUINTE ao cadastro até o dia fim": o dia +0 é a
+    // própria sessão de cadastro e não conta como retorno.
     const presenceBase = Prisma.sql`u."role" = 'OWNER' AND COALESCE(u."isTest", false) = false`;
+    // Dia de São Paulo de um timestamp do banco (Prisma guarda timestamp sem fuso, em UTC).
+    const brDay = (ts: Prisma.Sql): Prisma.Sql => Prisma.sql`to_char((${ts}) AT TIME ZONE 'UTC' AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD')`;
+    const iv = (literal: string): Prisma.Sql => Prisma.raw(`interval '${literal}'`); // constante do código, nunca input
+    // screen_events é tabela aditiva (30/11): banco antigo sem ela → segue com as outras duas fontes.
+    const regRows = await prisma.$queryRaw<{ ok: boolean }[]>`SELECT to_regclass('public.screen_events') IS NOT NULL AS ok`.catch(() => [{ ok: false }]);
+    const hasEvents = !!regRows[0]?.ok;
+    const voltouEntre = (fromIv: string, toIv: string): Prisma.Sql => Prisma.sql`(
+      ${hasEvents
+        ? Prisma.sql`EXISTS (SELECT 1 FROM screen_events se WHERE se."userId" = u.id AND se."enteredAt" BETWEEN u."createdAt" + ${iv(fromIv)} AND u."createdAt" + ${iv(toIv)}) OR`
+        : Prisma.empty}
+      EXISTS (SELECT 1 FROM screen_views sv WHERE sv."userId" = u.id
+                AND sv.day::date BETWEEN (${brDay(Prisma.sql`u."createdAt"`)}::date + 1) AND ${brDay(Prisma.sql`u."createdAt" + ${iv(toIv)}`)}::date)
+      OR EXISTS (SELECT 1 FROM audit_logs a WHERE a.action = 'LOGIN_SUCCESS' AND a."actorId" = u.id
+                AND a."createdAt" BETWEEN u."createdAt" + ${iv(fromIv)} AND u."createdAt" + ${iv(toIv)})
+    )`;
     const [onlineNow, dauToday, d1R, d7R, d30R] = await Promise.all([
       prisma.$queryRaw<{ cnt: number }[]>`SELECT COUNT(*)::int AS cnt FROM users u WHERE ${presenceBase} AND u."lastActiveAt" > now() - interval '5 minutes'`,
       prisma.$queryRaw<{ cnt: number }[]>`SELECT COUNT(*)::int AS cnt FROM users u WHERE ${presenceBase} AND u."lastActiveDay" = ${dayStr(now)}`,
-      // D1: dos cadastros reais dos últimos 30d, quantos entraram (login) 20h–48h depois do cadastro
+      // D1: dos cadastros reais dos últimos 30d, quantos tiveram atividade 20h–48h depois do cadastro
       prisma.$queryRaw<{ total: number; voltou: number }[]>`
         SELECT COUNT(*)::int AS total,
-               COUNT(*) FILTER (WHERE EXISTS (
-                 SELECT 1 FROM audit_logs a
-                 WHERE a.action = 'LOGIN_SUCCESS' AND a."actorId" = u.id
-                   AND a."createdAt" BETWEEN u."createdAt" + interval '20 hours' AND u."createdAt" + interval '48 hours'
-               ))::int AS voltou
+               COUNT(*) FILTER (WHERE ${voltouEntre('20 hours', '48 hours')})::int AS voltou
         FROM users u
         WHERE ${presenceBase} AND u."createdAt" > now() - interval '30 days'`,
-      // D7: mesma população, login entre 24h e 8 dias depois do cadastro
+      // D7: mesma população, atividade entre 24h e 8 dias depois do cadastro
       prisma.$queryRaw<{ total: number; voltou: number }[]>`
         SELECT COUNT(*)::int AS total,
-               COUNT(*) FILTER (WHERE EXISTS (
-                 SELECT 1 FROM audit_logs a
-                 WHERE a.action = 'LOGIN_SUCCESS' AND a."actorId" = u.id
-                   AND a."createdAt" BETWEEN u."createdAt" + interval '24 hours' AND u."createdAt" + interval '8 days'
-               ))::int AS voltou
+               COUNT(*) FILTER (WHERE ${voltouEntre('24 hours', '8 days')})::int AS voltou
         FROM users u
         WHERE ${presenceBase} AND u."createdAt" > now() - interval '30 days'`,
-      // D30 (02/12/26): cadastros com 31 a 180 dias — a janela do mês JÁ fechou para todos —, login
-      // entre 24h e 31 dias depois do cadastro. É o número que diz se a pessoa virou usuária: D1 e D7
-      // usam os cadastros dos últimos 30d, e esses ainda não tiveram tempo de completar o mês.
+      // D30 (02/12/26): cadastros com 31 a 180 dias — a janela do mês JÁ fechou para todos —,
+      // atividade entre 24h e 31 dias depois do cadastro. É o número que diz se a pessoa virou
+      // usuária: D1 e D7 usam os cadastros dos últimos 30d, e esses ainda não tiveram tempo de
+      // completar o mês.
       prisma.$queryRaw<{ total: number; voltou: number }[]>`
         SELECT COUNT(*)::int AS total,
-               COUNT(*) FILTER (WHERE EXISTS (
-                 SELECT 1 FROM audit_logs a
-                 WHERE a.action = 'LOGIN_SUCCESS' AND a."actorId" = u.id
-                   AND a."createdAt" BETWEEN u."createdAt" + interval '24 hours' AND u."createdAt" + interval '31 days'
-               ))::int AS voltou
+               COUNT(*) FILTER (WHERE ${voltouEntre('24 hours', '31 days')})::int AS voltou
         FROM users u
         WHERE ${presenceBase}
           AND u."createdAt" <= now() - interval '31 days'

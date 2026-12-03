@@ -44,4 +44,24 @@ router.patch('/:id/read', async (req: AuthedRequest, res, next) => {
   } catch (e) { next(e); }
 });
 
+// ORIGEM DO RETORNO (03/12/26) — a pessoa ABRIU este aviso (toque no push, no sino, na faixa).
+// Grava `openedAt` (uma única vez: a PRIMEIRA abertura é a que diz de onde veio o retorno) e marca
+// como lida. Idempotente: repetir não mexe no `openedAt` já gravado. "Marcar todas como lidas"
+// (/read-all) continua SEM tocar em `openedAt` — quem só limpou a lista não conta como retorno.
+// Só o dono da notificação (userId no where): a de outro usuário responde 200 sem alterar nada,
+// sem revelar se o id existe.
+router.post('/:id/opened', async (req: AuthedRequest, res, next) => {
+  try {
+    const where = { id: String(req.params.id), userId: req.userId!, openedAt: null };
+    try {
+      // Coluna aditiva (migration 20261203a): banco antigo sem ela → cai no fallback abaixo.
+      await prisma.notification.updateMany({ where, data: { openedAt: new Date(), read: true } });
+    } catch (e: any) {
+      if (e?.code !== 'P2022') throw e;
+      await prisma.notification.updateMany({ where: { id: where.id, userId: where.userId }, data: { read: true } });
+    }
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
 export default router;

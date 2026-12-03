@@ -83,3 +83,65 @@ describe('servidor carimba o destino da notificação', () => {
     expect((cru.data as any).route).toBeUndefined();
   });
 });
+
+// ORIGEM DO RETORNO (03/12/26): POST /notifications/:id/opened grava `openedAt` quando a pessoa
+// ABRE o aviso. `read` sozinho não distinguia quem voltou por causa de um aviso de quem só
+// limpou a lista ("marcar todas").
+describe('POST /notifications/:id/opened — origem do retorno', () => {
+  const criar = (userId: string, title: string) =>
+    prisma.notification.create({ data: { userId, type: 'alert', title, body: '…' }, select: { id: true } });
+  const abrir = (token: string, id: string) => api().post(`/api/notifications/${id}/opened`).set(authHeader(token));
+
+  it('marca openedAt + read na 1ª abertura; repetir NÃO troca o openedAt (idempotente)', async () => {
+    await resetDb();
+    const u = await createUser();
+    const n = await criar(u.user.id, 'Aviso A');
+    const r1 = await abrir(u.token, n.id);
+    expect(r1.status).toBe(200);
+    const dep = await prisma.notification.findUniqueOrThrow({ where: { id: n.id } });
+    expect(dep.read).toBe(true);
+    expect(dep.openedAt).toBeInstanceOf(Date);
+
+    // Volta no tempo e abre de novo: a PRIMEIRA abertura é a que fica.
+    const primeira = new Date('2026-12-01T12:00:00Z');
+    await prisma.notification.update({ where: { id: n.id }, data: { openedAt: primeira } });
+    const r2 = await abrir(u.token, n.id);
+    expect(r2.status).toBe(200);
+    const deNovo = await prisma.notification.findUniqueOrThrow({ where: { id: n.id } });
+    expect(deNovo.openedAt?.getTime()).toBe(primeira.getTime());
+  });
+
+  it('não marca a notificação de outro usuário (dono only), sem revelar existência', async () => {
+    await resetDb();
+    const dono = await createUser();
+    const outro = await createUser();
+    const n = await criar(dono.user.id, 'Aviso do dono');
+    const r = await abrir(outro.token, n.id);
+    expect(r.status).toBe(200);
+    const row = await prisma.notification.findUniqueOrThrow({ where: { id: n.id } });
+    expect(row.openedAt).toBeNull();
+    expect(row.read).toBe(false);
+  });
+
+  it('"marcar todas como lidas" NÃO grava openedAt (só read)', async () => {
+    await resetDb();
+    const u = await createUser();
+    const [a, b] = await Promise.all([criar(u.user.id, 'A'), criar(u.user.id, 'B')]);
+    const r = await api().patch('/api/notifications/read-all').set(authHeader(u.token));
+    expect(r.status).toBe(200);
+    const rows = await prisma.notification.findMany({ where: { userId: u.user.id } });
+    expect(rows.every((x) => x.read && x.openedAt == null)).toBe(true);
+    expect(rows).toHaveLength(2);
+    void a; void b;
+  });
+
+  it('PATCH /:id/read continua sem gravar openedAt', async () => {
+    await resetDb();
+    const u = await createUser();
+    const n = await criar(u.user.id, 'Só leitura');
+    await api().patch(`/api/notifications/${n.id}/read`).set(authHeader(u.token));
+    const row = await prisma.notification.findUniqueOrThrow({ where: { id: n.id } });
+    expect(row.read).toBe(true);
+    expect(row.openedAt).toBeNull();
+  });
+});

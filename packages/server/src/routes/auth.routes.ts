@@ -24,6 +24,7 @@ import { logCredit } from '../utils/credits';
 import { audit } from '../utils/audit';
 import { encryptedCpfData } from '../utils/cpf';
 import { consumePatientInvite } from '../utils/patient-invite';
+import { sendPushToUser } from '../utils/push';
 
 const router = Router();
 
@@ -340,7 +341,9 @@ router.post('/verify-email', async (req, res, next) => {
             prisma.subscription.create({ data: { userId: referrer.id, amount: REFERRAL_BONUS, periodDays: 0, status: 'APPROVED', mpPreferenceId: `referral_${user.id}` } }),
             prisma.creditTransaction.create({ data: { userId: referrer.id, delta: REFERRAL_BONUS, kind: 'referral', label: 'Bônus de indicação', refId: `referral_${user.id}` } }),
           ]);
-          try { await prisma.notification.create({ data: { userId: referrer.id, type: 'referral', title: '🎉 Você indicou e ganhou!', body: `${user.name} ativou a conta com seu código. +${REFERRAL_BONUS} créditos pra você!` } }); } catch {}
+          // Aviso ao INDICADOR sai por PUSH + central (03/12/26): antes era uma linha muda no sininho,
+          // e a alegria de "indiquei e ganhei" — o que leva a indicar o 2º amigo — nunca chegava.
+          try { await sendPushToUser(referrer.id, '🎉 Você indicou e ganhou!', `${user.name} ativou a conta com seu código. +${REFERRAL_BONUS} créditos pra você!`, { type: 'referral', route: '/indique' }); } catch {}
           console.log(`[referral] ${referrer.email} +${REFERRAL_BONUS} (${monthReferrals + 1}/${REFERRAL_MONTHLY_LIMIT} este mês)`);
           bonusCredits = REFERRAL_BONUS; // só bônus de indicação (não + signup)
         } else {

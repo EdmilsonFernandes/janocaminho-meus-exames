@@ -551,4 +551,110 @@ export async function notifyCrossInsightIfNew(
   return true;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────────────────
+// LIGAÇÃO COM O PRODUTO (03/12/26). As 7 regras acima existiam desde o E5 mas só rodavam em
+// teste: ninguém as chamava depois de um exame chegar. Daqui para baixo é a camada fina que liga
+// o exame persistido às regras — usada pelo aviso pós-extração (extraction/pipeline.ts) e pela
+// rota da tela do exame (GET /exams/:id/cross-insights). Uma fonte só, para as duas pontas.
+// ─────────────────────────────────────────────────────────────────────────────────────────
+
+/** Assinatura anti-repetição de UM cruzamento (mesma regra + mesmos valores = já avisado). */
+const signatureOf = (i: CrossInsightItem): string =>
+  `${i.insight_id}_${(i.metrics ?? []).map((m) => `${m.key}:${m.value}`).join(';')}`;
+
+/**
+ * Todos os cruzamentos detectados, em ordem de severidade (crítico primeiro), cada um com a sua
+ * assinatura. `evaluateCrossInsights` devolve o principal + `secondary_insights`; aqui vira uma
+ * lista — é o formato da rota (`{ items }`) e o que a tela do exame percorre.
+ * Sem cruzamento → []. Nunca lança.
+ */
+export function flattenCrossInsights(payload: CrossInsightPayload | null): CrossInsightItem[] {
+  if (!payload?.has_cross_insight) return [];
+  const all = [payload as CrossInsightItem, ...(payload.secondary_insights ?? [])];
+  return all.map((i) => ({ ...i, signature: i.signature ?? signatureOf(i) }));
+}
+
+/** Substâncias que aumentam o hematócrito (regra 07): androgênios/anabolizantes e GH — só o NOME
+ *  declarado, nunca dose. Creatina, cafeína etc. NÃO entram. Normalizado sem acento. */
+const TRT_STEROID_RX = /TESTOSTERON|\bTRT\b|DURATESTON|DEPOSTERON|ENANTATO|CIPIONATO DE TEST|UNDECILATO|NEBIDO|ANDRIOL|ANDROGEL|OXANDROL|STANOZOL|NANDROL|TREMBOL|METANDROST|DIANABOL|BOLDENONA|MASTERON|PRIMOBOLAN|DROSTANOL|\bHGH\b|SOMATROP|HORMONIO DE CRESCIMENTO/;
+
+const normText = (s: unknown): string => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
+
+/** Jsonb declarado no perfil esportivo → nomes (string crua ou { name }). */
+function declaredNames(v: unknown): string[] {
+  if (Array.isArray(v)) {
+    return v.map((it) => (typeof it === 'string' ? it : (it as { name?: unknown } | null)?.name)).filter((s): s is string => typeof s === 'string');
+  }
+  return typeof v === 'string' ? [v] : [];
+}
+
+/**
+ * Contexto clínico do paciente para as regras que dependem dele (idade → FIB-4; sexo → hematócrito;
+ * reposição hormonal declarada → regra 07). Leitura leve e tolerante a falha: tabela ausente ou
+ * banco antigo degradam para "não declarado" em vez de quebrar o exame.
+ */
+export async function clinicalContextFor(
+  patientId: string,
+  basic: { gender?: string | null; dateOfBirth?: Date | null },
+  now: Date = new Date(),
+): Promise<PatientClinicalContext> {
+  let ageYears: number | null = null;
+  if (basic.dateOfBirth instanceof Date && !Number.isNaN(basic.dateOfBirth.getTime())) {
+    const dob = basic.dateOfBirth;
+    let age = now.getFullYear() - dob.getFullYear();
+    if (now.getMonth() < dob.getMonth() || (now.getMonth() === dob.getMonth() && now.getDate() < dob.getDate())) age--;
+    ageYears = age >= 0 && age <= 130 ? age : null;
+  }
+  const sex = basic.gender === 'male' ? 'male' : basic.gender === 'female' ? 'female' : null;
+
+  let hasTrtOrSteroids = false;
+  try {
+    const [profile, meds] = await Promise.all([
+      prisma.sportsProfile.findUnique({ where: { patientId }, select: { declaredSubstances: true, active: true } }).catch(() => null),
+      prisma.medication.findMany({ where: { patientId, active: true }, select: { name: true }, take: 60 }).catch(() => [] as { name: string }[]),
+    ]);
+    const names = [
+      ...(profile && profile.active !== false ? declaredNames(profile.declaredSubstances) : []),
+      ...meds.map((m) => m.name),
+    ];
+    hasTrtOrSteroids = names.some((n) => TRT_STEROID_RX.test(normText(n)));
+  } catch {
+    hasTrtOrSteroids = false;
+  }
+  return { ageYears, sex, hasTrtOrSteroids };
+}
+
+/** Campos do item persistido que as regras leem. */
+const ITEM_SELECT = { name: true, nameCanonical: true, valueNumeric: true, valueText: true, unit: true, refLow: true, refHigh: true, isAbnormal: true } as const;
+
+/**
+ * Avalia as 7 regras sobre os itens JÁ PERSISTIDOS de um exame, com o contexto do paciente.
+ * Exame inexistente, sem itens ou sem cruzamento → payload `has_cross_insight: false`. Nunca lança.
+ */
+export async function loadExamCrossInsight(examId: string): Promise<CrossInsightPayload | null> {
+  const exam = await prisma.exam.findUnique({
+    where: { id: examId },
+    select: { items: { select: ITEM_SELECT }, patient: { select: { id: true, gender: true, dateOfBirth: true } } },
+  }).catch(() => null);
+  if (!exam) return null;
+  const context = await clinicalContextFor(exam.patient.id, exam.patient);
+  return evaluateCrossInsights(exam.items as BiomarkerInput[], context);
+}
+
+/** Cruzamentos do exame em lista (rota da tela do exame). Sem dado → []. Nunca lança. */
+export async function examCrossInsights(examId: string): Promise<CrossInsightItem[]> {
+  return flattenCrossInsights(await loadExamCrossInsight(examId).catch(() => null));
+}
+
+/**
+ * Avisa (push + central) sobre o cruzamento do exame, UMA vez por assinatura. É o gatilho
+ * pós-extração: fire-and-forget no pipeline (nunca derruba a extração). Devolve true se avisou.
+ * `evaluateCrossInsights` já assina o cruzamento principal — é essa assinatura que o dedupe usa.
+ */
+export async function notifyExamCrossInsight(userId: string, examId: string): Promise<boolean> {
+  const payload = await loadExamCrossInsight(examId);
+  if (!payload) return false;
+  return notifyCrossInsightIfNew(userId, payload);
+}
+
 

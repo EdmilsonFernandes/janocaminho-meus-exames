@@ -265,7 +265,23 @@ router.post('/', async (req: AuthedRequest, res, next) => {
   } catch (e) { next(e); }
 });
 
-// UPDATE (toggle ativo, editar dose/frequência)
+/**
+ * `lastAdministeredAt` do PATCH (evolução 03/12, frente MEDS — "Tomei agora"):
+ *  - ausente (`undefined`) → não mexe no campo (edição comum de dose/frequência);
+ *  - `null` ou `''`     → DESFAZ o registro (antes `null` caía no `!= null` e era ignorado);
+ *  - string com data    → grava o autorrelato da própria pessoa.
+ * É SÓ registro: nenhum cálculo (dose, atraso, adesão, conduta) pode derivar daqui.
+ * Antes uma data torta virava `Invalid Date` e estourava 500 — agora é 400 claro.
+ */
+function parseLastAdministeredAt(v: unknown): Date | null | undefined | 'invalid' {
+  if (v === undefined) return undefined;
+  if (v === null || v === '') return null;
+  if (typeof v !== 'string') return 'invalid';
+  const d = new Date(v);
+  return Number.isNaN(d.getTime()) ? 'invalid' : d;
+}
+
+// UPDATE (toggle ativo, editar dose/frequência, "Tomei agora" / desfazer)
 router.patch('/:id', async (req: AuthedRequest, res, next) => {
   try {
     const m = await prisma.medication.findUnique({ where: { id: String(req.params.id) } });
@@ -274,6 +290,14 @@ router.patch('/:id', async (req: AuthedRequest, res, next) => {
     if (!pids.includes(m.patientId)) { res.status(403).json({ error: 'Sem permissão.' }); return; }
     const { name, dosage, frequency, active, notes, packQty,
       endStatus, endedAt, lastAdministeredAt, prescriberName } = req.body ?? {};
+    const takenAt = parseLastAdministeredAt(lastAdministeredAt);
+    if (takenAt === 'invalid') { res.status(400).json({ error: 'Data de "tomei" inválida.' }); return; }
+    // Remédio SUSPENSO não recebe "tomei" (a tela só oferece a ação nos ativos; isto é a trava do
+    // servidor). Retomar e registrar na mesma chamada (`active: true`) segue valendo.
+    if (takenAt instanceof Date && !m.active && active !== true) {
+      res.status(400).json({ error: 'Este remédio está suspenso. Retome o uso para registrar que você tomou.' });
+      return;
+    }
     // packQty = pergunta contextual "qual embalagem você compra?" (FASE 2) → re-enfileira preço
     const requeuePrice = packQty != null && Number(packQty) !== m.packQty;
     const updated = await prisma.medication.update({
@@ -288,7 +312,7 @@ router.patch('/:id', async (req: AuthedRequest, res, next) => {
         // clientes antigos enviando lixo não devem perder edição de dose/frequência)
         endStatus: MEDICATION_END_STATUSES.includes(endStatus) ? endStatus : undefined,
         endedAt: endedAt != null ? (endedAt ? new Date(endedAt) : null) : undefined,
-        lastAdministeredAt: lastAdministeredAt != null ? (lastAdministeredAt ? new Date(lastAdministeredAt) : null) : undefined,
+        lastAdministeredAt: takenAt === undefined ? undefined : takenAt,
         prescriberName: prescriberName != null ? (prescriberName ? String(prescriberName).trim() : null) : undefined,
         packQty: packQty != null ? (() => { const n = Math.round(Number(packQty) || 0); return n >= 1 && n <= 2000 ? n : null; })() : undefined,
         ...(requeuePrice ? { priceStatus: 'queued' as const } : {}),

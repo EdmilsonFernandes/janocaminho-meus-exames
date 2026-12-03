@@ -3,10 +3,7 @@ import { prisma } from '../prisma';
 import { requireAuth, AuthedRequest, userPatientIds } from '../middleware/auth';
 import { sendEmail } from '../utils/mailer';
 import { doctorInviteEmail, webUrl } from '../utils/emailTemplate';
-import { getSettings } from '../utils/settings';
-import { chargeCredits } from '../utils/credits';
 import { normalizeCrmKey } from './doctor.routes';
-import { logPaywallHit } from '../utils/paywall';
 import { doctorMayPractice } from '../utils/doctorAccess';
 
 const router = Router();
@@ -98,17 +95,12 @@ router.post('/', async (req: AuthedRequest, res, next) => {
       const updated = await prisma.doctorShare.update({ where: { id: existing.id }, data: { active: true, scopes: scopes || existing.scopes, convenio: convenio != null ? String(convenio) : existing.convenio, revokedAt: null, ...(Array.isArray(examIds) ? { examIds } : {}), ...(expiry !== undefined ? { expiresAt: expiry } : {}) } });
       res.json({ share: updated, doctor: publicDoctor(doctor) }); return;
     }
-    // Custo de compartilhar = soma dos escopos selecionados (parametrizado em app_settings).
-    // Só cobra na CRIAÇÃO nova (reativar existente / editar escopos = grátis, sem fricção).
+    // COMPARTILHAR É GRÁTIS (03/12/26): mostrar o exame ao médico não passa por pedágio de créditos.
+    // Antes cobrava a soma dos escopos (AppSetting `shares`) na criação — a pessoa batia num 402
+    // justo no momento de levar o resultado à consulta. O custo é 0 SEMPRE, independentemente do
+    // que estiver configurado em app_settings (a categoria `shares` virou legado). Nunca 402 aqui.
     const selectedScopes: string[] = Array.isArray(scopes) && scopes.length ? scopes : ['exams'];
-    const shareCost = selectedScopes.reduce((sum: number, k: string) => sum + ((getSettings().shares as Record<string, number>)[k] ?? 0), 0);
-    if (shareCost > 0) {
-      const me = await prisma.user.findUnique({ where: { id: req.userId! }, select: { credits: true } });
-      void logPaywallHit(req.userId!, 'SHARE');
-      if ((me?.credits ?? 0) < shareCost) { res.status(402).json({ error: 'insufficient_credits', message: `Compartilhar custa ${shareCost} créditos.` }); return; }
-      void logPaywallHit(req.userId!, 'SHARE');
-      if (!(await chargeCredits(req.userId!, shareCost, 'share', 'Compartilhamento com médico'))) { res.status(402).json({ error: 'insufficient_credits', message: 'Saldo insuficiente.' }); return; }
-    }
+    const shareCost = 0;
     const share = await prisma.doctorShare.create({ data: { patientId: pid, doctorId: doctor.id, scopes: selectedScopes, convenio: convenio ? String(convenio) : null, creditsCharged: shareCost, examIds: Array.isArray(examIds) ? examIds : [], expiresAt: expiry ?? null } });
 
     // "Meus médicos" (28/10/26): compartilhar também SALVA o médico na lista do paciente.

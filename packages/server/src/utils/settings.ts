@@ -70,9 +70,26 @@ export const DEFAULT_SETTINGS = {
     // 20 chamadas → pack Starter (1k) = 50 extrações ≈ R$ 0,40/exame.
     extractCostCalls: 20,
   },
-  // Custo por escopo ao compartilhar c/ médico. 'sports' (E5.1): contexto esportivo declarado
-  // no portal do médico — OPCIONAL, só entra no custo se o paciente marcar.
-  shares: { exams: 5, evolution: 5, alerts: 3, summary: 5, sports: 3 },
+  // Custo por escopo ao compartilhar c/ médico — LEGADO (03/12/26): compartilhar é GRÁTIS, sempre.
+  // A rota POST /doctor-shares não lê mais esta categoria (custo 0 fixo, nunca 402 por share); os
+  // valores ficam em 0 só para a pré-visualização do app (`/billing/plans`) não prometer cobrança.
+  // Linha antiga no banco com valores > 0 é IGNORADA no loadSettings (embaixo).
+  shares: { exams: 0, evolution: 0, alerts: 0, summary: 0, sports: 0 },
+  // "Novidades do Dr. Exame" (03/12/26) servidas pelo servidor (GET /api/whats-new): o modal mostra
+  // 1× por `id` no app; mudou o conteúdo → troque o `id` e todo mundo vê de novo, sem novo AAB.
+  // É o CONTEÚDO INICIAL em código (default) — nada é inserido em produção; o admin edita criando
+  // a linha `whatsNew` em app_settings com o mesmo formato. `route` só entra se for caminho interno
+  // ("/..."), senão o servidor descarta o campo.
+  whatsNew: {
+    id: '2026-12-01',
+    items: [
+      { title: '🗺️ Panorama da saúde', body: 'Suas 12 áreas de saúde num só lugar, com o que mudou desde o último exame.', route: '/relatorio' },
+      { title: '📓 Diário', body: 'Anote sintomas, sono e como você se sentiu no dia — e veja o padrão ao longo do tempo.', route: '/diario' },
+      { title: '💉 Canetas & Doses', body: 'Acompanhe aplicações da caneta e veja a curva de peso junto com cada dose.', route: '/canetas-doses' },
+      { title: '📤 Receber exame por "Compartilhar"', body: 'No WhatsApp ou no app do laboratório, toque em Compartilhar → Dr. Exame e o PDF entra sozinho.', route: '/exams/create' },
+      { title: '📅 Adicionar ao calendário', body: 'Consultas, exames e lembretes viram evento no calendário do celular em 1 toque.', route: '/lembretes' },
+    ],
+  },
   // Faixas temporais (meses) da análise de exames — classificação atual/recente/histórico/antigo
   // e marcação de "desatualizado" (>staleMonths). Defaults = spec clínica. Admin edita live.
   temporalThresholds: { freshMonths: 6, recentMonths: 12, staleMonths: 12, oldMonths: 36 },
@@ -153,8 +170,11 @@ export async function loadSettings(): Promise<void> {
     const rows = await prisma.appSetting.findMany();
     const next = clone(DEFAULT_SETTINGS);
     for (const r of rows) {
-      // arrays (badges, creditPacks): substitui INTEIRO (merge de array criaria Frankenstein)
-      if (r.key === 'badges' || r.key === 'creditPacks') (next as any)[r.key] = r.value;
+      // `shares` é legado (compartilhar é grátis desde 03/12/26): uma linha antiga com custo > 0
+      // NÃO pode voltar a aparecer como cobrança no app. Ignorada; o default (tudo 0) vale.
+      if (r.key === 'shares') continue;
+      // arrays (badges, creditPacks, whatsNew.items): substitui INTEIRO (merge de array criaria Frankenstein)
+      if (r.key === 'badges' || r.key === 'creditPacks' || r.key === 'whatsNew') (next as any)[r.key] = r.value;
       else if (r.key in next) Object.assign((next as any)[r.key], r.value as object);
     }
     cache = next;

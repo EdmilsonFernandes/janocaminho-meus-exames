@@ -539,6 +539,33 @@ router.get('/abnormal', async (req: AuthedRequest, res, next) => {
   } catch (e) { next(e); }
 });
 
+// NOMES DOS MARCADORES POR EXAME — busca de /exames por dentro do laudo (evolução 03/12, TOUCH).
+// O campo prometia "Buscar exame (TSH, glicose...)" e só casava com título/laboratório. Aqui vai o
+// par (examId, nomes distintos) dos exames EXTRAÍDOS do paciente; o casamento em si (acentos,
+// sinônimos "glicemia"/"HbA1c") é no cliente (web/src/utils/examSearch.ts) — a rota fica fina.
+// `select` explícito: só as 4 colunas que a busca usa (sem value/rawExtraction — payload mínimo).
+router.get('/exam-names', async (req: AuthedRequest, res, next) => {
+  try {
+    const pids = await userPatientIds(req.userId!);
+    const patientId = req.query.patientId ? String(req.query.patientId) : undefined;
+    const pidFilter = patientId && pids.includes(patientId) ? patientId : { in: pids };
+    const rows = await prisma.examItem.findMany({
+      where: { exam: { patientId: pidFilter, status: 'EXTRACTED' } },
+      select: { examId: true, name: true, nameCanonical: true, panel: true },
+      distinct: ['examId', 'name', 'nameCanonical', 'panel'],
+    });
+    const byExam = new Map<string, Set<string>>();
+    for (const r of rows) {
+      const set = byExam.get(r.examId) ?? new Set<string>();
+      for (const n of [r.name, r.nameCanonical, r.panel]) if (n && n.trim()) set.add(n.trim().slice(0, 80));
+      byExam.set(r.examId, set);
+    }
+    res.json({ items: [...byExam].map(([examId, names]) => ({ examId, names: [...names] })) });
+  } catch (e) {
+    next(e);
+  }
+});
+
 // LIST (react-admin)
 router.get('/', async (req: AuthedRequest, res, next) => {
   try {

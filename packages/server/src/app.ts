@@ -40,6 +40,14 @@ import retestRoutes from './routes/retest.routes';
 import bodyCompositionRoutes from './routes/body-composition.routes';
 import hormoneDoseRoutes from './routes/hormone-dose.routes';
 import glp1Routes from './routes/glp1.routes';
+// Plano de evolução (03/12/26): preferências de interface (atalhos fixados, ordem da Home) e
+// "Novidades" servidas pelo servidor — arquivos próprios, cada um com o seu escopo.
+import preferencesRoutes from './routes/preferences.routes';
+import whatsNewRoutes from './routes/whats-new.routes';
+import crossingsRoutes from './routes/crossings.routes';
+import workoutRoutes from './routes/workout.routes';
+import consultLinkRoutes, { publicRouter as consultLinkPublicRouter } from './routes/consult-link.routes';
+import trainerRoutes from './routes/trainer.routes';
 import publicVisitRoutes from './routes/publicVisit.routes';
 import { getPublicCompoundExplanation } from './analysis/compound-explain';
 import { applyPublicSeo, publicSeoFor, isKnownPath, sitemapXml } from './utils/publicSeo';
@@ -180,6 +188,12 @@ app.use('/api/chat', aiLimiter);
 app.use('/api/medications/scan-photo', aiLimiter); // foto→OCR→IA: mesma cesta de IA do chat
 app.use('/api/items/explain', aiLimiter); // explain de analito = chamada de IA (audit #3); só o /explain — GETs de /api/items são leituras baratas de DB
 app.use(/^\/api\/exams\/[^/]+\/detour$/, aiLimiter); // desvio (pedido/receita/comprovante → lista): 1 chamada de IA por documento
+// "Mostrar na consulta" + convite do médico (rotas públicas do plano de evolução): token opaco + PIN,
+// mesma filosofia do share de resumo — rate-limit por IP contra varredura e força bruta do PIN.
+// 60/15 min: a mesma cesta cobre metadados, PIN, ficha e cada laudo aberto — um consultório abrindo
+// vários exames do mesmo link não pode travar no meio da consulta (o PIN em si tem lockout próprio).
+const consultLinkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 60, standardHeaders: true, legacyHeaders: false, skip: skipDev, message: { error: 'Muitas tentativas. Aguarde 15 minutos.' } });
+app.use(['/api/public/consult', '/api/public/doctor-invite'], consultLinkLimiter, consultLinkPublicRouter);
 app.use('/api/', generalLimiter);
 
 app.get('/api/health', async (_req, res) => {
@@ -397,6 +411,12 @@ app.use('/api/measurements', measurementRoutes);
 app.use('/api/daily-logs', dailyLogRoutes);
 app.use('/api/usage', usageRoutes); // medidor de telas (painel Adoção do admin)
 app.use('/api/retest', retestRoutes); // "próximo exame" do paciente (cartão da Home)
+app.use('/api/preferences', preferencesRoutes); // atalhos fixados + "Para você" (plano de evolução 03/12/26)
+app.use('/api/whats-new', whatsNewRoutes); // novidades da versão vindas do servidor
+app.use('/api/crossings', crossingsRoutes); // exames × peso × hábitos (regras determinísticas)
+app.use('/api/workout', workoutRoutes); // check-in de treino + meta semanal
+app.use('/api/consult-links', consultLinkRoutes); // "Mostrar na consulta": links temporários do paciente
+app.use('/api/trainer-summary', trainerRoutes); // resumo de 30 dias para personal/nutri (exames só por opt-in)
 app.use('/api/emergency', emergencyRouter);
 app.use('/api/body-composition', bodyCompositionRoutes);
 app.use('/api/hormone-doses', hormoneDoseRoutes);

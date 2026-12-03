@@ -1,6 +1,7 @@
 // E5 — Portal médico esportivo: escopo opcional 'sports' + leitura do contexto.
-// E5.1: 'sports' é um escopo PAGO opcional (settings shares.sports) — sem ele, NADA esportivo
-// é servido ao médico (gate no endpoint sports-context, espelhando o gate de abas do portal).
+// E5.1: 'sports' é um escopo OPCIONAL — sem ele, NADA esportivo é servido ao médico (gate no
+// endpoint sports-context, espelhando o gate de abas do portal). Desde 03/12/26 nenhum escopo custa
+// créditos (compartilhar é grátis); antes 'sports' era pago (settings shares.sports).
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { api, authHeader, resetDb, createUser, createDoctor } from './helpers';
 import { prisma } from '../src/prisma';
@@ -13,40 +14,41 @@ const sendEmailCalls = () => sendEmailMock.mock.calls.length;
 const lastEmail = () => (sendEmailMock.mock.calls.at(-1)?.[0] ?? undefined) as { to: string; subject: string } | undefined;
 const sendEmailMockClear = () => sendEmailMock.mockClear();
 
-describe('E5.1 — escopo opcional sports (custo parametrizado)', () => {
+describe('E5.1 — escopo opcional sports (compartilhar é grátis desde 03/12/26)', () => {
   beforeEach(async () => { await resetDb(); });
 
-  it('default do settings inclui shares.sports = 3 (editável no admin, sem deploy)', () => {
-    expect((getSettings().shares as Record<string, number>).sports).toBe(3);
+  it('default do settings tem shares.sports = 0 (categoria legado: nenhum escopo custa créditos)', () => {
+    const shares = getSettings().shares as Record<string, number>;
+    expect(shares.sports).toBe(0);
+    expect(Object.values(shares).every((v) => v === 0)).toBe(true);
   });
 
-  it('criar share com escopo sports cobra a parte esportiva (3) junto com exams (5)', async () => {
+  it('criar share com escopo sports guarda o escopo e NÃO cobra nada (antes: exams 5 + sports 3)', async () => {
     const doc = await createDoctorLite();
     const a = await createUser({ credits: 100 });
     const c = await api().post('/api/doctor-shares').set(authHeader(a.token))
       .send({ doctorName: 'Dra. Ana', doctorCrm: doc.crm, doctorUf: 'SP', scopes: ['exams', 'sports'] });
     expect(c.status).toBe(201);
-    expect(c.body.chargedCredits).toBe(8); // exams 5 + sports 3
+    expect(c.body.chargedCredits).toBe(0);
     expect(c.body.share.scopes).toContain('sports');
 
-    // sem o escopo esportivo o custo volta ao valor de antes (regressão de preço)
     const b = await createUser({ credits: 100 });
     const c2 = await api().post('/api/doctor-shares').set(authHeader(b.token))
       .send({ doctorName: 'Dra. Ana', doctorCrm: doc.crm, doctorUf: 'SP', scopes: ['exams'] });
     expect(c2.status).toBe(201);
-    expect(c2.body.chargedCredits).toBe(5);
+    expect(c2.body.chargedCredits).toBe(0);
 
     const after = await prisma.user.findUnique({ where: { id: a.user.id }, select: { credits: true } });
-    expect(after?.credits).toBe(92);
+    expect(after?.credits).toBe(100);
   });
 
-  it('sem créditos p/ a parte esportiva → 402 e share NÃO é criado', async () => {
+  it('com poucos créditos o share com o escopo esportivo é criado do mesmo jeito (nunca 402 por share)', async () => {
     const doc = await createDoctorLite();
-    const u = await createUser({ credits: 5 }); // dá p/ exams mas não exams+sports
+    const u = await createUser({ credits: 5 }); // antes não dava p/ exams+sports → 402
     const r = await api().post('/api/doctor-shares').set(authHeader(u.token))
       .send({ doctorName: 'Dra. Ana', doctorCrm: doc.crm, doctorUf: 'SP', scopes: ['exams', 'sports'] });
-    expect(r.status).toBe(402);
-    expect(await prisma.doctorShare.count()).toBe(0);
+    expect(r.status).toBe(201);
+    expect(await prisma.doctorShare.count()).toBe(1);
     expect(await prisma.user.findUnique({ where: { id: u.user.id }, select: { credits: true } }).then((x) => x?.credits)).toBe(5);
   });
 });

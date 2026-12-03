@@ -23,6 +23,11 @@ import { normalizeUnit, parseNumeric, normalizeKey } from '../utils/normalize';
 import { personalizedTargets as computePersonalizedTargets, type PersonalizedTarget } from './personalized-targets';
 import { computeClinicalIndices, computeBodyRegions, type ClinicalIndexResult, type BodyRegionState } from './clinical-indices';
 import { computeClinicalActions, type ClinicalAction } from './clinical-actions';
+import { getUrgency } from './urgency';
+import {
+  computePillars, healthScoreMood, PCR_MAX_MG_L,
+  type BodyFatInput, type CardioMarkerInput, type HealthPillar, type HealthScoreMood, type PillarsInput,
+} from '@meus-exames/shared';
 // NOTA: trendVerdict canônico vive em @meus-exames/shared (consumido pelo web/vite).
 // O server (Node) não dá require em shared em runtime (shared é TS-source, sem build p/ JS),
 // então espelhamos a lógica aqui. Unificar quando shared ganhar build step (V1).
@@ -183,6 +188,13 @@ export interface CurrentHealthSummary {
   /** Mapa corporal: agregação dos marcadores por região anatômica (nível ok/atencao/
    *  alterado/sem_dados por região — alimenta o BodyMap do dashboard). */
   bodyRegions?: BodyRegionState[];
+  /** Placar honesto (frente SCORE, 03/12/26): o RÓTULO da nota com trava — com valor urgente ou
+   *  importante em aberto nunca aparece "Em ótima forma". Função pura em @meus-exames/shared.
+   *  Sempre preenchido por buildCurrentHealthSummary; opcional no tipo p/ snapshots antigos. */
+  scoreMood?: HealthScoreMood;
+  /** As 4 áreas do placar (Exames · Coração · Corpo · Rotina), cada uma só com dado recente;
+   *  sem dado = no_data (nunca penaliza). [] quando as leituras falharam (o front não desenha). */
+  pillars?: HealthPillar[];
 }
 
 // ───────────────────────── helpers puros ─────────────────────────
@@ -464,6 +476,152 @@ export async function buildMarkerState(patientId: string): Promise<MarkerState[]
   return computeMarkerState(await loadPatientRows(patientId));
 }
 
+// ───────────────────────── Placar honesto: insumos das 4 áreas (frente SCORE, 03/12/26) ─────────────────────────
+
+/** Marcadores cardíaco-metabólicos que entram na área "Coração" (chave → canônicos aceitos). */
+const CARDIO_KEYS: Record<string, string[]> = {
+  LDL: ['LDL'],
+  HDL: ['HDL'],
+  TRIGLICERIDES: ['TRIGLICERIDES'],
+  HEMOGLOBINA_GLICADA: ['HEMOGLOBINA_GLICADA'],
+  GLICEMIA: ['GLICEMIA'],
+  // PCR ultrasensível vem com nomes variados (mesmos aliases do PhenoAge acima).
+  PCR: ['PCR', 'PCR - PROTEINA C REATIVA', 'PROTEINA C REATIVA', 'PROTEINA C REATIVA ULTRASSENSIVEL', 'PCR ULTRASSENSIVEL', 'HS-CRP', 'PROTEINA C REATIVA US'],
+};
+const CARDIO_LABELS: Record<string, string> = { LDL: 'LDL', HDL: 'HDL', TRIGLICERIDES: 'triglicerídeos', HEMOGLOBINA_GLICADA: 'HbA1c', GLICEMIA: 'glicemia', PCR: 'PCR' };
+const OUT_OF_RANGE_FLAGS = new Set(['HIGH', 'LOW', 'ABNORMAL', 'CRITICAL']);
+
+/**
+ * Marcadores cardíaco-metabólicos no shape da área "Coração" (computePillars). PURA.
+ *  - "em faixa" = o laudo NÃO marcou fora (flag/isAbnormal); borderline (priority 'leve') continua em faixa;
+ *  - marcador sem faixa no laudo (LDL é o caso comum) e sem flag → judged=false: não entra na conta
+ *    (contar como "em faixa" seria a mesma falsa calma que o placar está corrigindo);
+ *  - PCR: regra própria (≤ 10 mg/L em faixa), com unidade normalizada (mg/dL → ×10);
+ *  - não-HDL vem dos índices calculados (precisa de colesterol total + HDL).
+ */
+export function cardioMarkerInputs(markers: MarkerState[], indices: ClinicalIndexResult[]): CardioMarkerInput[] {
+  const byCanon = new Map<string, MarkerState>();
+  for (const m of markers) if (!m.latest.stale) byCanon.set(m.nameCanonical, m);
+  const out: CardioMarkerInput[] = [];
+  for (const [key, aliases] of Object.entries(CARDIO_KEYS)) {
+    const m = aliases.map((a) => byCanon.get(a)).find((x): x is MarkerState => !!x);
+    if (!m) continue;
+    const at = m.latest.performedAt;
+    if (key === 'PCR') {
+      const v = m.latest.valueNumeric;
+      if (v == null) continue;
+      const mgL = (m.unit ?? '').toLowerCase().includes('/dl') ? v * 10 : v;
+      out.push({ key, label: CARDIO_LABELS[key], value: mgL, outOfRange: mgL > PCR_MAX_MG_L, judged: true, at });
+      continue;
+    }
+    const flagged = m.isAbnormal || OUT_OF_RANGE_FLAGS.has((m.flag || '').toUpperCase());
+    const hasRef = m.refLow != null || m.refHigh != null || !!m.refText;
+    out.push({ key, label: CARDIO_LABELS[key], value: m.latest.valueNumeric, outOfRange: flagged, judged: flagged || hasRef, at });
+  }
+  const nonHdl = indices.find((i) => i.key === 'non_hdl');
+  if (nonHdl) {
+    const total = byCanon.get('COLESTEROL_TOTAL');
+    const hdl = byCanon.get('HDL');
+    const at = [total?.latest.performedAt ?? null, hdl?.latest.performedAt ?? null].reduce<Date | null>(
+      (acc, d) => (d && (!acc || d > acc) ? d : acc), null);
+    out.push({ key: 'non_hdl', label: 'não-HDL', value: nonHdl.value, outOfRange: nonHdl.level !== 'bom', judged: true, at });
+  }
+  return out;
+}
+
+/** Faixa [min, max] vinda do JSON `ranges` da bioimpedância (o aparelho imprime por chave). */
+const rangePair = (v: unknown): [number, number] | null =>
+  Array.isArray(v) && v.length === 2 && typeof v[0] === 'number' && typeof v[1] === 'number' && Number.isFinite(v[0]) && Number.isFinite(v[1]) && v[1] > v[0]
+    ? [v[0], v[1]]
+    : null;
+
+// Formas das linhas lidas abaixo (select explícito — o tipo segue o `select`, não o modelo inteiro).
+type PatientRow = { heightCm: number | null; dateOfBirth: Date | null; gender: string | null };
+type WeightRow = { value: number; measuredAt: Date };
+type BpRow = { value: number; valueSecondary: number | null; measuredAt: Date };
+type ActivityRow = { type: string; value: number; measuredAt: Date };
+type BodyCompRow = { measuredAt: Date; weightKg: number | null; heightCm: number | null; bodyFatPct: number | null; fatMassKg: number | null; ranges: unknown };
+
+/**
+ * Leituras de banco das áreas Coração (pressão), Corpo (peso/altura/bioimpedância) e Rotina
+ * (sono/passos). `select` explícito em toda query; CADA consulta com o seu próprio try/catch —
+ * uma falha (ex.: tabela ausente em produção antes da migration) zera só aquela leitura, que vira
+ * "sem dados" no pilar. Nunca lança.
+ */
+export async function loadPillarsExtra(patientId: string): Promise<Pick<PillarsInput, 'heart' | 'body' | 'routine'>> {
+  const now = Date.now();
+  const daysAgo = (n: number) => new Date(now - n * 86_400_000);
+  /** Uma consulta, um try/catch: falhou → o fallback; nunca lança. */
+  const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => {
+    try { return await fn(); } catch { return fallback; }
+  };
+  const [patient, weight, bp, activity, bodyComp] = await Promise.all([
+    safe<PatientRow | null>(() => prisma.patient.findUnique({ where: { id: patientId }, select: { heightCm: true, dateOfBirth: true, gender: true } }), null),
+    safe<WeightRow | null>(() => prisma.measurement.findFirst({ where: { patientId, type: 'WEIGHT' }, orderBy: { measuredAt: 'desc' }, select: { value: true, measuredAt: true } }), null),
+    // value = sistólica, valueSecondary = diastólica (convenção do front Measurements.tsx/panorama).
+    safe<BpRow[]>(() => prisma.measurement.findMany({
+      where: { patientId, type: 'BLOOD_PRESSURE', valueSecondary: { not: null }, measuredAt: { gte: daysAgo(180) } },
+      orderBy: { measuredAt: 'desc' }, take: 60, select: { value: true, valueSecondary: true, measuredAt: true },
+    }), []),
+    safe<ActivityRow[]>(() => prisma.measurement.findMany({
+      where: { patientId, type: { in: ['SLEEP_MINUTES', 'STEPS'] }, measuredAt: { gte: daysAgo(30) } },
+      select: { type: true, value: true, measuredAt: true },
+    }), []),
+    safe<BodyCompRow | null>(() => prisma.bodyComposition.findFirst({
+      where: { patientId, measuredAt: { gte: daysAgo(180) } }, orderBy: { measuredAt: 'desc' },
+      select: { measuredAt: true, weightKg: true, heightCm: true, bodyFatPct: true, fatMassKg: true, ranges: true },
+    }), null),
+  ]);
+
+  const ageYears = patient?.dateOfBirth ? Math.floor((now - new Date(patient.dateOfBirth).getTime()) / (365.25 * 86400000)) : null;
+  // Peso mais recente entre a medição e a bioimpedância (a avaliação do aparelho também pesa).
+  const weightRow = bodyComp?.weightKg != null && (!weight || bodyComp.measuredAt > weight.measuredAt)
+    ? { value: bodyComp.weightKg, at: bodyComp.measuredAt }
+    : weight ? { value: weight.value, at: weight.measuredAt } : null;
+  // Gordura corporal: faixa impressa do aparelho (bodyFatPct, ou fatMassKg quando é o que o laudo
+  // traz) e, na falta dela, a referência por sexo/idade que a tela de composição corporal mostra.
+  let bodyFat: BodyFatInput | null = null;
+  if (bodyComp) {
+    const ranges = bodyComp.ranges && typeof bodyComp.ranges === 'object' && !Array.isArray(bodyComp.ranges)
+      ? (bodyComp.ranges as Record<string, unknown>) : null;
+    const ownPct = rangePair(ranges?.bodyFatPct);
+    let ref: { low: number; high: number } | null = ownPct ? { low: ownPct[0], high: ownPct[1] } : null;
+    if (!ref && bodyComp.bodyFatPct != null) {
+      try {
+        const { bodyFatReference } = await import('../bodycomp/inbody-qr');
+        ref = bodyFatReference(patient?.gender, ageYears);
+      } catch { ref = null; }
+    }
+    if (bodyComp.bodyFatPct != null && ref) {
+      const pct = Math.round(bodyComp.bodyFatPct * 10) / 10;
+      bodyFat = { pct, inRange: pct >= ref.low && pct <= ref.high, at: bodyComp.measuredAt, rangeOwner: ownPct ? 'faixa do aparelho' : 'referência por sexo e idade' };
+    } else {
+      const ownKg = rangePair(ranges?.fatMassKg);
+      if (ownKg && bodyComp.fatMassKg != null) {
+        const w = bodyComp.weightKg ?? weight?.value ?? null;
+        bodyFat = {
+          pct: w ? Math.round((bodyComp.fatMassKg / w) * 1000) / 10 : null,
+          inRange: bodyComp.fatMassKg >= ownKg[0] && bodyComp.fatMassKg <= ownKg[1],
+          at: bodyComp.measuredAt, rangeOwner: 'faixa do aparelho',
+        };
+      }
+    }
+  }
+
+  return {
+    heart: {
+      bloodPressure: bp
+        .filter((r) => r.valueSecondary != null && r.value > 0 && r.valueSecondary > 0)
+        .map((r) => ({ systolic: r.value, diastolic: r.valueSecondary as number, at: r.measuredAt })),
+    },
+    body: { ageYears, heightCm: patient?.heightCm ?? bodyComp?.heightCm ?? null, weight: weightRow, bodyFat },
+    routine: {
+      sleepMinutes: activity.filter((r) => r.type === 'SLEEP_MINUTES').map((r) => ({ value: r.value, at: r.measuredAt })),
+      steps: activity.filter((r) => r.type === 'STEPS').map((r) => ({ value: r.value, at: r.measuredAt })),
+    },
+  };
+}
+
 /** Layer 2 — snapshot do estado atual do paciente (roll-up do Layer 1). */
 export async function buildCurrentHealthSummary(patientId: string, opts?: { includeStale?: boolean }): Promise<CurrentHealthSummary> {
   const allMarkers = await buildMarkerState(patientId);
@@ -743,6 +901,32 @@ export async function buildCurrentHealthSummary(patientId: string, opts?: { incl
         : { status: 'no_data', missing: ['firstExam', 'weight', 'bloodPressure'] },
   };
 
+  // ── PLACAR HONESTO (frente SCORE, 03/12/26) ───────────────────────────────────────────
+  // `score` acima NÃO muda (conquistas, comemorações e o histórico de quem já usa dependem dele).
+  // Entram o RÓTULO com trava (nunca "Em ótima forma" com valor urgente/importante em aberto) e as
+  // 4 áreas. Urgência = analysis/urgency.ts sobre o MESMO conjunto que gerou a nota. Falha nas
+  // leituras → pillars = [] (o front não desenha); o resumo em si nunca cai por causa disso.
+  const urgencyLevels = markers.map((m) => getUrgency([{ nameCanonical: m.nameCanonical, valueNumeric: m.latest.valueNumeric, refLow: m.refLow, refHigh: m.refHigh }]));
+  const scoreMood: HealthScoreMood = healthScoreMood(score, {
+    importante: byPriority.importante,
+    moderada: byPriority.moderada,
+    leve: byPriority.leve,
+    urgent: urgencyLevels.filter((l) => l === 'CRITICO' || l === 'ATENCAO').length,
+    critical: urgencyLevels.filter((l) => l === 'CRITICO').length,
+  });
+  let pillars: HealthPillar[] = [];
+  try {
+    const extra = await loadPillarsExtra(patientId);
+    const latestExamAt = markers.reduce<Date | null>(
+      (acc, m) => (m.latest.performedAt && (!acc || m.latest.performedAt > acc) ? m.latest.performedAt : acc), null);
+    pillars = computePillars({
+      exams: { score, latestAt: latestExamAt },
+      heart: { markers: cardioMarkerInputs(markers, clinicalIndices), bloodPressure: extra.heart?.bloodPressure },
+      body: extra.body,
+      routine: extra.routine,
+    });
+  } catch { pillars = []; }
+
   return {
     patientId,
     generatedAt: new Date(),
@@ -775,6 +959,8 @@ export async function buildCurrentHealthSummary(patientId: string, opts?: { incl
     // mais recente; antigos viram tendência/contexto. Computado do MESMO conjunto `markers`
     // (com fallback includeStale) p/ o snapshot nunca se contradizer.
     recency: splitByRecency(markers),
+    scoreMood,
+    pillars,
   };
 }
 

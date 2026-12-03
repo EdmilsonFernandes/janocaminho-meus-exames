@@ -14,6 +14,7 @@ import { Router } from 'express';
 import { requireAuth, AuthedRequest, userPatientIds } from '../middleware/auth';
 import { getCachedPanorama } from '../analysis/hs-cache';
 import { buildPanorama, hasUnavailableArea } from '../analysis/panorama';
+import { isStoryLens, loadStory } from '../analysis/story';
 
 const router = Router();
 router.use(requireAuth);
@@ -29,6 +30,25 @@ router.get('/:id/panorama', async (req: AuthedRequest, res, next) => {
       return { body: JSON.stringify(panorama), cacheable: !hasUnavailableArea(panorama) };
     });
     res.type('json').send(body);
+  } catch (e) { next(e); }
+});
+
+/**
+ * GET /api/patients/:id/story?lens=week|month|year — "História da saúde" em 3 lentes (03/12/26).
+ * Contrato e regras: analysis/story.ts (cabeçalho do arquivo). Mesma posse do panorama (não dono → 403).
+ * - `lens` ausente = week; valor fora de week|month|year → 400.
+ * - Lente sem dado mínimo NÃO é erro: 200 com `available: false` + motivo + o convite que resolve.
+ * - Determinístico e grátis (sem IA, sem crédito). O mês reaproveita o cache de 5 min do panorama
+ *   para o "o que mudou"; não há cache próprio (cada lente é barata e o app pede uma por vez).
+ */
+router.get('/:id/story', async (req: AuthedRequest, res, next) => {
+  try {
+    const pids = await userPatientIds(req.userId!);
+    const id = String(req.params.id);
+    if (!pids.includes(id)) { res.status(403).json({ error: 'Paciente não pertence ao usuário' }); return; }
+    const lens = String(req.query.lens ?? 'week');
+    if (!isStoryLens(lens)) { res.status(400).json({ error: 'Lente inválida: use week, month ou year' }); return; }
+    res.json(await loadStory(id, lens));
   } catch (e) { next(e); }
 });
 

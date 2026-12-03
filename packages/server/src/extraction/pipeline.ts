@@ -23,6 +23,7 @@ import { sendNudgeEmail } from '../utils/nudgeMail';
 import { notifyNewExamShares } from './share-notify';
 import { ageBandAt, applyPediatricRange, type AgeBand } from '../analysis/pediatric-ranges';
 import { markCollectedFromExtractedExam } from '../utils/collectionChecklist';
+import { notifyExamCrossInsight } from '../analysis/cross-insights';
 
 interface ItemRow {
   panel: string | null;
@@ -458,6 +459,13 @@ async function runExtractionOnce(examId: string): Promise<void> {
         const pushTitle = isDependent ? `${firstName}: exame lido 🧬` : 'Seu exame foi lido 🧬';
         const pushBody = `${firstName}, "${title}" está pronto — ${items.length} valores analisados. Toque pra ver o que mudou.`;
         await sendPushToUser(patient.ownerId, pushTitle, pushBody, { type: 'exam_ready', examId: String(examId), patientId: exam.patientId }).catch((e) => console.error('[extraction] push exam_ready falhou:', e?.message));
+        // CRUZAMENTOS LABORATORIAIS (03/12/26): as 7 regras clínicas determinísticas (FIB-4, HOMA-IR,
+        // ApoB, creatinina vs. cistatina…) existiam mas ninguém as chamava. Avaliam os itens recém-gravados
+        // e avisam 1× por assinatura (mesmo resultado de novo = silêncio). Fire-and-forget com catch:
+        // nunca derruba a extração nem o aviso de "exame lido" acima.
+        void notifyExamCrossInsight(patient.ownerId, String(examId))
+          .then((sent) => { if (sent) console.log(`[extraction] cruzamento clínico avisado no exame ${examId}`); })
+          .catch((e: any) => console.error('[extraction] cross-insight falhou:', e?.message));
         if (patient.phone) await sendWhatsAppExamReady(patient.phone, { name: firstName, exam: title, count: items.length });
         // §4 (spec teleconsulta): share POR-EXAME congela o recorte — exame novo não entra
         // sozinho. Pergunta ao paciente (1 toque adiciona só este exame ao share). Share

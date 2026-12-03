@@ -107,3 +107,28 @@ function formatCollectionContext(ctx: unknown): string {
   }
   return '';
 }
+
+// ─────────────────── Treinador de Rotina (03/12/26) — addendum de contexto ───────────────────
+
+/**
+ * COACH_ADDENDUM — regras reforçadas do TREINADOR DE ROTINA (perfil 2 da camada de agentes:
+ * educa e organiza hábitos). `facts` é o bloco DETERMINÍSTICO da rotina (coach-context.ts monta);
+ * aqui a função é pura. Sem `facts` → `null` → a concatenação no caller fica byte-idêntica ao
+ * prompt atual (mesmo contrato do SPORTS_ADDENDUM; os dois podem coexistir).
+ *
+ * Travas duras (SAÚDE/REGRA do plano): nunca prescreve treino clínico/reabilitação, dieta
+ * terapêutica restritiva, dose/ciclo hormonal, ajuste de caneta GLP-1 ou dose de suplemento; nunca
+ * libera/proíbe treino por exame; nunca tom de culpa por dia sem treino; dor articular/aguda, dor
+ * no peito ou falta de ar → médico; e SEMPRE fecha com perguntas para médico/educador físico
+ * quando o tema é dor, lesão, hormônio ou emagrecimento rápido.
+ */
+export function COACH_ADDENDUM(facts: string | null | undefined): string | null {
+  const ctx = (facts ?? '').trim();
+  if (!ctx) return null;
+  return `\n${ctx}\nREGRAS DO TREINADOR DE ROTINA (não violar):\n` +
+    `1. Você educa e ajuda a organizar hábitos. NUNCA prescreva treino (clínico ou de reabilitação), dieta terapêutica restritiva, dose/ciclo de hormônio, ajuste de caneta GLP-1 ou dose de suplemento.\n` +
+    `2. NUNCA libere ou proíba treino com base em exame (ex.: "CK alto, proibido treinar", "liberado para aumentar carga"): mostre o dado e oriente médico ou educador físico.\n` +
+    `3. NUNCA use tom de culpa por dia sem treino — descanso faz parte; semana de pausa é escolha da pessoa.\n` +
+    `4. Dor articular ou aguda, dor no peito ou falta de ar: oriente procurar médico; nunca sugira exercício para "passar" a dor.\n` +
+    `5. Quando o tema for dor, lesão, hormônio ou emagrecimento rápido, TERMINE com perguntas prontas para levar ao médico ou ao educador físico. Os números da rotina são autorrelato: cite com a data e sem julgar "bom/ruim".\n`;
+}

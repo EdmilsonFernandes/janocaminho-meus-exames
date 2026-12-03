@@ -7,6 +7,7 @@ import { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { prisma } from '../prisma';
 import { requireAuth, AuthedRequest } from '../middleware/auth';
+import { isUsefulScreen } from '../utils/homePrefs';
 
 const router = Router();
 router.use(requireAuth);
@@ -89,6 +90,35 @@ router.post('/screens', async (req: AuthedRequest, res, next) => {
       } catch { /* tabela ainda não migrada (drift): o agregado acima já foi salvo */ }
     }
     res.json({ ok: true, saved: merged.size, savedEvents });
+  } catch (e) { next(e); }
+});
+
+// GET /api/usage/my-shortcuts (plano de evolução, 03/12/26) — atalhos da PRÓPRIA conta: as até 8
+// telas mais abertas em 30 dias (screen_views) e as até 6 mais recentes (screen_events). Só o
+// próprio login (userId do token); fora a Home, login, admin e avisos — não é rota de atalho.
+router.get('/my-shortcuts', async (req: AuthedRequest, res, next) => {
+  try {
+    const since30 = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    const [views, events] = await Promise.all([
+      prisma.screenView.findMany({ where: { userId: req.userId!, day: { gte: brDay(since30) } }, select: { screen: true, views: true }, take: 1000 }),
+      // tabela nova (30/11): sem ela no banco, "recent" fica vazio — o endpoint nunca dá 500
+      prisma.screenEvent.findMany({ where: { userId: req.userId!, enteredAt: { gte: since30 } }, select: { screen: true, enteredAt: true }, orderBy: { enteredAt: 'desc' }, take: 1000 }).catch(() => []),
+    ]);
+    const sum = new Map<string, number>();
+    for (const v of views) if (isUsefulScreen(v.screen)) sum.set(v.screen, (sum.get(v.screen) ?? 0) + v.views);
+    const top = [...sum.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 8)
+      .map(([screen, n]) => ({ screen, views: n }));
+    const seen = new Set<string>();
+    const recent: Array<{ screen: string; lastAt: string }> = [];
+    for (const e of events) {
+      if (!isUsefulScreen(e.screen) || seen.has(e.screen)) continue;
+      seen.add(e.screen);
+      recent.push({ screen: e.screen, lastAt: e.enteredAt.toISOString() });
+      if (recent.length >= 6) break;
+    }
+    res.json({ top, recent });
   } catch (e) { next(e); }
 });
 

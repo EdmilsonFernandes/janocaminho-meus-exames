@@ -23,6 +23,7 @@ import { invalidateHealthSummary } from '../analysis/hs-cache';
 import { buildCurrentHealthSummary } from '../analysis/health-state';
 import { buildExamNarration } from '../utils/examNarration';
 import { buildExamReportPdf } from '../utils/examPdf';
+import { examCrossInsights } from '../analysis/cross-insights';
 import { logPaywallHit } from '../utils/paywall';
 
 const router = Router();
@@ -706,6 +707,56 @@ router.post('/:id/attest', async (req: AuthedRequest, res, next) => {
       data: { rawExtraction: { ...raw, nameAttested: true, nameAttestedAt: new Date().toISOString() } },
     });
     res.json({ ok: true });
+  } catch (e) {
+    next(e);
+  }
+});
+
+// CRUZAMENTOS LABORATORIAIS (03/12/26) — GET /:id/cross-insights, só o DONO do exame.
+// As 7 regras clínicas determinísticas (analysis/cross-insights.ts: FIB-4, HOMA-IR, ApoB vs. LDL,
+// creatinina vs. cistatina, ferritina inflamatória, músculo vs. fígado, viscosidade/TRT) sobre os
+// itens salvos, com o contexto do paciente (idade, sexo, reposição hormonal declarada). Zero IA.
+// Contrato da tela: { items: CrossInsightItem[] }. Nunca 500: exame sem itens, sem cruzamento ou
+// com falha de leitura → items: [] (a tela simplesmente não mostra a folha).
+router.get('/:id/cross-insights', async (req: AuthedRequest, res) => {
+  try {
+    const exam = await loadOwnedExam(req, res, req.params.id);
+    if (!exam) return; // 404 já escrito (exame alheio ou inexistente — mesmo guard dos outros GET)
+    const items = await examCrossInsights(exam.id);
+    res.json({ items });
+  } catch (e: any) {
+    console.error('[exams] cross-insights falhou:', e?.message);
+    res.json({ items: [] });
+  }
+});
+
+// TREINUOU PESADO ANTES DA COLETA? (03/12/26, frente FIT) — PATCH /:id/collection-training, só o
+// DONO do exame. Corpo { value: 'yes' | 'no' | 'dont_know' | null } → Exam.collectionTraining.
+// É CONTEXTO educativo (CK/TGO/creatinina sobem com exercício intenso): nunca esconde alerta nem
+// normaliza valor alterado. Coluna aditiva: sem ela no banco → 503 (a tela segue sem a pergunta).
+const COLLECTION_TRAINING_VALUES = new Set(['yes', 'no', 'dont_know']);
+router.patch('/:id/collection-training', async (req: AuthedRequest, res, next) => {
+  try {
+    const pids = await userPatientIds(req.userId!);
+    const exam = await prisma.exam.findUnique({ where: { id: String(req.params.id) }, select: { id: true, patientId: true } });
+    if (!exam || !pids.includes(exam.patientId)) {
+      res.status(404).json({ error: 'Exame não encontrado' });
+      return;
+    }
+    const raw = (req.body ?? {}) as { value?: unknown };
+    const value = raw.value === undefined ? null : raw.value;
+    if (value !== null && !(typeof value === 'string' && COLLECTION_TRAINING_VALUES.has(value))) {
+      res.status(400).json({ error: 'value deve ser yes, no, dont_know ou null.' });
+      return;
+    }
+    try {
+      await prisma.exam.update({ where: { id: exam.id }, data: { collectionTraining: value } });
+    } catch (e: any) {
+      if (e?.code !== 'P2022') throw e;
+      res.status(503).json({ code: 'FIELD_UNAVAILABLE', error: 'Este campo ainda não está disponível. Tente mais tarde.' });
+      return;
+    }
+    res.json({ ok: true, collectionTraining: value });
   } catch (e) {
     next(e);
   }

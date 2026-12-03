@@ -68,3 +68,74 @@ describe('Admin /feature-usage — retenção de 30 dias (presence.d30)', () => 
     expect(r.body.presence.d30).toEqual({ total: 0, voltou: 0 });
   });
 });
+
+// RETENÇÃO MEDIDA CERTO (03/12/26) — "voltou" é ATIVIDADE no dia-alvo, não só login.
+// O app renova a sessão sozinho (token deslizante), então quem volta todo dia pelo celular nunca
+// gera LOGIN_SUCCESS e ficava fora da conta. Contam agora: screen_views (por dia de São Paulo),
+// screen_events (com hora exata) e o login.
+describe('Admin /feature-usage — D1/D7/D30 contam atividade (app renova a sessão sozinho)', () => {
+  /** Dia de São Paulo (YYYY-MM-DD) de um instante. */
+  const brDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  const cadastroHaDias = async (userId: string, n: number) => prisma.user.update({ where: { id: userId }, data: { createdAt: diasAtras(n) } });
+  const view = (userId: string, at: Date, screen = '/evolucao') =>
+    prisma.screenView.create({ data: { userId, screen, day: brDay(at) }, select: { id: true } });
+  const evento = (userId: string, at: Date) =>
+    prisma.screenEvent.create({ data: { userId, sessionId: 'sess-test-1', screen: '/relatorio', enteredAt: at, durationMs: 1200 }, select: { id: true } });
+
+  it('quem só tem screen_views no dia-alvo (nenhum login) conta como "voltou" em D30', async () => {
+    await resetDb();
+    // Sem push de login: só abriu telas 10 dias depois do cadastro (sessão renovada sozinha).
+    const soView = await createUser();
+    await cadastroHaDias(soView.user.id, 60);
+    await view(soView.user.id, diasAtras(50));
+    // Nunca abriu nada depois do cadastro.
+    const sumiu = await createUser();
+    await cadastroHaDias(sumiu.user.id, 60);
+    const admin = await createAdmin();
+    const r = await api().get('/api/admin/feature-usage').set(authHeader(admin.token));
+    expect(r.body.presence.d30).toEqual({ total: 2, voltou: 1 });
+    expect(r.body.presence.d7).toEqual({ total: 0, voltou: 0 }); // cadastros de 60 dias ficam fora do D7
+  });
+
+  it('abertura no DIA DO CADASTRO não é retorno (é a própria sessão de cadastro); o dia seguinte é', async () => {
+    await resetDb();
+    const admin = await createAdmin();
+    // Cadastro às 10h de São Paulo; abriu o app no mesmo dia e no dia seguinte → D1 conta 1.
+    const base = diasAtras(5);
+    const voltouAmanha = await createUser();
+    await prisma.user.update({ where: { id: voltouAmanha.user.id }, data: { createdAt: base } });
+    await view(voltouAmanha.user.id, base); // dia +0
+    await view(voltouAmanha.user.id, new Date(base.getTime() + 30 * 3600_000)); // dia +1 (dentro de 20h–48h)
+    // Só abriu no dia do cadastro, nunca mais.
+    const soNoDia0 = await createUser();
+    await prisma.user.update({ where: { id: soNoDia0.user.id }, data: { createdAt: base } });
+    await view(soNoDia0.user.id, base, '/exams');
+    const r = await api().get('/api/admin/feature-usage').set(authHeader(admin.token));
+    expect(r.body.presence.d1).toEqual({ total: 2, voltou: 1 });
+  });
+
+  it('screen_events (hora exata) também conta, respeitando a janela', async () => {
+    await resetDb();
+    const base = diasAtras(5);
+    const u = await createUser();
+    await prisma.user.update({ where: { id: u.user.id }, data: { createdAt: base } });
+    // Atividade 30h depois do cadastro: dentro de 20h–48h (D1) e de 24h–8d (D7).
+    await evento(u.user.id, new Date(base.getTime() + 30 * 3600_000));
+    const fora = await createUser();
+    await prisma.user.update({ where: { id: fora.user.id }, data: { createdAt: base } });
+    await evento(fora.user.id, new Date(base.getTime() + 2 * 3600_000)); // 2h depois: ainda é a 1ª sessão
+    const admin = await createAdmin();
+    const r = await api().get('/api/admin/feature-usage').set(authHeader(admin.token));
+    expect(r.body.presence.d1).toEqual({ total: 2, voltou: 1 });
+    expect(r.body.presence.d7).toEqual({ total: 2, voltou: 1 });
+  });
+
+  it('login continua contando como antes (regressão do teste original)', async () => {
+    await resetDb();
+    const voltou = await createUser();
+    await cadastroDe(voltou.user.id, 60, 10);
+    const admin = await createAdmin();
+    const r = await api().get('/api/admin/feature-usage').set(authHeader(admin.token));
+    expect(r.body.presence.d30).toEqual({ total: 1, voltou: 1 });
+  });
+});
