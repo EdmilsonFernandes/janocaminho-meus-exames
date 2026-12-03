@@ -1,0 +1,5 @@
+• Home personalizada: fixe até 4 atalhos favoritos e veja "Para você" pelo seu momento.
+• Canetas & Doses 2.0: evidência clínica (NEJM), menu Editar/Trocar/Cancelar, dose flexível e mapa corporal anatômico.
+• Cruzamentos de saúde: exames, peso, bioimpedância, canetas e hábitos conectados (sem IA).
+• Novas telas: "Preparar consulta", "Mostrar na consulta" (QR + PIN) e check-in de treino.
+• Dia a dia mais rápido: peso em 2 toques, "Tomei agora" nos remédios e busca por marcador.
