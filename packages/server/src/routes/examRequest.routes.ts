@@ -106,8 +106,9 @@ async function createExamRequest(opts: {
   });
   // sendPushToUser salva a Notification in-app (type 'info' via data.type) E dispara FCM.
   // AWAIT: a notificação precisa existir quando o request retorna (contrato §3e).
+  // patientId: o toque abre a agenda já no paciente do pedido (pode ser um dependente).
   await sendPushToUser(patient.ownerId, 'Pedido do médico', title, {
-    type: 'info', examRequestId: er.id, ...(reminderId ? { reminderId } : {}),
+    type: 'info', examRequestId: er.id, patientId, ...(reminderId ? { reminderId } : {}),
   }).catch(() => { /* push best-effort — o pedido já foi criado */ });
   await audit('EXAM_REQUEST_CREATE', req, {
     actorType: 'DOCTOR', actorId: doctorId,

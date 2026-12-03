@@ -128,8 +128,9 @@ doctorRouter.post('/patients/:patientId/checklist', requireDoctor, async (req: a
       },
     }).catch(() => { /* best-effort: checklist vive sem o lembrete */ });
 
-    // Push imediato neutro (sendPushToUser também grava a notificação in-app).
-    await sendPushToUser(patient.ownerId, 'Plano de coleta', 'Você tem exames para coletar — toque para ver', { type: 'collection_checklist' })
+    // Push imediato neutro (sendPushToUser também grava a notificação in-app). patientId: o toque
+    // abre a agenda já no paciente do plano de coleta.
+    await sendPushToUser(patient.ownerId, 'Plano de coleta', 'Você tem exames para coletar — toque para ver', { type: 'collection_checklist', patientId: patient.id })
       .catch((e: any) => console.error('[checklist] push criação falhou:', e?.message));
 
     res.status(201).json({ item: serialize(item) });

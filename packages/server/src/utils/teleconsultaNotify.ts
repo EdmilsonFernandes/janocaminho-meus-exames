@@ -73,11 +73,12 @@ export async function notifyTeleconsultaRefunded(
   const patientName = patient?.fullName || user?.name || 'paciente';
   const doctorName = doctor?.name || null;
 
+  // teleconsulta_update (não "teleconsulta"): aviso SOBRE a consulta, não é chamada — não toca campainha.
   await sendPushToUser(
     reminder.ownerId,
     '💸 Estorno realizado',
     `${value} da sua consulta de ${when} voltou pro PIX${feeNote} — pode levar até 2 dias úteis conforme seu banco.`,
-    { type: 'teleconsulta', reminderId: reminder.id },
+    { type: 'teleconsulta_update', reminderId: reminder.id },
   ).catch((e: unknown) => console.error('[teleconsulta-notify] push estorno falhou:', (e as Error)?.message));
 
   const mailHtml = (toName: string, roleNote: string) => emailTemplate({
@@ -135,11 +136,12 @@ export async function notifyTeleconsultaNotHeld(
   const doctorName = doctor?.name || null;
 
   // ── Push (paciente — Android) ───────────────────────────────────────────────
+  // teleconsulta_update (não "teleconsulta"): aviso SOBRE a consulta, não é chamada — não toca campainha.
   await sendPushToUser(
     reminder.ownerId,
     subjectFor(info.outcome),
     `${reason} Agendada p/ ${when}. Fale com ${doctorName ? `Dr. ${doctorName.replace(/^Dr\.?\s*/i, '')}` : 'seu médico'} para reagendar.`,
-    { type: 'teleconsulta', reminderId: reminder.id },
+    { type: 'teleconsulta_update', reminderId: reminder.id },
   ).catch((e: unknown) => console.error('[teleconsulta-notify] push falhou:', (e as Error)?.message));
 
   // ── E-mail (ambos — web é o canal do portal médico) ─────────────────────────

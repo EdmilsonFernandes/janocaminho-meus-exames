@@ -1,5 +1,6 @@
 import { config } from '../config';
 import { prisma } from '../prisma';
+import { stampNotificationData } from '@meus-exames/shared';
 
 /** Tópico Firebase dos nudges de saúde (criar no console Firebase com este nome). */
 export const PUSH_TOPIC = 'dr_exame_nudges';
@@ -61,16 +62,21 @@ export async function sendPush(tokens: string[], title: string, body: string, da
   }
 }
 
-/** Dispara push para todos os dispositivos de um usuário + SALVA como notificação in-app. */
+/** Dispara push para todos os dispositivos de um usuário + SALVA como notificação in-app.
+ *
+ *  O destino do toque (`route`) é carimbado AQUI, uma única vez, para tudo que passa por esta função
+ *  (03/12/26): a notificação gravada e o push levam a mesma rota, e também em `link` para os app já
+ *  instalados, que só liam esse nome. Ver `stampNotificationData` (pacote shared). */
 export async function sendPushToUser(userId: string, title: string, body: string, data?: Record<string, string>): Promise<void> {
   // Salva como notificação in-app (aparece na central do app, independente do push chegar ou não).
   // Persiste o payload `data` inteiro (reminderId/offset/examId...) — a central e o dedup dependem disso.
+  const payload = stampNotificationData(data);
   try {
-    await prisma.notification.create({ data: { userId, type: data?.type || 'push', title, body, data: data ?? undefined } });
+    await prisma.notification.create({ data: { userId, type: payload.type, title, body, data: payload } });
   } catch { /* não bloqueia o push se falhar */ }
   const tokens = await prisma.deviceToken.findMany({ where: { userId }, select: { token: true } });
   if (!tokens.length) console.warn(`[push] sem device token p/ usuário ${userId} — push NÃO enviado (só notificação in-app). O app precisa registrar o token FCM no login.`);
-  await sendPush(tokens.map((t) => t.token), title, body, data);
+  await sendPush(tokens.map((t) => t.token), title, body, payload);
 }
 
 /** Inscreve tokens num tópico (best-effort — só ativa com Firebase Admin configurado). */

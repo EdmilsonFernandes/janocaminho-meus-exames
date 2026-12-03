@@ -277,7 +277,8 @@ router.get('/:id/join', requireJoinIdentity, async (req: JoinRequest, res, next)
     // WhatsApp-style: médico entrou → push pro paciente "está te chamando"
     if (role === 'doctor') {
       const docName = req.joinName?.replace(/^Dr\.\s*/, '') || 'seu médico';
-      void sendPushToUser(reminder.ownerId, `📞 ${docName} está te chamando`, 'Toque para atender a teleconsulta agora.', { type: 'teleconsulta', reminderId: reminder.id }).catch(() => {});
+      // call:'1' = É chamada (o médico está chamando): único caso em que o celular toca campainha.
+      void sendPushToUser(reminder.ownerId, `📞 ${docName} está te chamando`, 'Toque para atender a teleconsulta agora.', { type: 'teleconsulta', reminderId: reminder.id, call: '1' }).catch(() => {});
     }
     // §5 dono (26/10): relógio da ausência p/ o client desenhar o countdown ("Paciente
     // ausente — encerra em Xmin" / "Médico ainda não chegou"). Deadline do SERVER — o
@@ -500,7 +501,9 @@ router.post('/:id/end', requireJoinIdentity, async (req: JoinRequest, res, next)
     // WhatsApp-style: médico encerrou → paciente sabe na hora (não fica "chamando" no
     // vazio). Paciente encerrou → médico vê no portal (sem infra de push p/ doctor).
     if (persisted && req.joinRole === 'doctor' && teleStatus === 'completed') {
-      void sendPushToUser(r.ownerId, 'Consulta encerrada', 'O médico encerrou a teleconsulta. Toque para ver o resumo.', { type: 'teleconsulta', reminderId: r.id }).catch(() => {});
+      // teleconsulta_update (não "teleconsulta"): aviso SOBRE a consulta, não é chamada — não pode
+      // fazer o celular tocar campainha de ligação nem abrir a sala. O toque leva às consultas.
+      void sendPushToUser(r.ownerId, 'Consulta encerrada', 'O médico encerrou a teleconsulta. Toque para ver o resumo.', { type: 'teleconsulta_update', reminderId: r.id }).catch(() => {});
     }
     // Dono 26/10: consulta que NÃO aconteceu (no_show/technical) → paciente E médico
     // sabem com o MOTIVO (push no Android + e-mail no web) — antes ficava mudo e o
@@ -587,7 +590,7 @@ router.post('/:id/nudge', requireJoinIdentity, async (req: JoinRequest, res, nex
     const docName = doc?.name || 'seu médico';
     let delivered = true;
     try {
-      await sendPushToUser(r.ownerId, `📞 ${docName} está esperando você`, 'Sua teleconsulta já começou — toque para entrar agora.', { type: 'teleconsulta', reminderId: r.id });
+      await sendPushToUser(r.ownerId, `📞 ${docName} está esperando você`, 'Sua teleconsulta já começou — toque para entrar agora.', { type: 'teleconsulta', reminderId: r.id, call: '1' });
     } catch { delivered = false; }
     await audit('TELECONSULTA_NUDGE', req, {
       actorType: 'DOCTOR',

@@ -1,29 +1,25 @@
-// Deep-link de notificação -> tela certa. Retorna null p/ PURAMENTE informativas
-// (quem chama deve abrir um popup com o texto maior, em vez de navegar pra lugar nenhum).
+// Deep-link de notificação -> tela certa.
 //
-// Regras (alinhadas ao pedido): resposta de médico -> Perguntas; sobre exame -> Exame/Exames;
-// alerta/tendência -> telas correspondentes; link explícito -> segue; senão -> null (popup).
+// 03/12/26 (dono: "quando clica na notificação tem que levar pra tela em questão; se falar de exame,
+// levar pra rota do exame"): a regra passou a ser UMA só, no pacote compartilhado
+// (`resolveNotificationRoute`, em packages/shared). O servidor carimba o destino (`route`) ao criar
+// a notificação, e o app recalcula o mesmo caminho para as notificações mais antigas. Aqui ficam
+// só as particularidades da tela.
+import { resolveNotificationRoute } from '@meus-exames/shared';
+
+/** Para onde o toque leva. null = não se sabe (quem chama mostra o texto inteiro em vez de navegar). */
 export function notifRoute(n: any): string | null {
   if (!n) return null;
   const d = n.data || {};
-  // Dono 30/10: "📞 está te chamando" levava pra /notificacoes — chamada é a rota
-  // mais urgente do app, vai DIRETO pra sala (tray tap E popup em foreground).
+  // Cruzamento clínico: o conteúdo abre numa folha por cima da central de avisos — o toque leva até lá.
   if (d.type === 'cross_insight' || d.crossInsight || d.insight_id) return '/notificacoes';
-  if ((d.type === 'teleconsulta' || n.type === 'teleconsulta') && d.reminderId) return `/teleconsulta/${d.reminderId}`;
-  // Push que sugere alimentação (alerta de valor fora da faixa ou dica): abre a tela de
-  // alimentação já no paciente do aviso (pode ser um dependente).
-  if (d.screen === 'alimentacao') return `/alimentacao${d.patientId ? `?paciente=${encodeURIComponent(String(d.patientId))}` : ''}`;
-  if (d.examId) return `/exams/${d.examId}/show`;
-  if (n.type === 'doctor_question' || d.type === 'doctor_question') return '/perguntas';
-  if (d.ticketId) return `/suporte/${d.ticketId}`;
-  if (d.link) return String(d.link);
-  if (n.type === 'alert') return '/alterados';
-  if (n.type === 'trend') return '/tendencias';
-  // Lembrete de DEPENDENTE: a agenda abre já no paciente do lembrete (sem isso abria no titular, sem o lembrete).
-  if (n.type === 'reminder') return d.patientId ? `/lembretes?paciente=${encodeURIComponent(String(d.patientId))}` : '/lembretes';
-  if (n.type === 'plan_expiry') return '/planos';
-  if (n.type === 'achievement') return '/conquistas';
+  const r = resolveNotificationRoute({ type: n.type ?? d.type, data: d });
+  if (r) return r;
+  // Notificações antigas, sem tipo nem destino: o texto diz de onde vêm.
   if (n.title?.includes('PIX') || n.body?.includes('PIX')) return '/carteira';
   if (n.title?.includes('Indique') || n.body?.includes('Indique')) return '/indique';
   return null;
 }
+
+/** Chamada de vídeo (o médico está chamando): é o único caso que toca campainha e mostra "Atender". */
+export { isCallNotification } from '@meus-exames/shared';

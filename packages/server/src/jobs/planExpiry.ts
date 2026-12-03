@@ -48,9 +48,9 @@ async function nudge(userId: string, name: string, email: string, expiresAt: Dat
   const body = 'Renove pra continuar com relatórios, score e o Dr. Exame. Sem renovação automática — você decide.';
   const renewUrl = `${config.webOrigin}${config.webBasePath}/#/planos`;
 
-  // central de notificações (in-app)
-  await prisma.notification.create({ data: { userId, type: 'plan_expiry', title, body, data: { link: '/planos' } } });
-  // push (se Firebase configurado)
+  // Notificação in-app + push: os dois saem de sendPushToUser (ele grava na central E envia o push
+  // com o destino carimbado). Antes havia um `notification.create` aqui em cima do outro → a pessoa
+  // via o mesmo aviso duas vezes na central.
   await sendPushToUser(userId, title, body, { type: 'plan_expiry', link: '/planos' });
   // e-mail (o usuário pode não abrir o app)
   try {

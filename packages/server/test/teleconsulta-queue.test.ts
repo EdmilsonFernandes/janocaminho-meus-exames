@@ -189,10 +189,11 @@ describe('Fila imediata — rotas + tick (spec 2026-10-27 §2/§3/§8)', () => {
     expect(share).toMatchObject({ convenio: 'fila-imediata', active: true });
     expect(share?.scopes).toEqual(expect.arrayContaining(['summary', 'exams']));
 
-    // Push neutro do match (sem dado clínico; data só type+reminderId) + audit MATCH
+    // Push neutro do match (sem dado clínico) + audit MATCH. Desde 03/12/26 o destino vem carimbado:
+    // call:'1' = é chamada (o médico está na sala → o celular toca) e route/link = a sala da consulta.
     const push = await prisma.notification.findFirst({ where: { userId: user.id, type: 'teleconsulta' } });
     expect(push?.title).toBe('✓ Dr. Ana vai te atender');
-    expect(push?.data).toEqual({ type: 'teleconsulta', reminderId: row!.reminderId });
+    expect(push?.data).toEqual({ type: 'teleconsulta', reminderId: row!.reminderId, call: '1', route: `/teleconsulta/${row!.reminderId}`, link: `/teleconsulta/${row!.reminderId}` });
     expect(await prisma.auditLog.count({ where: { action: 'QUEUE_MATCH', targetId: row!.reminderId } })).toBe(1);
   });
 
@@ -617,7 +618,7 @@ describe('Fila imediata — portal do médico (GET /queue/calls + accept)', () =
     expect(row?.acceptedAt).toBeTruthy();
     // push de aceite no paciente (padrão join :252) + audit
     const acceptPush = await prisma.notification.findFirst({ where: { userId: user.id, title: '✓ Dr. Roy vai te atender' } });
-    expect(acceptPush?.data).toEqual({ type: 'teleconsulta', reminderId });
+    expect(acceptPush?.data).toEqual({ type: 'teleconsulta', reminderId, call: '1', route: `/teleconsulta/${reminderId}`, link: `/teleconsulta/${reminderId}` });
     expect(await prisma.auditLog.count({ where: { action: 'QUEUE_ACCEPT', actorId: doctor.id } })).toBe(1);
   });
 

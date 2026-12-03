@@ -19,6 +19,14 @@ import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import PersonRoundedIcon from '@mui/icons-material/PersonRounded';
 import { API_URL, token } from '../config';
 import { notifRoute } from '../utils/notifRoute';
+import { openNotificationTarget } from '../utils/openNotification';
+import { snackbar } from '../components/ConfirmDialog';
+import DescriptionRoundedIcon from '@mui/icons-material/DescriptionRounded';
+import VideocamRoundedIcon from '@mui/icons-material/VideocamRounded';
+import HourglassEmptyRoundedIcon from '@mui/icons-material/HourglassEmptyRounded';
+import BoltRoundedIcon from '@mui/icons-material/BoltRounded';
+import RedeemRoundedIcon from '@mui/icons-material/RedeemRounded';
+import VpnKeyRoundedIcon from '@mui/icons-material/VpnKeyRounded';
 import { DrExame } from '../components/DrExame';
 import { PageContainer } from '../components/layout/PageContainer';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -50,15 +58,33 @@ import {
   MessageQuestionIcon,
 } from '@/components/reui/icons';
 
-const TYPE_META: Record<
-  string,
-  {
-    tone: ReuiTone;
-    badgeVariant: 'default' | 'destructive' | 'warning' | 'info' | 'success';
-    categoryLabel: string;
-    icon: (size?: number) => React.ReactNode;
-  }
-> = {
+type TypeMeta = { tone: ReuiTone; badgeVariant: 'default' | 'destructive' | 'warning' | 'info' | 'success'; categoryLabel: string; icon: (size?: number) => React.ReactNode };
+const EXAM_META: TypeMeta = {
+  tone: 'success',
+  badgeVariant: 'success',
+  categoryLabel: 'Exame',
+  icon: (size = 18) => <DescriptionRoundedIcon sx={{ fontSize: size }} />,
+};
+const CONSULTA_META: TypeMeta = {
+  tone: 'info',
+  badgeVariant: 'info',
+  categoryLabel: 'Consulta',
+  icon: (size = 18) => <VideocamRoundedIcon sx={{ fontSize: size }} />,
+};
+const PLANOS_META: TypeMeta = {
+  tone: 'warning',
+  badgeVariant: 'warning',
+  categoryLabel: 'Plano e créditos',
+  icon: (size = 18) => <BoltRoundedIcon sx={{ fontSize: size }} />,
+};
+const CREDITOS_META: TypeMeta = {
+  tone: 'success',
+  badgeVariant: 'success',
+  categoryLabel: 'Créditos',
+  icon: (size = 18) => <RedeemRoundedIcon sx={{ fontSize: size }} />,
+};
+
+const TYPE_META: Record<string, TypeMeta> = {
   alert: {
     tone: 'destructive',
     badgeVariant: 'destructive',
@@ -95,6 +121,47 @@ const TYPE_META: Record<
     categoryLabel: 'Médico',
     icon: (size = 18) => <FirstAidKitIcon size={size} />,
   },
+  // ── 03/12/26: os tipos abaixo caíam todos em "Dica & IA" e sumiam quando a pessoa filtrava por aba ──
+  // Exame: leitura pronta, recebido por e-mail, hora de repetir
+  exam_ready: EXAM_META,
+  email_upload_received: EXAM_META,
+  email_upload_duplicate: EXAM_META,
+  retest: EXAM_META,
+  teleconsulta: CONSULTA_META,
+  teleconsulta_call: CONSULTA_META,
+  teleconsulta_match: CONSULTA_META,
+  teleconsulta_update: CONSULTA_META,
+  teleconsulta_transcript: CONSULTA_META,
+  'teleconsulta-queue': {
+    tone: 'info',
+    badgeVariant: 'info',
+    categoryLabel: 'Consulta',
+    icon: (size = 18) => <HourglassEmptyRoundedIcon sx={{ fontSize: size }} />,
+  },
+  collection_checklist: {
+    tone: 'info',
+    badgeVariant: 'info',
+    categoryLabel: 'Lembrete',
+    icon: (size = 18) => <BellNotificationIcon size={size} />,
+  },
+  tip: {
+    tone: 'primary',
+    badgeVariant: 'default',
+    categoryLabel: 'Dica & IA',
+    icon: (size = 18) => <MessageQuestionIcon size={size} />,
+  },
+  plan_expiry: PLANOS_META,
+  pix_warning: PLANOS_META,
+  pix_expired: PLANOS_META,
+  bonus: CREDITOS_META,
+  achievement: CREDITOS_META,
+  referral: CREDITOS_META,
+  api_access: {
+    tone: 'primary',
+    badgeVariant: 'default',
+    categoryLabel: 'Conta',
+    icon: (size = 18) => <VpnKeyRoundedIcon sx={{ fontSize: size }} />,
+  },
 };
 
 const fmtDt = (d: string) =>
@@ -104,6 +171,13 @@ const fmtDt = (d: string) =>
     hour: '2-digit',
     minute: '2-digit',
   });
+
+/** Avisos que pedem uma ação da pessoa — ficam na aba "Alertas". */
+const ALERT_TYPES = new Set([
+  'alert', 'reminder', 'retest',
+  'teleconsulta', 'teleconsulta_call', 'teleconsulta_match', 'teleconsulta_update', 'teleconsulta_transcript', 'teleconsulta-queue',
+  'collection_checklist',
+]);
 
 export const NotificationsPage = () => {
   const navigate = useNavigate();
@@ -190,21 +264,32 @@ export const NotificationsPage = () => {
     setSharingId(null);
   };
 
+  // Toque num aviso (03/12/26): abre a tela de que ele fala, no paciente certo — antes só os poucos
+  // tipos que a regra antiga conhecia navegavam, e os de dependente abriam no paciente errado.
+  const onPatient = (name: string) => {
+    snackbar({ message: `Agora mostrando os dados de ${name.split(' ')[0]}`, severity: 'info' });
+  };
+  const openItem = (n: any) => {
+    if (!n.read) markOne(n.id);
+    if (n.data?.crossInsight) setCrossInsightView(n.data.crossInsight);
+    else if (n.data?.insight_id) setCrossInsightView(n.data as CrossInsightData);
+    else void openNotificationTarget(n, navigate, onPatient).then((r) => { if (!r) setView(n); });
+  };
+
   const items = data?.items ?? [];
 
-  const matchesCategory = (n: any, cat: 'all' | 'info' | 'alert' | 'ticket') => {
-    if (cat === 'all') return true;
-    if (cat === 'info')
-      return (
-        n.type === 'info' ||
-        n.type === 'trend' ||
-        n.type === 'share_exam_prompt' ||
-        !n.type
-      );
-    if (cat === 'alert') return n.type === 'alert' || n.type === 'reminder';
-    if (cat === 'ticket') return n.type === 'ticket';
-    return true;
+  // Aba de cada aviso (03/12/26): antes as abas só conheciam 6 tipos — leitura de exame, dica,
+  // teleconsulta, plano, PIX, bônus etc. somiam quando a pessoa filtrava (apareciam só em "Todas").
+  //   Alertas = pede uma ação da pessoa (valor alterado, lembrete, consulta, hora de repetir, pedido do médico)
+  //   Chamados = suporte.   O resto = Dicas & IA.
+  const categoryOf = (n: any): 'info' | 'alert' | 'ticket' => {
+    const t = String(n?.type ?? n?.data?.type ?? '');
+    if (t === 'ticket') return 'ticket';
+    if (ALERT_TYPES.has(t) || !!n?.data?.examRequestId) return 'alert';
+    return 'info';
   };
+
+  const matchesCategory = (n: any, cat: 'all' | 'info' | 'alert' | 'ticket') => cat === 'all' || categoryOf(n) === cat;
 
   const countUnreadInCategory = (cat: 'all' | 'info' | 'alert' | 'ticket') =>
     items.filter((n) => !n.read && matchesCategory(n, cat)).length;
@@ -372,21 +457,11 @@ export const NotificationsPage = () => {
                   <div
                     role="button"
                     tabIndex={0}
-                    onClick={() => {
-                      if (!n.read) markOne(n.id);
-                      if (n.data?.crossInsight) setCrossInsightView(n.data.crossInsight);
-                      else if (n.data?.insight_id) setCrossInsightView(n.data as CrossInsightData);
-                      else if (r) navigate(r);
-                      else setView(n);
-                    }}
+                    onClick={() => openItem(n)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        if (!n.read) markOne(n.id);
-                        if (n.data?.crossInsight) setCrossInsightView(n.data.crossInsight);
-                        else if (n.data?.insight_id) setCrossInsightView(n.data as CrossInsightData);
-                        else if (r) navigate(r);
-                        else setView(n);
+                        openItem(n);
                       }
                     }}
                     className="group flex w-full items-start gap-3.5 p-4 text-left transition hover:bg-muted/30 cursor-pointer"
@@ -593,7 +668,8 @@ export const NotificationsPage = () => {
         insight={crossInsightView}
         onClose={() => setCrossInsightView(null)}
         onAddQuestion={(q) => {
-          navigate('/minhas-perguntas');
+          // "/minhas-perguntas" não existe: levava à página de não encontrado. A tela de perguntas é "/perguntas".
+          navigate('/perguntas');
         }}
       />
     </PageContainer>

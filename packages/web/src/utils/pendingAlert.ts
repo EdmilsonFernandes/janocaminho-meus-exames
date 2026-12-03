@@ -13,6 +13,10 @@ export interface PendingAlert {
   body: string;
   /** Notificação do tipo "alert" (valor de exame pede atenção) — faixa em tom de aviso. */
   urgent: boolean;
+  /** Tipo e destino da notificação (03/12/26): sem eles o "Ver agora" da faixa caía sempre na
+   *  central em vez de abrir o exame, a consulta ou o plano do aviso. */
+  type?: string | null;
+  data?: Record<string, unknown> | null;
 }
 
 let current: PendingAlert | null = null;

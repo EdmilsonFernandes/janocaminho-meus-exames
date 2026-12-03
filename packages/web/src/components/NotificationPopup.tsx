@@ -7,7 +7,9 @@ import NotificationsActiveRoundedIcon from '@mui/icons-material/NotificationsAct
 import { useNavigate } from 'react-router-dom';
 import { API_URL, token } from '../config';
 import { DrExame } from './DrExame';
-import { notifRoute } from '../utils/notifRoute';
+import { isCallNotification, notifRoute } from '../utils/notifRoute';
+import { openNotificationTarget } from '../utils/openNotification';
+import { snackbar } from './ConfirmDialog';
 import { autoModalQueue } from '../utils/autoModalQueue';
 import { reminderIsPast } from '../utils/reminderExpiry';
 import { setPendingAlert, usePendingAlert } from '../utils/pendingAlert';
@@ -17,9 +19,25 @@ const QUEUE_ID = 'notif';
 
 export const NotificationPopup = () => {
   const [open, setOpen] = useState(false);
-  // `srcType` = tipo da notificação no servidor (só dá o tom da faixa; NÃO entra no notifRoute).
-  const [notif, setNotif] = useState<{ id?: string; title: string; body: string; data?: any; srcType?: string } | null>(null);
+  // `type` + `data` são o que dizem PARA ONDE ir ao tocar (03/12/26): antes o popup guardava só
+  // título e texto, e o "Ver agora" caía quase sempre na central em vez de abrir o exame/consulta/plano.
+  const [notif, setNotif] = useState<{ id?: string; type?: string | null; title: string; body: string; data?: any } | null>(null);
   const navigate = useNavigate();
+  /** Aviso do paciente do aviso (pode ser um dependente): o app passa a mostrar os dados dele. */
+  const onPatient = useCallback((name: string) => {
+    snackbar({ message: `Agora mostrando os dados de ${name.split(' ')[0]}`, severity: 'info' });
+  }, []);
+  /** Abre o destino; cruzamento clínico abre a folha por cima da central. Sem destino → central. */
+  const goTo = useCallback((n: any) => {
+    if (n?.data?.crossInsight || n?.data?.insight_id || n?.data?.type === 'cross_insight') {
+      navigate('/notificacoes');
+      setTimeout(() => {
+        window.dispatchEvent(new CustomEvent('openCrossInsight', { detail: n.data.crossInsight || n.data }));
+      }, 150);
+      return;
+    }
+    void openNotificationTarget(n, navigate, onPatient).then((r) => { if (!r) navigate('/notificacoes'); });
+  }, [navigate, onPatient]);
 
   // ── Ligação recebida (dono 30/10: "não emite som quando liga") ──────────────
   // Push de teleconsulta com o app ABERTO caía no popup genérico, mudo. Agora a
@@ -100,7 +118,7 @@ export const NotificationPopup = () => {
           try { dismissedId = localStorage.getItem('meDismissedNotif'); } catch { /* ignore */ }
           if (dismissedId != null && String(item.id) === String(dismissedId)) { autoModalQueue.withdraw(QUEUE_ID); return; }
           pending = true;
-          setNotif({ id: item.id, title: item.title, body: item.body, srcType: item.type });
+          setNotif({ id: item.id, type: item.type, title: item.title, body: item.body, data: item.data });
           // Só abre se o app tá visível — evita dialog fantasma pipocando depois
           // de voltar do background (parecia "app travado" após ocioso).
           // + Máx 1 diálogo de cold-load por SESSÃO (P1 bateria 2026-09): se WhatsNew/GoalQuiz
@@ -114,7 +132,7 @@ export const NotificationPopup = () => {
           // "falsa calma". A fila decide a vaga (1 modal automático por sessão, só na Home).
           const asBanner = () => {
             if (dead) return;
-            setPendingAlert({ id: String(item.id), title: String(item.title ?? ''), body: String(item.body ?? ''), urgent: item.type === 'alert' });
+            setPendingAlert({ id: String(item.id), title: String(item.title ?? ''), body: String(item.body ?? ''), urgent: item.type === 'alert', type: item.type, data: item.data });
           };
           timer = setTimeout(() => {
             if (document.hidden) { autoModalQueue.withdraw(QUEUE_ID); asBanner(); return; }
@@ -134,22 +152,16 @@ export const NotificationPopup = () => {
         window.dispatchEvent(new CustomEvent('openCrossInsight', { detail: data.crossInsight || data }));
         return;
       }
-      setNotif({ title: (e.detail && e.detail.title) || 'Nova notificacao', body: (e.detail && e.detail.body) || '', data });
+      setNotif({ title: (e.detail && e.detail.title) || 'Nova notificacao', body: (e.detail && e.detail.body) || '', data, type: data?.type });
       setOpen(true);
-      // Ligação recebida (médico chamando): toca + vibra até atender/dispensar.
-      if (data?.type === 'teleconsulta' && data?.reminderId) startRing();
+      // Ligação recebida (médico chamando): toca + vibra até atender/dispensar. Só para chamada de
+      // verdade (call:'1') — estorno, cancelamento e transcrição também vinham como "teleconsulta" e
+      // faziam o celular tocar como se fosse ligação.
+      if (isCallNotification({ type: data?.type, data })) startRing();
     };
     // Toque na notificação (tray): leva direto à tela certa (chamada/perguntas/exames/...) — não deixa "morta".
     const onTapped = (e: any) => {
-      const data = e?.detail?.data;
-      if (data?.crossInsight || data?.insight_id || data?.type === 'cross_insight') {
-        navigate('/notificacoes');
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent('openCrossInsight', { detail: data.crossInsight || data }));
-        }, 150);
-        return;
-      }
-      navigate(notifRoute({ data }) || '/notificacoes');
+      goTo({ type: e?.detail?.data?.type, data: e?.detail?.data });
     };
     window.addEventListener('pushReceived', onReceived);
     window.addEventListener('pushTapped', onTapped);
@@ -157,12 +169,13 @@ export const NotificationPopup = () => {
       window.removeEventListener('pushReceived', onReceived);
       window.removeEventListener('pushTapped', onTapped);
     };
-  }, [navigate, startRing]);
+  }, [navigate, startRing, goTo]);
 
   if (!notif) return null;
 
-  const isCall = notif.data?.type === 'teleconsulta' && !!notif.data?.reminderId;
-  const callRoute = isCall ? (notifRoute(notif) || `/teleconsulta/${notif.data.reminderId}`) : null;
+  // Chamada de verdade = o médico está chamando (call:'1' no aviso). Avisos sobre a consulta
+  // (encerrada, estorno, transcrição) não são chamada: abrem "Consultas", sem campainha.
+  const isCall = isCallNotification(notif);
 
   // `answered` = a pessoa respondeu ("Ver depois" / "Ver agora"). Fechar SEM responder (toque
   // fora, Esc, voltar) não é reconhecimento: o aviso continua na faixa da Home nesta sessão.
@@ -170,7 +183,7 @@ export const NotificationPopup = () => {
     stopRing();
     setOpen(false);
     if (!answered && !isCall && notif.id != null) {
-      setPendingAlert({ id: String(notif.id), title: notif.title, body: notif.body, urgent: notif.srcType === 'alert' });
+      setPendingAlert({ id: String(notif.id), title: notif.title, body: notif.body, urgent: notif.type === 'alert', type: notif.type, data: notif.data });
     }
   };
 
@@ -289,7 +302,8 @@ export const NotificationPopup = () => {
               window.dispatchEvent(new Event('notificationsRead'));
             }
             closePopup(true);
-            navigate((isCall ? callRoute : notifRoute(notif)) || '/notificacoes');
+            // Abre a tela do aviso (exame, consulta, plano...) no paciente certo — antes caía na central.
+            goTo(notif);
           }}
           sx={{
             borderRadius: '999px',
@@ -336,8 +350,9 @@ export const NotificationBanner = ({ sx }: { sx?: SxProps<Theme> }) => {
     fetch(`${API_URL}/notifications/${alert.id}/read`, { method: 'PATCH', headers: { Authorization: `Bearer ${token()}` } }).catch(() => {});
     window.dispatchEvent(new Event('notificationsRead')); // também limpa a faixa (listener acima)
     setPendingAlert(null);
-    // Mesmo destino do modal (que roteia só por id/título/texto).
-    navigate(notifRoute({ id: alert.id, title: alert.title, body: alert.body }) || '/notificacoes');
+    // Mesmo destino do modal: abre a tela do aviso (no paciente certo) — antes caía sempre na central.
+    const onPatient = (name: string) => snackbar({ message: `Agora mostrando os dados de ${name.split(' ')[0]}`, severity: 'info' });
+    void openNotificationTarget(alert, navigate, onPatient).then((r) => { if (!r) navigate('/notificacoes'); });
   };
   const acknowledge = () => {
     try { localStorage.setItem('meDismissedNotif', alert.id); } catch { /* ignore */ }

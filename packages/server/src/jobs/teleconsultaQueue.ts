@@ -366,11 +366,11 @@ export async function runTeleconsultaQueueTick(now: Date = new Date()): Promise<
         if (pix && !pix.ok) console.warn('[tele-queue] PIX do match não saiu (join 402 + billing recria):', m.reminderId);
       }
     }
-    // §4 Match — push neutro; data só {type:'teleconsulta', reminderId}.
+    // §4 Match — push neutro; data só {type:'teleconsulta', reminderId, call}. call:'1' = é chamada (o médico está na sala).
     const body = m.consultPriceCents > 0
       ? 'Toque para concluir o pagamento e entrar na sala.'
       : 'Toque para entrar na sala agora.';
-    void sendPushToUser(m.ownerId, `✓ Dr. ${m.doctorName} vai te atender`, body, { type: 'teleconsulta', reminderId: m.reminderId }).catch(() => {});
+    void sendPushToUser(m.ownerId, `✓ Dr. ${m.doctorName} vai te atender`, body, { type: 'teleconsulta', reminderId: m.reminderId, call: '1' }).catch(() => {});
     await audit('QUEUE_MATCH', null, {
       actorType: 'SYSTEM', targetType: 'REMINDER', targetId: m.reminderId,
       after: { entryId: m.entryId, doctorId: m.doctorId, patientId: m.patientId, priceCents: m.consultPriceCents },

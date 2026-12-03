@@ -507,8 +507,8 @@ doctorRouter.post('/queue/calls/:callId/accept', async (req: AnyRequest, res, ne
     const docName = doc?.name || 'seu médico';
     const owner = await prisma.reminder.findUnique({ where: { id: reminderId }, select: { ownerId: true } });
     if (owner) {
-      // WhatsApp-style (padrão push join :252) — neutro, sem dado clínico.
-      void sendPushToUser(owner.ownerId, `✓ Dr. ${docName} vai te atender`, 'Toque para entrar na sala agora.', { type: 'teleconsulta', reminderId }).catch(() => {});
+      // WhatsApp-style (padrão push join :252) — neutro, sem dado clínico. call:'1' = é chamada (o médico está na sala).
+      void sendPushToUser(owner.ownerId, `✓ Dr. ${docName} vai te atender`, 'Toque para entrar na sala agora.', { type: 'teleconsulta', reminderId, call: '1' }).catch(() => {});
     }
     await audit('QUEUE_ACCEPT', req as any, {
       actorType: 'DOCTOR', actorId: req.doctorId, targetType: 'REMINDER', targetId: reminderId,

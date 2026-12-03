@@ -65,11 +65,13 @@ export async function finalizeTranscription(
   });
   // Áudio efêmero (D1 LGPD): o permanente é o transcript cifrado — o webm sai do disco.
   await fs.promises.unlink(audioPathFor(reminder.id)).catch(() => {});
+  // teleconsulta_transcript (não "teleconsulta"): é aviso SOBRE a consulta, não é chamada — antes
+  // fazia o celular tocar campainha de ligação. O toque leva às consultas (transcrição/resumo).
   await sendPushToUser(
     reminder.ownerId,
     '📄 Transcrição disponível',
     'A transcrição da sua teleconsulta está pronta na área de teleconsultas.',
-    { type: 'teleconsulta', reminderId: reminder.id },
+    { type: 'teleconsulta_transcript', reminderId: reminder.id },
   ).catch((e: any) => console.error('[teleconsulta-stt] push falhou:', e?.message));
   await audit('TELECONSULTA_TRANSCRIPT', ctx.req ?? null, {
     actorType: ctx.actorType ?? 'SYSTEM',
@@ -90,7 +92,7 @@ export async function abortTranscription(reminder: TranscriptReminderRef, code: 
     reminder.ownerId,
     'Transcrição indisponível',
     message ?? 'Não foi possível transcrever a gravação desta teleconsulta (áudio muito longo).',
-    { type: 'teleconsulta', reminderId: reminder.id },
+    { type: 'teleconsulta_transcript', reminderId: reminder.id },
   ).catch((e: any) => console.error('[teleconsulta-stt] push falhou:', e?.message));
   await audit('TELECONSULTA_TRANSCRIPT', null, {
     actorType: 'SYSTEM',

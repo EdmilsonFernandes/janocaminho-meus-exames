@@ -114,7 +114,8 @@ const AUDIENCE_GROUPS: { key: keyof Audience; label: string; options: { value: s
 const TEMPLATES: { emoji: string; title: string; body: string; route?: string; aud?: Audience }[] = [
   { emoji: '🔬', title: '{{nome}}, seu exame foi analisado com IA! 🔬', body: 'Seus marcadores mais recentes foram mapeados. Veja agora seu Score de Saúde e os pontos que requerem atenção.', route: '/', aud: { engagement: 'active7d' } },
   { emoji: '🎙️', title: '🎙️ Ouça o resumo da sua saúde em 2 min', body: '{{nome}}, preparamos um áudio explicativo sobre os seus resultados clínicos. Dê o play agora no Dr. Exame!', route: '/' },
-  { emoji: '🩺', title: 'Segunda opinião médica em teleconsulta 🩺', body: '{{nome}}, converse com médicos especialistas diretamente pelo app, com laudo, pedido de exames e receita digital.', route: '/teleconsultas' },
+  // Rota "/consultas" (a de teleconsultas do paciente): era "/teleconsultas", que não existe — o toque levava à página de não encontrado.
+  { emoji: '🩺', title: 'Segunda opinião médica em teleconsulta 🩺', body: '{{nome}}, converse com médicos especialistas diretamente pelo app, com laudo, pedido de exames e receita digital.', route: '/consultas' },
   { emoji: '⏳', title: '{{nome}}, seus marcadores estão desatualizados ⏳', body: 'Você possui exames com mais de 12 meses. Envie um exame de sangue recente para manter seu score atualizado.', route: '/exams', aud: { exams: 'stale90d' } },
   { emoji: '⚡', title: 'Dúvidas sobre remédios ou exames? ⚡', body: 'Pergunte qualquer dúvida para a nossa IA médica 24 horas por dia. Seus créditos estão disponíveis!', route: '/chat' },
   { emoji: '🏆', title: '{{nome}}, meta batida ontem! 🎉', body: 'Foram {{passosOntem}} passos — a partir de 8 mil por dia é onde a ciência vê o maior ganho pra coração e metabolismo. Segue o ritmo! 💚', route: '/evolucao', aud: { activity: 'goalHitYesterday' } },
