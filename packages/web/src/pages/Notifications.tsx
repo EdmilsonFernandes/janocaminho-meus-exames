@@ -27,6 +27,7 @@ import HourglassEmptyRoundedIcon from '@mui/icons-material/HourglassEmptyRounded
 import BoltRoundedIcon from '@mui/icons-material/BoltRounded';
 import RedeemRoundedIcon from '@mui/icons-material/RedeemRounded';
 import VpnKeyRoundedIcon from '@mui/icons-material/VpnKeyRounded';
+import CalendarMonthRoundedIcon from '@mui/icons-material/CalendarMonthRounded';
 import { DrExame } from '../components/DrExame';
 import { PageContainer } from '../components/layout/PageContainer';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -161,6 +162,14 @@ const TYPE_META: Record<string, TypeMeta> = {
     badgeVariant: 'default',
     categoryLabel: 'Conta',
     icon: (size = 18) => <VpnKeyRoundedIcon sx={{ fontSize: size }} />,
+  },
+  // ── evolução 03/12 (STORY): resumo mensal "Seu mês no Dr. Exame" (jobs/monthlyDigest.ts). O destino do
+  // toque (/relatorio, o Panorama onde está a lente "Mês") vem carimbado pelo servidor em data.route.
+  monthly_digest: {
+    tone: 'primary',
+    badgeVariant: 'info',
+    categoryLabel: 'Resumo do mês',
+    icon: (size = 18) => <CalendarMonthRoundedIcon sx={{ fontSize: size }} />,
   },
 };
 
@@ -342,7 +351,7 @@ export const NotificationsPage = () => {
                     key={c.key}
                     type="button"
                     onClick={() => setFilterTab(c.key)}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer ${
+                    className={`relative inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold whitespace-nowrap transition-all cursor-pointer after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] ${
                       active
                         ? 'border-primary bg-primary text-primary-foreground shadow-sm'
                         : 'border-border bg-card text-foreground hover:border-primary/40 hover:bg-primary/5'
@@ -369,7 +378,7 @@ export const NotificationsPage = () => {
               <button
                 type="button"
                 onClick={() => setUnreadOnly((v) => !v)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                className={`relative inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition cursor-pointer after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] ${
                   unreadOnly
                     ? 'border-primary/40 bg-primary/12 text-primary'
                     : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground'

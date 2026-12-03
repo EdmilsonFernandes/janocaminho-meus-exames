@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { afterPaint, withThemeTransition } from '../utils/snappy';
 import { UserTrigger, useOnline } from '@/components/reui/app-header';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useLogout, useLocale, useSetLocale, useStore, useNotify } from 'react-admin';
 import {
   Box, Avatar, Button, Menu, MenuItem, ListItemIcon, ListItemText, Dialog,
@@ -19,6 +19,7 @@ import LogoutIcon from '@mui/icons-material/Logout';
 import { API_URL, token, photoUrlFor } from '../config';
 import { useSelectedPatient, setSelectedPatient } from '../patient-context';
 import { formatCpf, isValidCpf, normalizeCpf } from '../utils/cpf';
+import { isPatientAgnosticRoute } from '../utils/patientSwitch';
 
 // 28/09 (bug bash do dono): faltava Neto(a)/Neta — cobertura familiar completa.
 const RELACOES = ['Titular', 'Cônjuge', 'Filho(a)', 'Neto(a)', 'Mãe', 'Pai', 'Irmão(ã)', 'Avó/Avô', 'Sobrinho(a)', 'Outro'];
@@ -27,6 +28,7 @@ const RELACOES = ['Titular', 'Cônjuge', 'Filho(a)', 'Neto(a)', 'Mãe', 'Pai', '
  *  premium que lê bem sobre o AppBar teal (antes era teal-sobre-teal, sumia). */
 export const PatientSwitcher = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const logout = useLogout();
   const locale = useLocale();
   const setLocale = useSetLocale();
@@ -90,8 +92,7 @@ export const PatientSwitcher = () => {
       const p = await r.json();
       setOpen(false); setName(''); setRel('Filho(a)'); setCpf('');
       window.dispatchEvent(new Event('patients-changed')); // lista do avatar atualiza na hora
-      setSel(p.id);
-      navigate('/'); // fica no app (router) — não recarrega pra janocaminho.com.br
+      switchTo(p.id); // fica no app (router) — tela compatível com qualquer paciente não é trocada
     } catch (e: any) {
       // Bug do dono: POST sem CPF → 400 silencioso (if (r.ok) sem else) — parecia "não funciona".
       // Agora todo erro aparece (inline + toast) e vai pro console.
@@ -101,6 +102,16 @@ export const PatientSwitcher = () => {
     } finally {
       setAdding(false);
     }
+  };
+
+  // TROCAR DE DEPENDENTE SEM PERDER O LUGAR (03/12): antes toda troca fazia navigate('/') — quem
+  // estava em /vacinas ou /medicoes era expulso da tela só para ver a MESMA tela do filho. As telas
+  // sem id de registro (lista, medições, agenda…) valem para qualquer paciente e refazem a busca
+  // quando `selPatientChanged` dispara (useSelectedPatient → efeito em [pid]). Exame aberto, chat,
+  // teleconsulta, formulário → continuam indo para a Home (regra em utils/patientSwitch.ts).
+  const switchTo = (id: string) => {
+    setSel(id);
+    if (!isPatientAgnosticRoute(location.pathname)) navigate('/');
   };
 
   const current = patients.find((p) => p.id === pid);
@@ -120,7 +131,7 @@ export const PatientSwitcher = () => {
 
       <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)} slotProps={{ paper: { sx: { mt: 1, minWidth: 260, borderRadius: '12px', boxShadow: '0 8px 28px rgba(0,0,0,0.14)' } } }}>
         {patients.map((p) => (
-          <MenuItem key={p.id} sx={{ py: 1, borderRadius: '8px', m: 0.5 }} onClick={() => { setSel(p.id); setAnchor(null); navigate('/'); }}>
+          <MenuItem key={p.id} sx={{ py: 1, borderRadius: '8px', m: 0.5 }} onClick={() => { switchTo(p.id); setAnchor(null); }}>
             <Avatar src={photoFor(p)} sx={{ width: 36, height: 36, mr: 1.5, bgcolor: 'primary.main', fontSize: 14 }}>{p.fullName?.charAt(0)?.toUpperCase()}</Avatar>
             <ListItemText primary={p.fullName} secondary={p.relationship} primaryTypographyProps={{ fontSize: 14, fontWeight: 600 }} secondaryTypographyProps={{ fontSize: 12 }} />
             {p.id === pid && <CheckIcon fontSize="small" color="primary" sx={{ ml: 1 }} />}

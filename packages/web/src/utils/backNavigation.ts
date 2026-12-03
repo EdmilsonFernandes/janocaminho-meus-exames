@@ -26,6 +26,17 @@ export function decideBackAction(opts: {
   return 'stay'; // raiz: engole o back (sai só pelo botão home do Android)
 }
 
+/**
+ * Botão "← Voltar" do topo (evolução 03/12, NAV): a MESMA regra do gesto do Android, para os dois
+ * nunca divergirem. O botão só aparece fora da Home, então "stay" (que lá significa engoler o back)
+ * aqui vira "home". Antes o botão usava `window.history.length > 1` — que só cresce: depois da
+ * 1ª navegação ele mandava `navigate(-1)` no índice 0 e a seta saía do app no navegador.
+ */
+export type TopBarBackAction = 'back' | 'home';
+export function topBarBackAction(opts: Parameters<typeof decideBackAction>[0]): TopBarBackAction {
+  return decideBackAction(opts) === 'back' ? 'back' : 'home';
+}
+
 /** O mínimo de um elemento que `closeTopModal` usa (DOM real ou de teste). */
 type ModalLike = Pick<Element, 'getAttribute' | 'dispatchEvent'> & { classList: { contains(c: string): boolean } };
 

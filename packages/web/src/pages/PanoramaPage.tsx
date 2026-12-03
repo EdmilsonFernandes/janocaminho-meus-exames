@@ -321,6 +321,7 @@ export const PanoramaPage = () => {
         onGenerate={generate}
         generateLabel={generateLabel}
         navigate={(to) => navigate(to)}
+        patientId={pid} /* liga o seletor "Semana · Mês · Ano" (História da saúde) no topo da folha */
       />
     </PageContainer>
   );

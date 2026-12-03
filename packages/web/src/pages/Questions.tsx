@@ -13,6 +13,7 @@ import ChatBubbleOutlineOutlinedIcon from '@mui/icons-material/ChatBubbleOutline
 import CheckCircleOutlineRoundedIcon from '@mui/icons-material/CheckCircleOutlineRounded';
 import HourglassEmptyRoundedIcon from '@mui/icons-material/HourglassEmptyRounded';
 import MedicalServicesOutlinedIcon from '@mui/icons-material/MedicalServicesOutlined';
+import AssignmentTurnedInIcon from '@mui/icons-material/AssignmentTurnedIn';
 import { API_URL, token, photoUrlFor, doctorPhotoUrl } from '../config';
 import { QuestionStatusBadge } from '../components/QuestionStatusBadge';
 import { useSelectedPatient } from '../patient-context';
@@ -202,6 +203,18 @@ export const QuestionsPage = () => {
       <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
         Suas dúvidas enviadas aos médicos e as orientações clínicas recebidas — tudo reunido e organizado.
       </Typography>
+
+      {/* Vou ao médico — preparar resumo (evolução 03/12, VISIT): a véspera da consulta é o momento
+          de maior valor; o resumo determinístico mora em /preparar-consulta. Alvo de toque ≥ 44px. */}
+      <Button
+        variant="outlined"
+        fullWidth
+        startIcon={<AssignmentTurnedInIcon />}
+        onClick={() => navigate('/preparar-consulta')}
+        sx={{ mb: 2.5, minHeight: 48, borderRadius: '12px', textTransform: 'none', fontWeight: 800, fontSize: 14.5, justifyContent: 'flex-start' }}
+      >
+        {translate('page.questions.prepare_cta', { _: 'Vou ao médico — preparar resumo' })}
+      </Button>
 
       {/* Barra de Filtros e Status Compacta (ReUI Frame) */}
       {items.length > 0 && (

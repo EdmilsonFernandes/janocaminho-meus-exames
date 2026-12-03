@@ -10,7 +10,7 @@
 // Variação por esporte = whitelabel interno (diretiva do dono): só muda o copy do
 // cabeçalho, a ênfase e o FILTRO-PADRÃO de domínio (archetypeOf) — identidade teal
 // inegociável, zero sistema visual novo.
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Box, Button, Chip, Stack, Typography, useTheme } from '@mui/material';
 import { alpha } from '@mui/material/styles';
@@ -33,6 +33,15 @@ import { RADIUS, SEM, tealText } from '../../theme';
 import { useClinicalGoals } from '../../hooks/useClinicalGoals';
 import { goalFor, withinGoal } from '../../utils/clinicalGoals';
 import { fetchActivitySummary } from '../../services/activitySummary';
+import { fmtSleep } from '../../utils/activityStats';
+import { useHomePreferences } from '../../utils/homePrefs';
+import { progressText, useWorkoutWeek, type WorkoutWeek } from '../../utils/workout';
+import { Badge } from '@/components/reui/badge';
+import { Frame, FramePanel } from '@/components/reui/frame';
+import { IconTile } from '@/components/reui/patterns';
+import { Button as ReuiButton } from '@/components/ui/button';
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Dumbbell, Scale, X } from 'lucide-react';
 import type { SportsProfile } from '../../hooks/useSportsProfile';
 import {
   resolveArchetype, parseHormonalContext, domainOrderOf, spotlightIndexOf,
@@ -243,6 +252,86 @@ const SubstanceContextCard = ({ onPick, onOther, onDismiss }: {
   );
 };
 
+const SHEET_STYLE: CSSProperties = {
+  maxWidth: 480, margin: '0 auto', maxHeight: '90dvh', overflowY: 'auto',
+  borderTopLeftRadius: 28, borderTopRightRadius: 28,
+  paddingBottom: 'max(24px, env(safe-area-inset-bottom))',
+};
+
+/** "há N dias" curto para o último peso (todo dado diz de quando é). */
+function relDaysShort(iso: string | null): string {
+  if (!iso) return 'sem registro';
+  const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
+  if (days < 0) return 'em breve';
+  if (days === 0) return 'hoje';
+  if (days === 1) return 'ontem';
+  if (days < 30) return `há ${days} dias`;
+  const m = Math.floor(days / 30);
+  return m < 12 ? `há ${m} ${m === 1 ? 'mês' : 'meses'}` : `há ${Math.floor(m / 12)} ano(s)`;
+}
+
+export interface WeekWeight { value: number; unit: string; at: string }
+
+/** Pura: rótulo do tile de treinos ("2/3", "2", "—") e da linha de apoio (pausa não cobra). */
+export function workoutsTile(week: WorkoutWeek | null, paused = false): { value: string; sub: string } {
+  if (!week) return { value: '—', sub: 'carregando' };
+  if (paused) return { value: String(week.done), sub: 'semana de pausa' };
+  if (week.goal == null) return { value: String(week.done), sub: week.done === 1 ? 'treino · sem meta' : 'treinos · sem meta' };
+  return { value: `${week.done}/${week.goal}`, sub: progressText(week) };
+}
+
+/**
+ * "Sua semana" (03/12/26, frente FIT) — resumo compacto logo abaixo da faixa de persona/alertas:
+ * treinos feitos × meta, média de sono (Health Connect) e último peso, com atalhos de 1 toque para
+ * Medições e Composição corporal. Autorrelato: só mostra o que a pessoa registrou; sem dado = "—".
+ */
+export function SportsWeekCard({ week, paused = false, sleepMin, weight, onMeasurements, onComposition, onGoal }: {
+  week: WorkoutWeek | null;
+  /** "Semana de pausa" valendo: mostra o que foi feito sem cobrar a meta. */
+  paused?: boolean;
+  /** Média de sono dos últimos 7 dias, em minutos (Health Connect). */
+  sleepMin: number | null;
+  weight: WeekWeight | null;
+  onMeasurements: () => void;
+  onComposition: () => void;
+  onGoal: () => void;
+}) {
+  const tw = workoutsTile(week, paused);
+  const streak = week?.streakWeeks ?? 0;
+  const tile = (label: string, value: string, sub: React.ReactNode) => (
+    <div className="flex min-w-0 flex-col gap-0.5 rounded-xl border border-border bg-card px-2.5 py-2">
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      <span className="break-words text-lg font-semibold leading-tight tabular-nums text-foreground">{value}</span>
+      <span className="text-xs leading-snug text-muted-foreground">{sub}</span>
+    </div>
+  );
+  return (
+    <div className="dx-island mb-2 [&_button]:font-[inherit]" data-testid="sports-week">
+      <Frame spacing="sm">
+        <FramePanel className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <IconTile variant="soft" size="sm" className="text-primary" aria-hidden="true"><Dumbbell /></IconTile>
+            <h2 className="text-sm font-semibold text-foreground">Sua semana</h2>
+            {streak > 0 && <Badge variant="success-light" size="sm">{streak} {streak === 1 ? 'semana' : 'semanas'} seguidas</Badge>}
+          </div>
+          <div className="grid grid-cols-3 gap-2">
+            {tile('Treinos', tw.value, tw.sub)}
+            {tile('Sono · 7 dias', sleepMin != null && sleepMin > 0 ? fmtSleep(sleepMin) : '—', sleepMin != null && sleepMin > 0 ? 'média por noite' : 'sem dado do celular')}
+            {tile('Último peso', weight ? `${weight.value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ${weight.unit || 'kg'}` : '—', weight ? relDaysShort(weight.at) : 'sem registro')}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <ReuiButton variant="outline" className="h-11 px-2 text-xs" onClick={onMeasurements} data-testid="sports-week-medicoes"><Scale /> Medições</ReuiButton>
+            <ReuiButton variant="outline" className="h-11 px-2 text-xs" onClick={onComposition} data-testid="sports-week-composicao">Composição corporal</ReuiButton>
+          </div>
+          {week?.goal == null && !paused && (
+            <ReuiButton variant="ghost" className="h-11 w-full text-xs text-muted-foreground" onClick={onGoal} data-testid="sports-week-goal">Definir meta de treinos por semana</ReuiButton>
+          )}
+        </FramePanel>
+      </Frame>
+    </div>
+  );
+}
+
 export const SportsDashboard = ({ pid, d, profile, firstName }: {
   pid: string | null;
   d: SportsDashData;
@@ -262,6 +351,15 @@ export const SportsDashboard = ({ pid, d, profile, firstName }: {
   // Métricas HC do spotlight da lente (ENDURANCE): FC repouso + distância 7d.
   const [hrRest, setHrRest] = useState<number | null>(null);
   const [dist7Km, setDist7Km] = useState<number | null>(null);
+  // "Sua semana" (03/12/26, frente FIT): média de sono 7d (HC), último peso e a semana de treino.
+  const [sleepAvg7, setSleepAvg7] = useState<number | null>(null);
+  const [lastWeight, setLastWeight] = useState<WeekWeight | null>(null);
+  const [panelSheetOpen, setPanelSheetOpen] = useState(false);
+  // Marcadores que a pessoa levou do sheet "Completar painel" para a lista de perguntas ao médico.
+  const [panelAsk, setPanelAsk] = useState<string[] | null>(null);
+  const { prefs } = useHomePreferences(pid);
+  const { week } = useWorkoutWeek(pid);
+  const workoutPaused = prefs.workoutPausedUntil != null && Date.parse(prefs.workoutPausedUntil) > Date.now();
 
   // ── REDISIGN hormonal v2 (2026-10-27): sheet de declaração + card/banner de contexto ──
   // Estado global do sheet: chip 1-tap (preselect), "+ Outra…" (busca) e ✏️ do stack (edit).
@@ -329,7 +427,20 @@ export const SportsDashboard = ({ pid, d, profile, firstName }: {
       // Distância dos últimos 7 dias (spotlight ENDURANCE — só se HOUVE dado, senão null).
       const dist = (activity?.metrics?.DISTANCE?.series30 ?? []).slice(-7).reduce((t: number, p: any) => t + Number(p.value || 0), 0);
       setDist7Km(dist > 0 ? Math.round(dist * 10) / 10 : null);
+      // Média de sono dos últimos 7 dias (Sua semana) — só com dado de verdade (ausente ≠ zero).
+      const sleep7 = Number(activity?.metrics?.SLEEP_MINUTES?.avg7);
+      setSleepAvg7(Number.isFinite(sleep7) && sleep7 > 0 ? sleep7 : null);
     }).catch(() => { /* offline: seções degradam com estados vazios honestos */ });
+    // Último peso (Sua semana): a medição mais recente do tipo WEIGHT — "sem registro" quando não há.
+    fetch(`${API_URL}/measurements?type=WEIGHT&patientId=${encodeURIComponent(pid)}&_start=0&_end=5`, { headers: h })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows: any[]) => {
+        const last = (Array.isArray(rows) ? rows : [])
+          .filter((m) => m && typeof m.value === 'number' && Number.isFinite(Date.parse(m.measuredAt)))
+          .sort((a, b) => new Date(b.measuredAt).getTime() - new Date(a.measuredAt).getTime())[0];
+        setLastWeight(last ? { value: last.value, unit: typeof last.unit === 'string' ? last.unit : 'kg', at: last.measuredAt } : null);
+      })
+      .catch(() => setLastWeight(null));
     // FC de repouso (spotlight ENDURANCE): mesma fonte/honestidade do RestingHeartCard —
     // só existe com ≥7 dias de dados; lente sem a métrica não faz o fetch.
     if (archetype.spotlight.some((s) => s.metric === 'hr_rest')) {
@@ -457,6 +568,13 @@ export const SportsDashboard = ({ pid, d, profile, firstName }: {
     () => exams.filter((e) => e.performedAt && Date.now() - new Date(e.performedAt).getTime() < 365 * 86400000).length,
     [exams],
   );
+
+  // "Treinou pesado antes da coleta?" por exame (03/12/26) — vira etiqueta de contexto no banner de alertas.
+  const collectionTrainingByExam = useMemo(() => {
+    const m: Record<string, string | null | undefined> = {};
+    for (const e of exams) if (e?.collectionTraining != null) m[e.id as string] = e.collectionTraining as string;
+    return m;
+  }, [exams]);
 
   /** Exame de coleta mais recente (o tile "Último exame" abre ELE, não o último upload). */
   const lastExamRow = useMemo(() => {
@@ -685,6 +803,19 @@ export const SportsDashboard = ({ pid, d, profile, firstName }: {
         items={items ?? undefined}
         substances={substances}
         training={activityDays}
+        collectionTrainingByExam={collectionTrainingByExam}
+      />
+
+      {/* ── SUA SEMANA (03/12/26, frente FIT): a rotina semanal entre um exame e outro — compacta, DEPOIS
+          dos alertas (nunca acima deles). ── */}
+      <SportsWeekCard
+        week={week}
+        paused={workoutPaused}
+        sleepMin={sleepAvg7}
+        weight={lastWeight}
+        onMeasurements={() => navigate('/medicoes')}
+        onComposition={() => navigate('/composicao')}
+        onGoal={() => navigate('/sinais')}
       />
 
       {/* ── REDISIGN v2: CONTEXTO DE SUBSTÂNCIAS (spec §Dashboard / mock T1-T3).
@@ -756,7 +887,8 @@ export const SportsDashboard = ({ pid, d, profile, firstName }: {
                 missingSpotlight.join(' · '),
                 'marcadores do seu perfil sem dado recente',
                 theme.palette.mode === 'dark' ? '#d4a574' : '#8a6240',
-                () => navigate('/planos'),
+                // 03/12/26 (frente FIT): antes mandava para /planos — agora explica o que falta e leva à consulta.
+                () => setPanelSheetOpen(true),
               )}
             </>
           ) : (
@@ -1131,10 +1263,74 @@ export const SportsDashboard = ({ pid, d, profile, firstName }: {
           onEdit={openEditSheet}
           onChanged={bumpReload}
         />
-        <Box sx={{ gridColumn: { md: '1' }, minWidth: 0 }}>
+        <Box sx={{ gridColumn: { md: '1' }, minWidth: 0 }} id="sports-prep">
+          {/* Pergunta que veio do sheet "Completar painel" (03/12/26): os marcadores que faltam, prontos para a consulta. */}
+          {panelAsk && panelAsk.length > 0 && (
+            <AppCard sx={{ mb: 2, p: 2, borderRadius: RADIUS.card, border: `1px solid ${alpha('#d4a574', 0.45)}` }} data-testid="sports-panel-ask">
+              <Typography sx={{ fontWeight: 800, fontSize: 13.5, color: 'text.primary' }}>
+                Pergunta para levar ao médico
+              </Typography>
+              <Typography sx={{ fontSize: 13, color: 'text.secondary', lineHeight: 1.5, mt: 0.5 }}>
+                “Doutor, faz sentido dosar {panelAsk.join(', ')} para acompanhar meu treino?”
+              </Typography>
+              <Button size="small" onClick={() => setPanelAsk(null)} sx={{ mt: 0.5, minHeight: 44, px: 1, borderRadius: '999px', textTransform: 'none', fontWeight: 700, fontSize: 12.5, color: 'text.secondary' }}>
+                Já anotei — fechar
+              </Button>
+            </AppCard>
+          )}
           <SportsConsultPrep items={items ?? []} goals={goals} patientId={pid} substances={substances} lastExamAt={d.lastExam} bias={archetype.questionBias} />
         </Box>
       </Box>
+
+      {/* ── SHEET "COMPLETAR PAINEL" (03/12/26, frente FIT): educativo — lista os marcadores da lente sem
+          exame e leva a pergunta para a lista da consulta. Nunca sugere dose, nunca pede exame por conta. ── */}
+      <Sheet open={panelSheetOpen} onOpenChange={setPanelSheetOpen}>
+        <SheetContent side="bottom" showCloseButton={false} className="dx-island" style={SHEET_STYLE}>
+          <Box aria-hidden="true" sx={{ width: 40, height: 6, borderRadius: 999, bgcolor: 'action.disabledBackground', mx: 'auto', mb: 1 }} />
+          <SheetHeader className="flex-row items-start gap-3 pr-2">
+            <div className="min-w-0 flex-1">
+              <SheetTitle>Completar seu painel</SheetTitle>
+              <SheetDescription>
+                Marcadores que costumam acompanhar quem treina{profile?.modality ? ` ${profile.modality.toLowerCase()}` : ''} e ainda não têm exame por aqui.
+              </SheetDescription>
+            </div>
+            <ReuiButton variant="ghost" onClick={() => setPanelSheetOpen(false)} aria-label="Fechar" className="size-11 shrink-0" data-testid="sports-panel-close">
+              <X />
+            </ReuiButton>
+          </SheetHeader>
+          <div className="flex flex-col gap-2 px-4 pb-2" data-testid="sports-panel-list">
+            {missingSpotlight.length > 0 ? (
+              <ul className="flex flex-col gap-1.5">
+                {missingSpotlight.map((label) => (
+                  <li key={label} className="rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground">{label}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground">Todos os marcadores do seu perfil já têm exame por aqui.</p>
+            )}
+            <p className="text-xs leading-snug text-muted-foreground">
+              São exames comuns na avaliação de quem treina. Vale perguntar ao médico se fazem sentido para você — a decisão de pedir é sempre dele.
+            </p>
+          </div>
+          <SheetFooter>
+            <ReuiButton
+              className="h-12 text-base font-semibold"
+              onClick={() => {
+                setPanelAsk(missingSpotlight);
+                setPanelSheetOpen(false);
+                setMobileTab('prep');
+                window.requestAnimationFrame(() => {
+                  try { document.getElementById('sports-prep')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* teste */ }
+                });
+              }}
+              data-testid="sports-panel-ask-btn"
+            >
+              Levar na lista de perguntas ao médico
+            </ReuiButton>
+            <ReuiButton variant="ghost" className="h-11 text-muted-foreground" onClick={() => setPanelSheetOpen(false)}>Agora não</ReuiButton>
+          </SheetFooter>
+        </SheetContent>
+      </Sheet>
 
       {/* ── SHEET DE DECLARAÇÃO (redesign v2): única entrada de declaração do app ── */}
       <DeclareSubstanceSheet

@@ -416,6 +416,40 @@ const panoramaPt = {
   'panorama.story.up_legend': '↑ acima da faixa',
   'panorama.story.down_legend': '↓ abaixo da faixa',
   'panorama.story.chart_value': 'Último valor %{value}%{unit}',
+  // ── evolução 03/12 (STORY) ──
+  // História da saúde em 3 lentes (Semana · Mês · Ano) no modo história. O TEXTO dos cartões vem
+  // pronto do servidor (pt-BR); aqui é só a carcaça: seletor, estados, rótulo de cada tipo de cartão.
+  'panorama.lens.choose': 'Período da história',
+  'panorama.lens.week': 'Semana',
+  'panorama.lens.month': 'Mês',
+  'panorama.lens.year': 'Ano',
+  'panorama.lens.title_week': 'Sua semana',
+  'panorama.lens.title_month': 'Seu mês',
+  'panorama.lens.title_year': 'Seu ano',
+  'panorama.lens.back': 'Voltar às áreas',
+  'panorama.lens.loading': 'Contando a história…',
+  'panorama.lens.error': 'Não consegui montar esta parte da história agora.',
+  'panorama.lens.retry': 'Tentar de novo',
+  'panorama.lens.region': '%{name} — cartão %{n} de %{total}',
+  'panorama.lens.origin': 'Cálculo direto dos seus dados, sem IA · educativo, não substitui o médico',
+  'panorama.lens.copied': 'Resumo copiado — mostre na consulta ou envie ao consultório',
+  'panorama.lens.copy_fail': 'Selecione o texto abaixo e copie',
+  'panorama.lens.fact_date': 'em %{date}',
+  'panorama.lens.kind.summary': 'Resumo',
+  'panorama.lens.kind.sleep': 'Sono',
+  'panorama.lens.kind.steps': 'Passos',
+  'panorama.lens.kind.weight': 'Peso',
+  'panorama.lens.kind.pen': 'Caneta GLP-1',
+  'panorama.lens.kind.blood_pressure': 'Pressão arterial',
+  'panorama.lens.kind.exams': 'Exames e consultas',
+  'panorama.lens.kind.diary': 'Diário',
+  'panorama.lens.kind.meds': 'Remédios',
+  'panorama.lens.kind.changes': 'O que mudou',
+  'panorama.lens.kind.retro': 'Retrospectiva',
+  'panorama.lens.kind.improved': 'Mais melhoraram',
+  'panorama.lens.kind.followup': 'Acompanhamento',
+  'panorama.lens.kind.share': 'Para o médico',
+  'panorama.lens.kind.empty': 'Sem dados ainda',
 
   // análise do Dr. Exame
   'panorama.ai.title': 'Análise do Dr. Exame',
@@ -872,6 +906,38 @@ const panoramaEn: Record<string, string> = {
   'panorama.story.up_legend': '↑ above range',
   'panorama.story.down_legend': '↓ below range',
   'panorama.story.chart_value': 'Last value %{value}%{unit}',
+  // ── evolução 03/12 (STORY) ──
+  'panorama.lens.choose': 'Story period',
+  'panorama.lens.week': 'Week',
+  'panorama.lens.month': 'Month',
+  'panorama.lens.year': 'Year',
+  'panorama.lens.title_week': 'Your week',
+  'panorama.lens.title_month': 'Your month',
+  'panorama.lens.title_year': 'Your year',
+  'panorama.lens.back': 'Back to areas',
+  'panorama.lens.loading': 'Telling the story…',
+  'panorama.lens.error': 'Could not build this part of the story right now.',
+  'panorama.lens.retry': 'Try again',
+  'panorama.lens.region': '%{name} — card %{n} of %{total}',
+  'panorama.lens.origin': 'Computed directly from your data, no AI · educational, not a substitute for a doctor',
+  'panorama.lens.copied': 'Summary copied — show it at your appointment or send it to the clinic',
+  'panorama.lens.copy_fail': 'Select the text below and copy it',
+  'panorama.lens.fact_date': 'on %{date}',
+  'panorama.lens.kind.summary': 'Summary',
+  'panorama.lens.kind.sleep': 'Sleep',
+  'panorama.lens.kind.steps': 'Steps',
+  'panorama.lens.kind.weight': 'Weight',
+  'panorama.lens.kind.pen': 'GLP-1 pen',
+  'panorama.lens.kind.blood_pressure': 'Blood pressure',
+  'panorama.lens.kind.exams': 'Exams and appointments',
+  'panorama.lens.kind.diary': 'Diary',
+  'panorama.lens.kind.meds': 'Medications',
+  'panorama.lens.kind.changes': 'What changed',
+  'panorama.lens.kind.retro': 'Retrospective',
+  'panorama.lens.kind.improved': 'Most improved',
+  'panorama.lens.kind.followup': 'Follow-up',
+  'panorama.lens.kind.share': 'For the doctor',
+  'panorama.lens.kind.empty': 'No data yet',
 
   'panorama.ai.title': 'Dr. Exame analysis',
   'panorama.ai.ia': 'AI-generated',
@@ -993,6 +1059,14 @@ export const ptMessages = {
   'menu.evo_trends': 'Evolução',
   'menu.family_full': 'Família & dependentes',
   'menu.security_pwd': 'Segurança & senha',
+  // ── evolução 03/12 (NAV) ──
+  // Legenda do robô central da barra inferior; campo de busca e favoritos no topo do menu "Mais";
+  // item "Falar com o suporte" (a rota /suporte existia sem entrada no menu).
+  'nav.ia': 'IA',
+  'menu.nav.search': 'Buscar no app…',
+  'menu.nav.favorites': 'Meus favoritos',
+  'menu.nav.favorites_edit': 'Editar',
+  'menu.nav.support': 'Falar com o suporte',
   'about.tagline': 'Seu assistente de saúde com inteligência artificial.',
   'about.disclaimer': 'Conteúdo educativo. Não substitui consulta, diagnóstico ou tratamento médico.',
 
@@ -1204,6 +1278,31 @@ export const ptMessages = {
   'ra.saved_queries.placeholder': 'Adicionar consulta salva',
   'ra.saved_queries.help': 'Digite um nome e pressione Enter para salvar.',
   'ra.saved_queries.remove_label': 'Remover consulta salva',
+
+  // ── evolução 03/12 (TOUCH) ──
+  // Medições: cartão de Peso com ação no topo (peso em 2 toques).
+  'measure.weight.title': 'Peso Corporal',
+  'measure.weight.add': '+ Registrar peso',
+  'measure.weight.add_action': 'Registrar um novo peso',
+  // Variação de peso em tom neutro (subir não é "alerta" nem cair é "sucesso").
+  'measure.weight.up': 'subiu %{diff} kg',
+  'measure.weight.down': 'caiu %{diff} kg',
+
+  // ── evolução 03/12 (VISIT) ──
+  // Preparar consulta: item do menu "Consultas e médicos" + botão no topo de /perguntas.
+  // Os textos da tela em si (pages/PrepareConsult.tsx e utils/prepareConsult.ts) são pt-BR direto.
+  'menu.prepare_consult': 'Preparar consulta',
+  'page.questions.prepare_cta': 'Vou ao médico — preparar resumo',
+
+  // ── evolução 03/12 (LINK) ──
+  // "Mostrar na consulta" (link temporário + PIN da ficha) e convite pelo QR do médico.
+  // Os textos das telas (pages/ConsultLinkPage, DoctorInviteAcceptPage, PublicConsultPage e
+  // components/consult/PublicConsultFicha) são pt-BR direto; aqui ficam menu e títulos.
+  'menu.consult_link': 'Mostrar na consulta',
+  'page.consult_link': 'Mostrar na consulta',
+  'page.consult_link_sub': 'Gere um link temporário com QR e PIN. O médico abre no navegador do consultório, sem criar conta, e vê sua ficha de consulta somente leitura.',
+  'page.doctor_invite': 'Convite do médico',
+  'page.doctor_invite_sub': 'Você escaneou o QR do consultório. Confirme quem convida e escolha o que compartilhar — o código sozinho não libera nada.',
 };
 
 // EN (English) — framework + menu. Conteúdo custom das páginas ainda em PT (a traduzir gradualmente).
@@ -1259,6 +1358,12 @@ export const enMessages = {
   'menu.evo_trends': 'Evolution',
   'menu.family_full': 'Family & dependents',
   'menu.security_pwd': 'Security & password',
+  // ── evolução 03/12 (NAV) ──
+  'nav.ia': 'AI',
+  'menu.nav.search': 'Search the app…',
+  'menu.nav.favorites': 'My favorites',
+  'menu.nav.favorites_edit': 'Edit',
+  'menu.nav.support': 'Talk to support',
   'about.tagline': 'Your AI health assistant.',
   'about.disclaimer': 'Educational content. Does not replace medical consultation, diagnosis, or treatment.',
   'dash.health_now': 'Your health now',
@@ -1385,6 +1490,28 @@ export const enMessages = {
   'docs.ask_ph': 'E.g.: Does my low HDL change my cardiovascular risk? How to increase it?',
   'notif.mark_all': 'Mark all as read',
   'notif.empty': 'No notifications. Dr. Exame will notify you about your exams here. 🔔',
+
+  // ── evolução 03/12 (TOUCH) ──
+  'measure.weight.title': 'Body Weight',
+  'measure.weight.add': '+ Log weight',
+  'measure.weight.add_action': 'Log a new weight',
+  'measure.weight.up': 'up %{diff} kg',
+  'measure.weight.down': 'down %{diff} kg',
+
+  // ── evolução 03/12 (VISIT) ──
+  'menu.prepare_consult': 'Prepare for my visit',
+  'page.questions.prepare_cta': 'Going to the doctor — prepare my summary',
+
+  // ── evolução 03/12 (LINK) ──
+  'menu.consult_link': 'Show at the appointment',
+  'page.consult_link': 'Show at the appointment',
+  'page.consult_link_sub': 'Generate a temporary link with QR code and PIN. Your doctor opens it in the clinic browser — no account needed — and sees a read-only consultation summary.',
+  'page.doctor_invite': 'Doctor invitation',
+  'page.doctor_invite_sub': 'You scanned the clinic QR code. Confirm who is inviting you and choose what to share — the code alone unlocks nothing.',
+
+  // Chaves do react-admin que o app usa direto (Panorama e modo história): já existiam em PT, faltavam em EN.
+  'ra.message.error': 'We could not load this screen. Try again — your data is safe.',
+  'ra.page.loading': 'Loading…',
 };
 
 // Idioma inicial: 1) escolha explícita do usuário (menu 🌐) prevalece; 2) senão, PT (app brasileiro).

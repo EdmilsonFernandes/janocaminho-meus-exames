@@ -51,10 +51,16 @@ import { Badge } from '@/components/reui/badge';
 import { Frame, FramePanel } from '@/components/reui/frame';
 import { IconTile } from '@/components/reui/icon-tile';
 import { PulseIcon } from '@/components/reui/icons';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Button as ReuiButton } from '@/components/ui/button';
+import { Dumbbell } from 'lucide-react';
 import { RingGauge } from '../components/motion/RingGauge';
 import { CountUp } from '../components/motion/CountUp';
 import { GlassGlow } from '../components/motion/GlassGlow';
 import { useReuiThemeSync } from '@/components/reui/use-reui-theme';
+import { useHomePreferences } from '../utils/homePrefs';
+import { nextMondayIso, progressText, spToday, useWorkoutWeek, weekStartOf, type WorkoutWeek } from '../utils/workout';
+import WorkoutCheckinCard, { WeekDots } from '../components/dashboard/WorkoutCheckinCard';
 
 const RANGES: Array<{ value: ActivityRange; label: string }> = [
   { value: 'today', label: 'Hoje' },
@@ -231,6 +237,10 @@ export const SinaisPage = () => {
         </Stack>
       </Box>
 
+      {/* ── TREINOS (03/12/26, frente FIT): meta semanal, resumo da semana, pausa e o check-in.
+          Vem ANTES do Health Connect de propósito: funciona sem relógio. ── */}
+      <WorkoutsSection />
+
       {/* Estado sem conexão */}
       {(phase === 'denied' || (phase === 'data' && !days?.length)) && (
         <AppCard sx={{ p: 4, textAlign: 'center', display: 'grid', placeItems: 'center', minHeight: '42vh', borderRadius: '20px' }}>
@@ -289,6 +299,7 @@ export const SinaisPage = () => {
                 '& .MuiToggleButton-root': {
                   px: 2,
                   py: 0.5,
+                  minHeight: 44, // alvo de toque (03/12): eram 33px
                   borderRadius: '99px !important',
                   border: 'none',
                   textTransform: 'none',
@@ -296,7 +307,7 @@ export const SinaisPage = () => {
                   fontSize: 13,
                   color: 'text.secondary',
                   '&.Mui-selected': {
-                    bgcolor: '#fff',
+                    bgcolor: 'background.paper',
                     color: 'primary.dark',
                     boxShadow: '0 2px 8px rgba(0,0,0,0.08)',
                   },
@@ -598,6 +609,104 @@ export const SinaisPage = () => {
     </PageContainer>
   );
 };
+
+const GOAL_OPTIONS = [2, 3, 4, 5] as const;
+const SP_TZ = 'America/Sao_Paulo';
+const brDay = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: SP_TZ }).format(d);
+
+/** "hoje (03/12)" / "ontem" / "há N dias" — todo dado diz de quando é. Puro. */
+export function relDayLabel(iso: string | null, today: string): string {
+  if (!iso || !Number.isFinite(Date.parse(iso))) return 'ainda sem registro';
+  const day = brDay(new Date(iso));
+  const diff = Math.round((Date.parse(`${today}T12:00:00Z`) - Date.parse(`${day}T12:00:00Z`)) / 86_400_000);
+  const ddmm = new Date(iso).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: SP_TZ });
+  if (diff <= 0) return `hoje (${ddmm})`;
+  if (diff === 1) return `ontem (${ddmm})`;
+  return `há ${diff} dias (${ddmm})`;
+}
+
+/**
+ * Seção "Treinos" do hub (03/12/26, frente FIT): meta semanal (2–5, ou "Não acompanhar" → null), resumo
+ * da semana (feitas/meta, bolinhas, semanas seguidas, último treino), "Semana de pausa" até a próxima
+ * segunda / "Voltar a acompanhar" e o cartão de check-in. Autorrelato: nada aqui prescreve nem cobra.
+ */
+export function WorkoutsSection() {
+  const { prefs, loading, patch } = useHomePreferences();
+  const { week, loading: weekLoading } = useWorkoutWeek();
+  const goal = prefs.workoutGoal;
+  const paused = prefs.workoutPausedUntil != null && Date.parse(prefs.workoutPausedUntil) > Date.now();
+  const pausedLabel = paused ? new Date(prefs.workoutPausedUntil as string).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: SP_TZ }) : null;
+  const today = spToday();
+  const summary: WorkoutWeek | null = week;
+  const emptyWeek = { days: [], weekStart: weekStartOf(today), today, goal, done: 0 };
+
+  const setGoal = (g: number | null) => { void patch({ workoutGoal: g }); };
+  const pause = () => { void patch({ workoutPausedUntil: nextMondayIso() }); };
+  const resume = () => { void patch({ workoutPausedUntil: null }); };
+
+  if (loading) return null;
+
+  return (
+    <div className="dx-island mb-3 [&_button]:font-[inherit]" data-testid="sinais-treinos">
+      <Frame spacing="sm">
+        <FramePanel className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <IconTile variant="soft" size="sm" className="text-primary" aria-hidden="true"><Dumbbell /></IconTile>
+              <h2 className="text-base font-semibold text-foreground">Treinos</h2>
+              {goal != null && !paused && <Badge variant="primary-light" size="sm">{goal} por semana</Badge>}
+              {paused && <Badge variant="info-light" size="sm">Semana de pausa até {pausedLabel}</Badge>}
+            </div>
+            {goal != null && (
+              <ReuiButton variant="outline" className="h-11 px-3 text-xs text-muted-foreground" onClick={paused ? resume : pause} data-testid={paused ? 'workout-resume' : 'workout-pause'}>
+                {paused ? 'Voltar a acompanhar' : 'Semana de pausa'}
+              </ReuiButton>
+            )}
+          </div>
+
+          {goal == null ? (
+            <p className="text-sm leading-snug text-muted-foreground">
+              Quer acompanhar quantas vezes treina por semana? Escolha um número — dá para mudar quando quiser, e descansar não zera nada.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2" aria-live="polite">
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-2xl font-semibold leading-none tabular-nums text-foreground">
+                    {weekLoading ? '…' : (summary?.done ?? 0)}
+                    <span className="text-base font-medium text-muted-foreground"> de {goal} treinos</span>
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {weekLoading ? 'Carregando a semana…' : `${progressText(summary ?? emptyWeek)} · último treino ${relDayLabel(summary?.lastWorkoutAt ?? null, today)}`}
+                  </p>
+                </div>
+                {!weekLoading && (summary?.streakWeeks ?? 0) > 0 && (
+                  <Badge variant="success-light" size="sm">{summary!.streakWeeks} {summary!.streakWeeks === 1 ? 'semana' : 'semanas'} seguidas</Badge>
+                )}
+              </div>
+              <WeekDots week={summary ?? emptyWeek} />
+            </div>
+          )}
+
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-medium text-muted-foreground">{goal == null ? 'Meta semanal' : 'Mudar a meta'}</span>
+            <ToggleGroup
+              value={goal != null ? [String(goal)] : []}
+              onValueChange={(v) => { const g = Number(v[0]); if (GOAL_OPTIONS.includes(g as (typeof GOAL_OPTIONS)[number])) setGoal(g); }}
+              variant="outline" spacing={2} aria-label="Meta de treinos por semana" className="w-full flex-wrap"
+            >
+              {GOAL_OPTIONS.map((g) => <ToggleGroupItem key={g} value={String(g)} className="h-11 px-3 text-sm">{g} por semana</ToggleGroupItem>)}
+            </ToggleGroup>
+            {goal != null && (
+              <ReuiButton variant="ghost" className="h-11 w-full text-muted-foreground" onClick={() => setGoal(null)} data-testid="workout-unfollow">Não acompanhar</ReuiButton>
+            )}
+          </div>
+        </FramePanel>
+      </Frame>
+      {goal != null && !paused && <WorkoutCheckinCard showGoalShortcut={false} sx={{ mt: 2 }} />}
+    </div>
+  );
+}
 
 const rangeLabel = (r: ActivityRange): string => {
   switch (r) {

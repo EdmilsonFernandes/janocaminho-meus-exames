@@ -1640,18 +1640,20 @@ export const RemindersPage = () => {
             hover="#115e59"
           />
 
-          {/* Sub-abas de Clareza (System Design): Próximas vs Histórico */}
-          <Stack direction="row" spacing={1} sx={{ mb: 2.5 }}>
+          {/* Sub-abas de Clareza (System Design): Próximas vs Histórico. Alvo ≥ 44px (painel 03/12:
+              as pílulas tinham 34px — "um pouco baixas" para a Camila). */}
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2.5, rowGap: 1 }}>
             <Button
-              size="small"
               onClick={() => { hapticLight(); setConsultSubTab('proximas'); }}
+              aria-pressed={consultSubTab === 'proximas'}
               sx={{
+                minHeight: 44,
                 borderRadius: '999px',
                 textTransform: 'none',
                 fontWeight: 800,
                 fontSize: 13,
                 px: 2,
-                py: 0.6,
+                py: 1,
                 bgcolor: consultSubTab === 'proximas' ? '#0f766e' : 'transparent',
                 color: consultSubTab === 'proximas' ? '#fff' : 'text.secondary',
                 border: '1px solid',
@@ -1664,15 +1666,16 @@ export const RemindersPage = () => {
               Próximas ({activeConsultations.length + upcomingConsultations.length})
             </Button>
             <Button
-              size="small"
               onClick={() => { hapticLight(); setConsultSubTab('historico'); }}
+              aria-pressed={consultSubTab === 'historico'}
               sx={{
+                minHeight: 44,
                 borderRadius: '999px',
                 textTransform: 'none',
                 fontWeight: 800,
                 fontSize: 13,
                 px: 2,
-                py: 0.6,
+                py: 1,
                 bgcolor: consultSubTab === 'historico' ? '#0f766e' : 'transparent',
                 color: consultSubTab === 'historico' ? '#fff' : 'text.secondary',
                 border: '1px solid',

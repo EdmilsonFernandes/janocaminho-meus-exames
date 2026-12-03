@@ -23,7 +23,9 @@ interface State {
   balance: number; achievementAlerts: boolean; monthLabel?: string;
 }
 
-/** Página /conquistas — gamificação com recompensa em crédito (1 por conquista, server-side). */
+/** Página /conquistas — "Marcos de cuidado" (03/12/26): gamificação com recompensa em crédito
+ *  (1 por marco, server-side). A linguagem celebra o cuidado ACUMULADO — nada de culpa por
+ *  sequência quebrada; quem volta recomeça e é bem-vindo. */
 export const ConquistasPage = () => {
   const navigate = useNavigate();
   const [state, setState] = useState<State | null>(null);
@@ -119,7 +121,7 @@ export const ConquistasPage = () => {
         {b.claimed ? (
           <Typography sx={{ fontSize: 12, fontWeight: 800, color: (t) => tealText(t.palette.mode), mt: 1 }}>✓ {b.period === 'monthly' ? 'Resgatado este mês' : 'Resgatado'}</Typography>
         ) : b.claimable ? (
-          <Button size="small" fullWidth disabled={busy === b.id} onClick={() => claim(b.id)} sx={{ mt: 1, borderRadius: '999px', textTransform: 'none', fontWeight: 800, fontSize: 13, bgcolor: '#20b2aa', color: '#fff', boxShadow: '0 6px 16px rgba(32,178,170,0.3)', '&:hover': { bgcolor: 'primary.dark' } }}>
+          <Button size="small" fullWidth disabled={busy === b.id} onClick={() => claim(b.id)} sx={{ mt: 1, minHeight: 44, borderRadius: '999px', textTransform: 'none', fontWeight: 800, fontSize: 13, bgcolor: '#20b2aa', color: '#fff', boxShadow: '0 6px 16px rgba(32,178,170,0.3)', '&:hover': { bgcolor: 'primary.dark' } }}>
             {busy === b.id ? 'Resgatando…' : 'Resgatar'}
           </Button>
         ) : (
@@ -134,10 +136,13 @@ export const ConquistasPage = () => {
 
   return (
     <PageContainer width={780} sx={{ pb: { xs: 10, sm: 5 } }}>
-      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
-        <IconButton onClick={() => navigate(-1)} size="small" aria-label="Voltar" sx={{ mr: 0.5 }}><ArrowBackIcon /></IconButton>
-        <Typography variant="h6" sx={{ fontWeight: 800, fontFamily: 'Poppins, sans-serif' }}>Minhas conquistas</Typography>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
+        <IconButton onClick={() => navigate(-1)} aria-label="Voltar" sx={{ mr: 0.5, minWidth: 44, minHeight: 44 }}><ArrowBackIcon /></IconButton>
+        <Typography variant="h6" sx={{ fontWeight: 800, fontFamily: 'Poppins, sans-serif' }}>Marcos de cuidado</Typography>
       </Stack>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 2, pl: { xs: 0, sm: 6 } }}>
+        Cada exame enviado, cada dia no app e cada compartilhamento com o médico conta. Comemore no seu ritmo.
+      </Typography>
 
       {/* Resumo + resgatar tudo */}
       <Card sx={{
@@ -156,7 +161,7 @@ export const ConquistasPage = () => {
                 <Box component="span" sx={{ fontSize: 14, opacity: 0.85, fontWeight: 500, ml: 1 }}>{' '}de {state.creditsAvailable} créditos resgatados</Box>
               </Typography>
               <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 0.75 }} useFlexGap flexWrap="wrap">
-                <Chip size="small" label={`🏆 ${earnedCount}/${totalBadges} conquistas`} sx={{ bgcolor: 'rgba(255,255,255,.18)', color: '#fff', fontWeight: 700, fontSize: 12 }} />
+                <Chip size="small" label={`🏆 ${earnedCount}/${totalBadges} marcos`} sx={{ bgcolor: 'rgba(255,255,255,.18)', color: '#fff', fontWeight: 700, fontSize: 12 }} />
                 <Chip size="small" label={`💎 ${state.balance} saldo`} sx={{ bgcolor: 'rgba(255,255,255,.18)', color: '#fff', fontWeight: 700, fontSize: 12 }} />
                 {state.streak > 0 && (
                   <Chip icon={<Box component="span" sx={{ ml: 0.5 }}>🔥</Box>} label={`${state.streak} ${state.streak === 1 ? 'dia' : 'dias'}`} sx={{ bgcolor: 'rgba(255,200,50,.25)', color: '#fff', fontWeight: 800, fontSize: 13, border: '1px solid rgba(255,200,50,0.4)' }} />
@@ -175,7 +180,7 @@ export const ConquistasPage = () => {
           </Box>
 
           {claimable.length > 0 && (
-            <Button fullWidth variant="contained" disabled={busy === 'all'} onClick={() => claim()} sx={{ mt: 2.5, bgcolor: '#ffffff', color: '#0f5f5a', fontWeight: 800, fontSize: 15, borderRadius: '999px', textTransform: 'none', py: 1.25, boxShadow: '0 8px 20px rgba(0,0,0,0.2)', '&:hover': { bgcolor: '#f0fafa' }, '&.Mui-disabled': { bgcolor: 'rgba(255,255,255,.6)' } }}>
+            <Button fullWidth variant="contained" disabled={busy === 'all'} onClick={() => claim()} sx={{ mt: 2.5, minHeight: 44, bgcolor: '#ffffff', color: '#0f5f5a', fontWeight: 800, fontSize: 15, borderRadius: '999px', textTransform: 'none', py: 1.25, boxShadow: '0 8px 20px rgba(0,0,0,0.2)', '&:hover': { bgcolor: '#f0fafa' }, '&.Mui-disabled': { bgcolor: 'rgba(255,255,255,.6)' } }}>
               {busy === 'all' ? 'Resgatando…' : `🎁 Resgatar tudo (${claimable.length} crédito${claimable.length > 1 ? 's' : ''})`}
             </Button>
           )}
@@ -190,7 +195,7 @@ export const ConquistasPage = () => {
             {state.monthLabel && <Chip size="small" label={state.monthLabel} sx={{ height: 22, fontSize: 12, fontWeight: 700, bgcolor: 'rgba(32,178,170,.10)', color: (t) => tealText(t.palette.mode) }} />}
           </Stack>
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.25 }}>
-            Recomeçam todo mês — mantê-los em dia é o hábito que cuida da sua saúde.
+            Recomeçam todo mês. Cada um que você alcançar vira crédito — o que ficar para o mês que vem não pesa em nada.
           </Typography>
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: '1fr 1fr 1fr' }, gap: 1.5 }}>
             {monthly.map(badgeCard)}
@@ -199,13 +204,13 @@ export const ConquistasPage = () => {
       )}
 
       {/* CONQUISTAS PERMANENTES */}
-      <Typography variant="subtitle2" sx={{ fontWeight: 900, color: 'text.primary', mb: 1.25, fontFamily: 'Poppins, sans-serif', fontSize: 15 }}>🏆 Conquistas permanentes</Typography>
+      <Typography variant="subtitle2" sx={{ fontWeight: 900, color: 'text.primary', mb: 1.25, fontFamily: 'Poppins, sans-serif', fontSize: 15 }}>🏆 Marcos permanentes</Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: '1fr 1fr 1fr' }, gap: 1.5 }}>
         {permanent.map(badgeCard)}
       </Box>
 
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'center', mt: 2.5 }}>
-        Conquistas dão créditos de IA (resumo, relatório, chat). O streak conta dias seguidos usando o app.
+        Marcos celebram o cuidado que você acumula — exames, dias no app, conversa com o médico. Os créditos de IA (resumo, relatório, chat) são um bônus por continuar.
       </Typography>
     </PageContainer>
   );

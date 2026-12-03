@@ -77,7 +77,6 @@ import { useSportsProfile } from '../../hooks/useSportsProfile';
 import { celebrate as fireCelebration } from '../../hooks/useCelebrate';
 import { ProcessingStages } from '../ProcessingStages';
 import { FirstExamExperience } from './FirstExamExperience';
-import { ExploreTiles, ForYouCards } from './ForYouCards';
 import { SportsDashboard } from '../sports/SportsDashboard';
 import { SportsUpsellCard } from '../sports/SportsUpsellCard';
 import { PersonaSwitcher } from '../sports/PersonaSwitcher';
@@ -95,9 +94,23 @@ import { useUpcomingTeleconsulta } from '../../hooks/useUpcomingTeleconsulta';
 import { openTelemedicinaRoom } from '../../utils/telemedicina';
 import { heroPhase } from '../../utils/heroPhase';
 import VideocamRoundedIcon from '@mui/icons-material/VideocamRounded';
+import { ForYouCards } from './ForYouCards';
+import { PinnedShortcuts } from './PinnedShortcuts';
+import RedeemStrip from './RedeemStrip';
+import HeroPillars, { useServerHealthScore } from './HeroPillars';
+import { healthScoreMood, type HealthScoreMood } from '@meus-exames/shared';
+import TodayMedsCard from './TodayMedsCard';
+import WorkoutCheckinCard from './WorkoutCheckinCard';
+import { WelcomeBackCard, welcomeBackDecision, WELCOME_BACK_KEY } from './WelcomeBackCard';
+import { FirstStepsCard } from './FirstStepsCard';
+import { useHomePreferences, currentUserId, isHomeCardHidden, type ServerForYouItem } from '../../utils/homePrefs';
+import { initRecentScreens } from '../../utils/recentScreens';
 
 const readTotal = (r: Response) =>
   Number(r.headers.get('X-Total-Count') ?? r.headers.get('content-range')?.split('/')?.[1] ?? '0');
+
+/** "Ordem padrão" não recebe itens do servidor — lista fixa para o prop não mudar de identidade a cada render. */
+const NO_SERVER_ITEMS: ServerForYouItem[] = [];
 
 /**
  * TAXONOMIA ÚNICA de severidade (fix vocabulário F3): uma palavra por nível, em toda
@@ -291,14 +304,6 @@ function useDashboardData(pid: string | null) {
   return { stats, failed, lastExam, buckets, currentBuckets, score, prevScore, importante, moderada, cardioRisk, markerCount, credits, me, loaded, worsened, improved, staleWarning, availability, rejected, bio, bioKdm, bioAvail, hsLoaded, processing, mental, mentalOffline, indices, actions, bodyRegions, examHistogram, attention };
 }
 
-const statusFromScore = (s: number | null): { label: string; tone: 'primary' | 'success' | 'warning' | 'error' } => {
-  if (s == null) return { label: '—', tone: 'primary' };
-  if (s >= 80) return { label: 'Em ótima forma', tone: 'success' };
-  if (s >= 60) return { label: 'Em boa forma', tone: 'primary' };
-  if (s >= 40) return { label: 'Pede atenção', tone: 'warning' };
-  return { label: 'Precisa de cuidados', tone: 'error' };
-};
-
 /** Contraste AA nos DOIS modos: tom do texto por prioridade. */
 const TONE_TEXT: Record<string, { light: string; dark: string }> = {
   success: SEM.ok,
@@ -453,7 +458,9 @@ export const MentalCard = ({ mental, mentalOffline, introDismissed, onDismissInt
           background: 'linear-gradient(135deg, rgba(32,178,170,.22), rgba(212,165,116,.22))' }} aria-hidden="true"><PsychologyIcon sx={{ fontSize: 21, color: 'primary.main' }} /></Box>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography component="h2" sx={{ fontFamily: 'Poppins, sans-serif', fontWeight: 700, fontSize: 14.5, lineHeight: 1.2 }}>Saúde mental</Typography>
-          <Typography noWrap sx={{ fontSize: 12, color: 'text.secondary' }}>Último retrato em {fmtDay(latest.createdAt)}</Typography>
+          {/* Sem noWrap (03/12): com a fonte do sistema em 140% a data ficava "Último retrato em 2…" —
+              o cartão cabe em 2 linhas e a informação (de quando é o dado) nunca é cortada. */}
+          <Typography sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.3 }}>Último retrato em {fmtDay(latest.createdAt)}</Typography>
         </Box>
         <Chip size="small" label={due ? 'Pode refazer' : `Refazer em ${dias}d`}
           sx={{ height: 22, fontSize: 12, fontWeight: 800, flexShrink: 0,
@@ -546,6 +553,32 @@ const GoalRingsCard = ({ phq9, lastExamAt, markerCount, altered, onMental, onUpl
   );
 };
 
+/** PÍLULAS DE GRAVIDADE DO HERÓI (03/12/26): o VISUAL continua o chip de sempre (~29px); o BOTÃO em
+ *  volta é que mede 44px de alvo de toque. Cada pílula tem a sua própria caixa (nada de faixa
+ *  invisível por cima da vizinha — quando as duas quebram de linha no celular, as áreas não se cruzam). */
+const PILL_BUTTON_SX = {
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  minHeight: 44, minWidth: 44, my: -0.25, p: 0, border: 0, bgcolor: 'transparent',
+  cursor: 'pointer', fontFamily: 'inherit', color: 'inherit',
+  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 1, borderRadius: '999px' },
+} as const;
+const PILL_COLORS = {
+  high: { dot: '#ef4444', dark: { bg: 'rgba(239, 68, 68, 0.16)', border: 'rgba(239, 68, 68, 0.4)', text: '#f87171' }, light: { bg: 'rgba(254, 242, 242, 0.95)', border: 'rgba(239, 68, 68, 0.35)', text: '#b91c1c' }, hover: '0 3px 8px rgba(239,68,68,0.18)' },
+  mid: { dot: '#f59e0b', dark: { bg: 'rgba(245, 158, 11, 0.16)', border: 'rgba(245, 158, 11, 0.4)', text: '#fbbf24' }, light: { bg: 'rgba(254, 243, 199, 0.95)', border: 'rgba(245, 158, 11, 0.35)', text: '#b45309' }, hover: '0 3px 8px rgba(245,158,11,0.18)' },
+} as const;
+const pillChipSx = (kind: 'high' | 'mid') => {
+  const c = PILL_COLORS[kind];
+  return {
+    display: 'inline-flex', alignItems: 'center', gap: 0.75,
+    px: 1.25, py: 0.5, borderRadius: '999px',
+    bgcolor: (th: { palette: { mode: string } }) => (th.palette.mode === 'dark' ? c.dark.bg : c.light.bg),
+    border: (th: { palette: { mode: string } }) => `1px solid ${th.palette.mode === 'dark' ? c.dark.border : c.light.border}`,
+    color: (th: { palette: { mode: string } }) => (th.palette.mode === 'dark' ? c.dark.text : c.light.text),
+    fontSize: 13, fontWeight: 800, whiteSpace: 'nowrap' as const, lineHeight: 1.4,
+    transition: 'transform 0.2s cubic-bezier(.16,1,.3,1), box-shadow 0.2s cubic-bezier(.16,1,.3,1)',
+  };
+};
+
 /** HERO — score ring com gradiente cônico animado, countup, mesh gradient bg. */
 /** Circunferência do ring do hero (r=42) — o arco do score é fração dela via dashoffset. */
 const RING_CIRC = 2 * Math.PI * 42;
@@ -602,14 +635,40 @@ const AttentionList = ({ items, onOpen }: { items: AttentionItem[]; onOpen: (exa
   </Box>
 );
 
-const HeroHealthCard = ({ loaded, score, exams, importante, moderada, lastExam, staleWarning, scoreGain = 0, audioSummary, onDetails, onFirstExam, onChat, onDemo, attention = [], onOpenExam, failed = 0 }: {
+const HeroHealthCard = ({ loaded, score, exams, importante, moderada, lastExam, staleWarning, scoreGain = 0, audioSummary, onDetails, onFirstExam, onChat, onDemo, attention = [], onOpenExam, failed = 0, demo = false }: {
   loaded: boolean; score: number | null; exams: number; importante: number; moderada: number; lastExam: string | null; staleWarning: string; scoreGain?: number; audioSummary?: string; onDetails: () => void; onFirstExam: () => void; onChat?: () => void; onDemo?: () => void;
   attention?: AttentionItem[]; onOpenExam?: (examId: string) => void;
   /** Exames com falha de leitura: muda o aviso de "envie um exame recente" para "reenvie". */
   failed?: number;
+  /** Modo "ver com dados de exemplo": não busca o rótulo/áreas do paciente real. */
+  demo?: boolean;
 }) => {
   const t = useTheme();
-  const st = statusFromScore(score);
+  // PLACAR HONESTO (frente SCORE, 03/12/26). A NOTA não muda; o RÓTULO ganha trava: vem do
+  // servidor (scoreMood — sabe da urgência, que o front não conhece) e, até chegar, da mesma
+  // função pura com as contagens que o Herói já tem (importante/moderada). Com valor urgente ou
+  // importante em aberto, nunca aparece "Em ótima forma".
+  const [pid] = useSelectedPatient();
+  // Antes do load NÃO existe "vazio" (score null + 0 exames é o estado inicial do hook).
+  const phase = heroPhase(loaded, score, exams);
+  const noData = phase === 'empty';
+  const serverScore = useServerHealthScore(demo ? null : pid, loaded && score != null && !noData);
+  const mood: HealthScoreMood = serverScore.scoreMood ?? healthScoreMood(score, { importante, moderada, leve: 0, urgent: 0 });
+  const st = { label: mood.label, tone: mood.tone === 'success' ? 'success' as const : mood.tone === 'warning' ? 'warning' as const : mood.tone === 'critical' ? 'error' as const : 'primary' as const };
+  // Glow acompanha o rótulo travado em aviso/crítico (âmbar/vermelho) — o visual nunca
+  // tranquiliza mais do que o texto.
+  const glow = mood.locked && (mood.tone === 'warning' || mood.tone === 'critical')
+    ? (mood.tone === 'warning' ? 'rgba(245,158,11,.12)' : 'rgba(239,68,68,.12)')
+    : scoreGlowColor(score);
+  const pillars = serverScore.pillars ?? [];
+  // Aviso único, dispensável (1 linha): o rótulo do placar passou a considerar a importância de cada valor.
+  const [noticeOpen, setNoticeOpen] = useState(() => {
+    try { return localStorage.getItem('dxHeroScoreNotice:v1') !== '1'; } catch { return false; }
+  });
+  const dismissNotice = () => {
+    setNoticeOpen(false);
+    try { localStorage.setItem('dxHeroScoreNotice:v1', '1'); } catch { /* ignore */ }
+  };
   const last = lastExam ? new Date(lastExam).toLocaleDateString('pt-BR') : null;
   // Idade do último exame ao lado da data (regra do design system: nenhum dado de saúde sem
   // dizer de quando é).
@@ -618,9 +677,6 @@ const HeroHealthCard = ({ loaded, score, exams, importante, moderada, lastExam, 
   // janela de "em dia" (utils/homeRecency).
   const heroNotice = staleWarning || (rec.due && rec.relative ? examDueNote(rec.relative, failed > 0) : '');
   const totalAtt = importante + moderada;
-  // Antes do load NÃO existe "vazio" (score null + 0 exames é o estado inicial do hook).
-  const phase = heroPhase(loaded, score, exams);
-  const noData = phase === 'empty';
   const title = noData ? 'Começa com seu primeiro exame' : score == null ? 'Score indisponível' : st.label;
   const animatedScore = useCountUp(score); // 0 → score em ~800ms easeOutExpo (mesma curva do anel)
   const dashLen = ((score ?? 0) / 100) * RING_CIRC;
@@ -658,7 +714,7 @@ const HeroHealthCard = ({ loaded, score, exams, importante, moderada, lastExam, 
       background: isDark
         ? `radial-gradient(ellipse at 20% 30%, rgba(32,178,170,.12), transparent 60%), radial-gradient(ellipse at 80% 70%, rgba(212,165,116,.06), transparent 50%), ${t.palette.background.paper}`
         : `radial-gradient(ellipse at 20% 30%, rgba(32,178,170,.08), transparent 60%), radial-gradient(ellipse at 80% 70%, rgba(212,165,116,.04), transparent 50%), #ffffff`,
-      boxShadow: `0 2px 8px rgba(0,0,0,.04), 0 8px 32px ${scoreGlowColor(score)}`,
+      boxShadow: `0 2px 8px rgba(0,0,0,.04), 0 8px 32px ${glow}`,
       transition: 'box-shadow .6s ease',
     }}>
       {/* Barra superior de status: Data do exame à esquerda + Play de áudio à direita.
@@ -769,7 +825,7 @@ const HeroHealthCard = ({ loaded, score, exams, importante, moderada, lastExam, 
           '&::before': {
             content: '""', position: 'absolute', inset: -4,
             borderRadius: '50%',
-            background: scoreGlowColor(score),
+            background: glow,
             filter: 'blur(12px)',
             opacity: 0.7,
           },
@@ -836,73 +892,50 @@ const HeroHealthCard = ({ loaded, score, exams, importante, moderada, lastExam, 
             </Box>
           )}
 
-          {/* Pílulas de severidade clínica (Pills ergonômicas que nunca quebram palavras) */}
-          <Stack direction="row" spacing={1} sx={{ mt: 1.1, flexWrap: 'wrap', gap: 0.75, alignItems: 'center' }}>
+          {/* Pílulas de severidade clínica (Pills ergonômicas que nunca quebram palavras). Alvo de
+              toque ≥ 44px no BOTÃO; o chip por dentro continua com o visual de sempre (03/12/26). */}
+          <Stack direction="row" spacing={1} sx={{ mt: 0.75, flexWrap: 'wrap', gap: 0.75, alignItems: 'center' }}>
             {totalAtt > 0 ? (
               <>
                 {importante > 0 && (
                   <Box
                     component="button"
+                    type="button"
                     onClick={onDetails}
                     title="Ver marcadores que requerem atenção"
+                    aria-label={`${importante} ${SEVERITY.high}. Ver marcadores que requerem atenção`}
+                    data-hero-pill="high"
                     sx={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 0.75,
-                      position: 'relative',
-                      px: 1.25,
-                      py: 0.5,
-                      borderRadius: '999px',
-                      // Alvo de toque de ~44px sem inflar a pílula: faixa invisível ao redor.
-                      '&::before': { content: '""', position: 'absolute', inset: '-12px -3px' },
-                      bgcolor: (th) => (th.palette.mode === 'dark' ? 'rgba(239, 68, 68, 0.16)' : 'rgba(254, 242, 242, 0.95)'),
-                      border: (th) => `1px solid ${th.palette.mode === 'dark' ? 'rgba(239, 68, 68, 0.4)' : 'rgba(239, 68, 68, 0.35)'}`,
-                      color: (th) => (th.palette.mode === 'dark' ? '#f87171' : '#b91c1c'),
-                      fontSize: 13,
-                      fontWeight: 800,
-                      whiteSpace: 'nowrap',
-                      cursor: 'pointer',
-                      fontFamily: 'inherit',
-                      transition: 'transform 0.2s cubic-bezier(.16,1,.3,1), opacity 0.2s cubic-bezier(.16,1,.3,1), box-shadow 0.2s cubic-bezier(.16,1,.3,1), background-color 0.2s cubic-bezier(.16,1,.3,1), border-color 0.2s cubic-bezier(.16,1,.3,1), color 0.2s cubic-bezier(.16,1,.3,1)',
-                      '&:hover': { transform: 'translateY(-1px)', boxShadow: '0 3px 8px rgba(239,68,68,0.18)' },
-                      '&:active': { transform: 'scale(0.97)' },
+                      ...PILL_BUTTON_SX,
+                      '&:hover .dx-pill': { transform: 'translateY(-1px)', boxShadow: PILL_COLORS.high.hover },
+                      '&:active .dx-pill': { transform: 'scale(0.97)' },
                     }}
                   >
-                    <Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: '#ef4444', boxShadow: '0 0 6px rgba(239,68,68,0.6)' }} />
-                    <span>{importante} {SEVERITY.high}</span>
+                    <Box component="span" className="dx-pill" sx={pillChipSx('high')}>
+                      <Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: PILL_COLORS.high.dot, boxShadow: '0 0 6px rgba(239,68,68,0.6)' }} />
+                      <span>{importante} {SEVERITY.high}</span>
+                    </Box>
                   </Box>
                 )}
 
                 {moderada > 0 && (
                   <Box
                     component="button"
+                    type="button"
                     onClick={onDetails}
                     title="Ver marcadores com alterações leves"
+                    aria-label={`${moderada} ${SEVERITY.mid}. Ver marcadores com alterações leves`}
+                    data-hero-pill="mid"
                     sx={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 0.75,
-                      position: 'relative',
-                      px: 1.25,
-                      py: 0.5,
-                      borderRadius: '999px',
-                      // Alvo de toque de ~44px sem inflar a pílula: faixa invisível ao redor.
-                      '&::before': { content: '""', position: 'absolute', inset: '-12px -3px' },
-                      bgcolor: (th) => (th.palette.mode === 'dark' ? 'rgba(245, 158, 11, 0.16)' : 'rgba(254, 243, 199, 0.95)'),
-                      border: (th) => `1px solid ${th.palette.mode === 'dark' ? 'rgba(245, 158, 11, 0.4)' : 'rgba(245, 158, 11, 0.35)'}`,
-                      color: (th) => (th.palette.mode === 'dark' ? '#fbbf24' : '#b45309'),
-                      fontSize: 13,
-                      fontWeight: 800,
-                      whiteSpace: 'nowrap',
-                      cursor: 'pointer',
-                      fontFamily: 'inherit',
-                      transition: 'transform 0.2s cubic-bezier(.16,1,.3,1), opacity 0.2s cubic-bezier(.16,1,.3,1), box-shadow 0.2s cubic-bezier(.16,1,.3,1), background-color 0.2s cubic-bezier(.16,1,.3,1), border-color 0.2s cubic-bezier(.16,1,.3,1), color 0.2s cubic-bezier(.16,1,.3,1)',
-                      '&:hover': { transform: 'translateY(-1px)', boxShadow: '0 3px 8px rgba(245,158,11,0.18)' },
-                      '&:active': { transform: 'scale(0.97)' },
+                      ...PILL_BUTTON_SX,
+                      '&:hover .dx-pill': { transform: 'translateY(-1px)', boxShadow: PILL_COLORS.mid.hover },
+                      '&:active .dx-pill': { transform: 'scale(0.97)' },
                     }}
                   >
-                    <Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: '#f59e0b', boxShadow: '0 0 6px rgba(245,158,11,0.6)' }} />
-                    <span>{moderada} {SEVERITY.mid}</span>
+                    <Box component="span" className="dx-pill" sx={pillChipSx('mid')}>
+                      <Box component="span" sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: PILL_COLORS.mid.dot, boxShadow: '0 0 6px rgba(245,158,11,0.6)' }} />
+                      <span>{moderada} {SEVERITY.mid}</span>
+                    </Box>
                   </Box>
                 )}
               </>
@@ -912,8 +945,9 @@ const HeroHealthCard = ({ loaded, score, exams, importante, moderada, lastExam, 
               </Typography>
             // FALSA CALMA (27/11/26, vista no Android): o placar vem do cache do aparelho na hora, mas
             // a contagem de atenção só chega com o servidor — antes disso, "placar + zero alertas" dizia
-            // "Todos marcadores normais" para quem tinha valores acima da faixa. Só afirma depois de carregar.
-            ) : score != null && loaded ? (
+            // "Todos marcadores normais" para quem tinha valores acima da faixa. Só afirma depois de carregar
+            // e nunca com o rótulo travado (valor urgente em aberto sem flag de importância).
+            ) : score != null && loaded && !mood.locked ? (
               <Box
                 sx={{
                   display: 'inline-flex',
@@ -937,6 +971,21 @@ const HeroHealthCard = ({ loaded, score, exams, importante, moderada, lastExam, 
           </Stack>
         </Box>
       </Stack>
+
+      {/* PLACAR HONESTO: as 4 áreas (Exames · Coração · Corpo · Rotina) logo abaixo do anel, cada
+          uma com dado recente e a data dele; sem dado = "Sem dados" (nunca penaliza). Aviso único
+          dispensável sobre o rótulo novo — só quando as áreas chegaram (feature ativa). */}
+      {!noData && pillars.length > 0 && <HeroPillars pillars={pillars} />}
+      {!noData && !demo && pillars.length > 0 && noticeOpen && (
+        <Box role="note" data-hero-score-notice sx={{ mt: 1, display: 'flex', alignItems: 'center', gap: 0.5, position: 'relative', zIndex: 1, minWidth: 0 }}>
+          <Typography sx={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: 1.45, color: 'text.secondary', overflowWrap: 'anywhere' }}>
+            O rótulo do placar agora considera a importância de cada valor.
+          </Typography>
+          <IconButton aria-label="Dispensar aviso sobre o rótulo do placar" onClick={dismissNotice} sx={{ flexShrink: 0, width: 44, height: 44, mt: -0.75, mb: -0.75, color: 'text.disabled' }}>
+            <CloseIcon sx={{ fontSize: 18 }} />
+          </IconButton>
+        </Box>
+      )}
 
       {!noData && attention.length > 0 && onOpenExam && <AttentionList items={attention} onOpen={onOpenExam} />}
 
@@ -1399,6 +1448,27 @@ const DashboardV2Inner = () => {
   // E4.1 — perfil esportivo (GET /sports/profile, cache de sessão): só o TOGGLE ativo
   // no servidor troca o painel. Sem perfil / offline / active=false → dashboard normal.
   const sports = useSportsProfile(pid); // do paciente SELECIONADO (nunca herda a lente do titular)
+  // PREFERÊNCIAS DA HOME (plano de evolução, 03/12/26): atalhos fixados, cartões dispensados, ordem
+  // ("Para você" | padrão) e o ranking "Para você" do servidor. Uma leitura por sessão; falha → padrão.
+  const homePrefs = useHomePreferences(pid);
+  // BOM TE VER DE VOLTA: a data da visita ANTERIOR decide o cartão (≥ 14 dias longe); a de hoje é
+  // gravada a cada montagem da Home. "Longe do app" = data torta/futura nunca conta. Decidido UMA
+  // vez por montagem (StrictMode repete o efeito no dev e a 2ª leitura já encontraria a data de hoje).
+  const [welcomeAway, setWelcomeAway] = useState<number | null>(null);
+  const welcomeDecided = useRef(false);
+  useEffect(() => {
+    if (welcomeDecided.current) return;
+    welcomeDecided.current = true;
+    let prev: string | null = null;
+    try {
+      const key = `dx_home_last_visit:${currentUserId() ?? 'anon'}`;
+      prev = localStorage.getItem(key);
+      localStorage.setItem(key, new Date().toISOString());
+    } catch { /* sem armazenamento: sem cartão, sem erro */ }
+    const decision = welcomeBackDecision(prev);
+    setWelcomeAway(decision.show ? decision.awayDays : null);
+    initRecentScreens(); // registra as trocas de rota (uma única vez por app) para os favoritos do menu
+  }, []);
   // MODO EXEMPLO: swap 1:1 do payload (ver demoData.ts). NÃO persiste — dado fictício
   // de saúde jamais "vira seu"; sair/recarregar volta pro app real. O hook real continua
   // rodando (hooks incondicionais) e o firstName continua o DO USUÁRIO (saudação real).
@@ -1679,6 +1749,21 @@ const DashboardV2Inner = () => {
       {/* Fila imediata "Falar agora" (spec 2026-10-27 §5) — strip compacto; some
           quando não há médicos online nem entrada ativa (mínimo invasivo). */}
       {!demo && <FalarAgoraCompact />}
+      {/* BOM TE VER DE VOLTA (plano de evolução, 03/12/26) — quem ficou ≥ 14 dias longe recebe um
+          cartão acolhedor entre a saudação e o herói. Dispensável (grava "welcome-back" no servidor).
+          Modo exemplo nunca mostra (dado real de uso não mistura com pessoa fictícia). */}
+      {!demo && welcomeAway != null && !isHomeCardHidden(WELCOME_BACK_KEY, homePrefs.prefs) && (
+        <DashboardErrorBoundary>
+          <WelcomeBackCard
+            firstName={firstName}
+            exams={d.stats.exams}
+            lastExamAt={d.lastExam}
+            awayDays={welcomeAway}
+            onDismiss={() => { void homePrefs.hideCard(WELCOME_BACK_KEY); }}
+            onNavigate={go}
+          />
+        </DashboardErrorBoundary>
+      )}
       {/* 1. HERO — IMEDIATAMENTE após a saudação (fix #1): o dado mais importante
           abre a tela. Resumo em áudio vira play compacto DENTRO do hero (fix #15).
           STAGGER: hero entra primeiro (0ms), KPI 100ms, grid 200ms, banner 300ms. */}
@@ -1703,6 +1788,7 @@ const DashboardV2Inner = () => {
           onDemo={demo ? undefined : () => { setDemo(true); demoEvent('started'); }}
           attention={demo ? [] : real.attention}
           failed={demo ? 0 : d.failed}
+          demo={demo}
           onOpenExam={(examId) => navigate(`/exams/${examId}/show`)}
         />
       </StaggerIn>
@@ -1714,11 +1800,6 @@ const DashboardV2Inner = () => {
       {!demo && d.processing && d.processing.count > 0 && (
         <ProcessingStrip count={d.processing.count} oldestAt={d.processing.oldestAt} onClick={() => navigate('/exams')} />
       )}
-      {/* PARA VOCÊ (03/12/26) — até 2 funções escolhidas pelo que a conta já tem. Fica DEPOIS dos
-          alertas de exame (alerta de saúde vem sempre antes de convite). Estudo de uso: 17 de 18
-          contas ativas só abriam Home e Exames; o resto morava 3 toques abaixo, em "Mais". */}
-      {!demo && d.loaded && <ForYouCards pid={pid} abnormal={(d.importante ?? 0) + (d.moderada ?? 0)} hasExams={(d.stats?.exams ?? 0) > 0} />}
-      {!demo && d.loaded && <ExploreTiles />}
 
       {/* PRÓXIMO EXAME (25/11/26) — só aparece com o prazo chegando (≤30 dias) ou já chegou;
           fora disso resolve para nada. É o chamado natural para voltar ao app.
@@ -1726,6 +1807,26 @@ const DashboardV2Inner = () => {
           este card NÃO aparece: um assunto, um aviso. Na prática ele cobre a janela anterior —
           exame com valor fora da faixa entre ~2 e 6 meses. */}
       {!demo && !homeExamRecency(d.lastExam).due && <NextExamCard />}
+
+      {/* PARA VOCÊ (03/12/26) — até 2 cartões (3 com urgência): os do app + os do servidor
+          (GET /preferences/home → forYou: remédios, família, reteste, diário, panorama, objetivo do
+          quiz, uso real). "Ordem padrão" (classic) = só os cartões do app, como na main. */}
+      {!demo && d.loaded && <ForYouCards pid={pid} abnormal={(d.importante ?? 0) + (d.moderada ?? 0)} hasExams={(d.stats?.exams ?? 0) > 0} serverItems={homePrefs.prefs.homeMode === 'adaptive' ? homePrefs.prefs.forYou : NO_SERVER_ITEMS} />}
+      {/* SEUS ATALHOS — grade 2×2 com o que a pessoa fixou; sem nada fixado, a faixa "Explorar" da
+          main + o convite para escolher. Espera as preferências chegarem para não piscar. */}
+      {!demo && d.loaded && !homePrefs.loading && (
+        <DashboardErrorBoundary>
+          <PinnedShortcuts
+            pinned={homePrefs.prefs.pinned}
+            suggestedPinned={homePrefs.prefs.suggestedPinned}
+            homeMode={homePrefs.prefs.homeMode}
+            onSave={(p) => { void homePrefs.patch(p); }}
+            onNavigate={go}
+          />
+        </DashboardErrorBoundary>
+      )}
+      {/* CRÉDITOS PARA RESGATAR (frente SRV) — faixa curta só quando há conquista resgatável. */}
+      {!demo && <RedeemStrip />}
 
       {/* MODO EXEMPLO — banner sempre visível: dado fictício nunca pode passar por seu. */}
       {demo && (
@@ -1815,24 +1916,53 @@ const DashboardV2Inner = () => {
           <Grid size={{ xs: 12, md: 7, lg: 8 }}>
             {/* Cartão que resolve para nada não pode deixar um vão: some do fluxo (16/11). */}
             <Stack spacing={3.5} sx={{ '& > :empty': { display: 'none' } }}>
-              {/* PRÓXIMOS PASSOS (onboarding) — escondido no demo (checklist real não faz
-                  sentido). Enquanto carrega: SkeletonCard da marca (nada de estado vazio
-                  prematuro "envie o 1º exame" piscando antes dos dados chegarem). */}
+              {/* SEUS PRIMEIROS PASSOS (plano de evolução, 03/12/26) — na 1ª semana depois do 1º exame
+                  dá continuidade ao checklist que antes sumia no instante do envio. Compacto, dispensável. */}
+              {!demo && d.loaded && (
+                <FirstStepsCard
+                  pid={pid}
+                  exams={d.stats.exams}
+                  lastExamAt={d.lastExam}
+                  dismissed={!!homePrefs.prefs.checklistDismissedAt}
+                  onDismiss={() => { void homePrefs.patch({ checklistDismissedAt: new Date().toISOString() }); }}
+                  onNavigate={go}
+                />
+              )}
+              {/* REMÉDIOS DE HOJE (frente MEDS, 03/12/26) — logo acima do bloco; resolve null sozinho
+                  quando não há remédio de uso contínuo para hoje. */}
+              {!demo && (
+                <DashboardErrorBoundary>
+                  <TodayMedsCard />
+                </DashboardErrorBoundary>
+              )}
+              {/* TREINOU HOJE? (frente FIT, 03/12/26) — check-in de treino em 3 toques; resolve null
+                  sozinho para quem não acompanha treino ou está em semana de pausa. */}
+              {!demo && (
+                <DashboardErrorBoundary>
+                  <WorkoutCheckinCard patientId={pid} />
+                </DashboardErrorBoundary>
+              )}
               {compact ? (
-                // UM PRÓXIMO PASSO (celular): pendência do dia > coleta pedida pelo médico > perfil.
-                // Cada cartão some sozinho quando não tem nada; aparece só o primeiro que tiver.
+                // DOIS PRÓXIMOS PASSOS (celular, 03/12/26): coleta pedida pelo médico vem primeiro e
+                // nunca mais fica escondida por um lembrete comum. Cada cartão some sozinho quando não
+                // tem nada; ficam os DOIS primeiros não vazios (o que vem depois do 2º não vazia some).
                 !demo && (
-                  // Bloco vazio (cartão sem nada a mostrar) não conta como "primeiro".
-                  <Box sx={{ '& > :empty': { display: 'none' }, '& > :not(:empty) ~ *': { display: 'none' } }}>
+                  // Bloco vazio (cartão sem nada a mostrar) não conta para a fila.
+                  <Box sx={{ '& > :empty': { display: 'none' }, '& > :not(:empty) ~ :not(:empty) ~ *': { display: 'none' } }}>
+                    <DashboardErrorBoundary>
+                      <UpcomingCollectionsCard />
+                    </DashboardErrorBoundary>
                     <DashboardErrorBoundary>
                       <PendenciasCard />
                     </DashboardErrorBoundary>
-                    <UpcomingCollectionsCard />
                     {d.loaded && <NextStepsCard exams={d.stats.exams} />}
                     <GoalQuizCard />
                   </Box>
                 )
               ) : (<>
+              {/* PRÓXIMOS PASSOS (onboarding) — escondido no demo (checklist real não faz
+                  sentido). Enquanto carrega: SkeletonCard da marca (nada de estado vazio
+                  prematuro "envie o 1º exame" piscando antes dos dados chegarem). */}
               {!demo && (!d.loaded
                 ? <SkeletonCard variant="content" />
                 : <NextStepsCard exams={d.stats.exams} />)}
@@ -1882,7 +2012,7 @@ const DashboardV2Inner = () => {
                       loaded={d.loaded}
                       onRegionClick={openRegion}
                       onNavigateToTrend={(canonical) => navigate(`/tendencias?select=${encodeURIComponent(canonical)}`)}
-                      onNavigateToExam={(examId) => navigate(`/exams/${examId}`)}
+                      onNavigateToExam={(examId) => navigate(`/exams/${examId}/show`)}
                       onUploadExam={go('/exams/create')}
                     />
                   </DashboardErrorBoundary>
@@ -1894,7 +2024,7 @@ const DashboardV2Inner = () => {
                   loaded={d.loaded}
                   onRegionClick={openRegion}
                   onNavigateToTrend={(canonical) => navigate(`/tendencias?select=${encodeURIComponent(canonical)}`)}
-                  onNavigateToExam={(examId) => navigate(`/exams/${examId}`)}
+                  onNavigateToExam={(examId) => navigate(`/exams/${examId}/show`)}
                   onUploadExam={go('/exams/create')}
                 />
               </DashboardErrorBoundary>

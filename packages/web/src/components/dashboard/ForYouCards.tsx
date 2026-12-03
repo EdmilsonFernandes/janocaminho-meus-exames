@@ -1,9 +1,14 @@
 /**
- * "Para você" — até 2 cartões na Home, escolhidos pelo que a conta já tem (03/12/26).
- * A escolha mora em utils/forYou.ts (testada). Aqui: buscar os sinais, desenhar e medir o toque.
+ * "Para você" — até 2 cartões na Home (3 com urgência do servidor), escolhidos pelo que a conta
+ * já tem (03/12/26). A escolha mora em utils/forYou.ts (testada). Aqui: buscar os sinais, desenhar
+ * e medir o toque.
  *
- * Sinais: tratamento ativo em Canetas & Doses (+ peso), valores fora da faixa (vem da Home),
+ * Sinais do app: tratamento ativo em Canetas & Doses (+ peso), valores fora da faixa (vem da Home),
  * hormônio em Medicamentos. Cada busca falha em silêncio: sem o sinal, o cartão só não aparece.
+ * Itens do SERVIDOR (`serverItems`, de GET /api/preferences/home → forYou): remédios, família,
+ * reteste, diário, panorama, objetivo do quiz, uso real — entram depois dos do app, sem repetir
+ * assunto (plano de evolução, 03/12/26). Dispensar grava `for-you:<chave>` em hiddenCards (PATCH),
+ * então vale em todos os aparelhos.
  * Profundidade: borda sutil + fundo tingido leve (é um convite, não um alerta); sem sombra.
  */
 import { useEffect, useMemo, useState } from 'react';
@@ -11,6 +16,7 @@ import { useNavigate } from 'react-router-dom';
 import { Box, ButtonBase, IconButton, Typography } from '@mui/material';
 import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
+import EventRepeatRoundedIcon from '@mui/icons-material/EventRepeatRounded';
 import TrendingDownRoundedIcon from '@mui/icons-material/TrendingDownRounded';
 import RestaurantRoundedIcon from '@mui/icons-material/RestaurantRounded';
 import QuizOutlinedIcon from '@mui/icons-material/QuizOutlined';
@@ -20,6 +26,8 @@ import AccessibilityNewRoundedIcon from '@mui/icons-material/AccessibilityNewRou
 import EditNoteRoundedIcon from '@mui/icons-material/EditNoteRounded';
 import { API_URL, token } from '../../config';
 import { trackScreen } from '../../utils/screenTracker';
+import { screenForRoute } from '../../utils/screenCatalog';
+import { hideForYou, type ServerForYouItem } from '../../utils/homePrefs';
 import { InjectorPenIcon } from '../glp1/icons';
 import { DRUGS, weightSummary, type DrugId } from '../../utils/glp1Calculator';
 import { pickForYou, type ForYouCard, type ForYouContext, type ForYouId } from '../../utils/forYou';
@@ -27,8 +35,10 @@ import { pickForYou, type ForYouCard, type ForYouContext, type ForYouId } from '
 const DAY = 86_400_000;
 const SNOOZE_KEY = (pid: string | null) => `dx-foryou-snooze:${pid || 'anon'}`;
 const HORMONE = /\[horm|testoster|durateston|deposteron|nebido|enantato|cipionato|undecanoato|nandrolon|deca\b|oxandrolon|trembolon|boldenon|stanozolol|masteron|somatropin|\bhgh\b/i;
+/** Ids dos cartões feitos no app (os do servidor são `srv:<chave>` e usam o ícone do catálogo). */
+type OwnId = Exclude<ForYouId, `srv:${string}`>;
 
-const ICON: Record<ForYouId, React.ReactNode> = {
+const ICON: Record<OwnId, React.ReactNode> = {
   'caneta-dose': <InjectorPenIcon size={24} />,
   'caneta-peso': <TrendingDownRoundedIcon />,
   alimentacao: <RestaurantRoundedIcon />,
@@ -75,7 +85,19 @@ export function ExploreTiles() {
   );
 }
 
-export function ForYouCards({ pid, abnormal, hasExams }: { pid: string | null; abnormal: number; hasExams: boolean }) {
+/** Ícone de um cartão do servidor: o da tela no catálogo; rota fora do catálogo (ex.: enviar exame) usa o relógio. */
+function serverIcon(route: string): React.ReactNode {
+  const Icon = screenForRoute(route)?.icon;
+  return Icon ? <Icon aria-hidden="true" /> : <EventRepeatRoundedIcon />;
+}
+
+export function ForYouCards({ pid, abnormal, hasExams, serverItems = [] }: {
+  pid: string | null;
+  abnormal: number;
+  hasExams: boolean;
+  /** Ranking "Para você" do servidor (GET /api/preferences/home). Vazio = só os cartões do app. */
+  serverItems?: ServerForYouItem[];
+}) {
   const navigate = useNavigate();
   const [signals, setSignals] = useState<Pick<ForYouContext, 'treatment' | 'weight' | 'hormone'> | null>(null);
   const [snooze, setSnooze] = useState<Partial<Record<ForYouId, number>>>({});
@@ -113,14 +135,19 @@ export function ForYouCards({ pid, abnormal, hasExams }: { pid: string | null; a
     return () => { alive = false; };
   }, [pid]);
 
-  const cards = useMemo<ForYouCard[]>(() => (signals ? pickForYou({ ...signals, abnormal, hasExams }, snooze) : []), [signals, abnormal, hasExams, snooze]);
+  const cards = useMemo<ForYouCard[]>(
+    () => (signals ? pickForYou({ ...signals, abnormal, hasExams }, snooze, Date.now(), serverItems) : []),
+    [signals, abnormal, hasExams, snooze, serverItems],
+  );
   if (!cards.length) return null;
 
   const open = (c: ForYouCard) => { trackScreen(`/para-voce/${c.id}`); navigate(c.to); };
+  // Dispensar: silencia neste aparelho por 30 dias e grava `for-you:<chave>` no servidor (todos os aparelhos).
   const dismiss = (id: ForYouId) => {
     const next = { ...snooze, [id]: Date.now() };
     setSnooze(next);
     try { localStorage.setItem(SNOOZE_KEY(pid), JSON.stringify(next)); } catch { /* sem armazenamento */ }
+    void hideForYou(id.startsWith('srv:') ? id.slice(4) : id, pid);
   };
 
   return (
@@ -145,7 +172,7 @@ export function ForYouCards({ pid, abnormal, hasExams }: { pid: string | null; a
             }}>
               <ButtonBase onClick={() => open(c)} sx={{ width: '100%', textAlign: 'left', borderRadius: '18px', p: 1.75, pr: 5.5, display: 'flex', alignItems: 'center', gap: 1.5, minHeight: 76, transition: 'transform .15s', '&:active': { transform: 'scale(.985)' } }}>
                 <Box aria-hidden sx={{ width: 46, height: 46, borderRadius: '14px', flex: 'none', display: 'grid', placeItems: 'center', bgcolor: copper ? 'rgba(212,165,116,.22)' : 'rgba(32,178,170,.18)', color: (t) => (copper ? (t.palette.mode === 'dark' ? '#e6c39c' : '#7a4f1c') : (t.palette.mode === 'dark' ? '#5fc9c3' : '#115e59')) }}>
-                  {ICON[c.id]}
+                  {c.fromServer ? serverIcon(c.to) : ICON[c.id as OwnId]}
                 </Box>
                 <Box sx={{ minWidth: 0, flex: 1 }}>
                   <Typography sx={{ fontFamily: 'Poppins, Inter, sans-serif', fontWeight: 700, fontSize: 15, lineHeight: 1.2 }}>{c.title}</Typography>

@@ -2,6 +2,7 @@ import { Box, Stack, Typography } from '@mui/material';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import { fmtNum } from '../../utils/format';
+import { habitTone } from '../../utils/weightChange';
 
 /**
  * SinceExamCard — CONTEÚDO da aba "Hábitos" do card "O que mudou" (ChangesSinceExam).
@@ -50,22 +51,30 @@ export const SinceExamCard = ({ data }: { data: SinceExamData | null }) => {
 
       {/* Hábitos que mudaram */}
       <Stack spacing={0.75}>
-        {data.habitChanges.map((h) => (
-          <Stack key={h.metric} direction="row" spacing={1} alignItems="center">
-            <Box component="span" sx={{ fontSize: 16, width: 24, textAlign: 'center', flexShrink: 0 }}>{h.emoji}</Box>
-            <Typography sx={{ fontSize: 13, color: 'text.secondary', flex: 1, minWidth: 0 }}>
-              {h.label}
-            </Typography>
-            <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexShrink: 0 }}>
-              {h.direction === 'up'
-                ? <TrendingUpIcon sx={{ fontSize: 14, color: 'success.main' }} />
-                : <TrendingDownIcon sx={{ fontSize: 14, color: h.metric.includes('peso') || h.metric.includes('Systolic') ? 'success.main' : 'primary.main' }} />}
-              <Typography sx={{ fontSize: 13, fontWeight: 700, color: 'text.primary' }}>
-                {h.deltaPct > 0 ? '+' : ''}{fmtNum(h.deltaPct, 0)}%
+        {data.habitChanges.map((h) => {
+          // Tom da seta (03/12, TOUCH): o teste antigo `metric.includes('peso')` nunca batia — o
+          // servidor manda `avgWeightKg` — e a queda de peso saía azul. Peso agora é NEUTRO nos dois
+          // sentidos (cair não é automaticamente bom: coerente com o cartão de Peso das Medições);
+          // atividade sobindo = verde; pressão caindo = verde. Regra em utils/weightChange.ts.
+          const tone = habitTone(h.metric, h.direction, h.label);
+          const arrowColor = tone === 'good' ? 'success.main' : 'text.secondary';
+          return (
+            <Stack key={h.metric} direction="row" spacing={1} alignItems="center">
+              <Box component="span" sx={{ fontSize: 16, width: 24, textAlign: 'center', flexShrink: 0 }}>{h.emoji}</Box>
+              <Typography sx={{ fontSize: 13, color: 'text.secondary', flex: 1, minWidth: 0 }}>
+                {h.label}
               </Typography>
+              <Stack direction="row" spacing={0.5} alignItems="center" sx={{ flexShrink: 0 }}>
+                {h.direction === 'up'
+                  ? <TrendingUpIcon data-tone={tone} sx={{ fontSize: 14, color: arrowColor }} />
+                  : <TrendingDownIcon data-tone={tone} sx={{ fontSize: 14, color: arrowColor }} />}
+                <Typography sx={{ fontSize: 13, fontWeight: 700, color: 'text.primary' }}>
+                  {h.deltaPct > 0 ? '+' : ''}{fmtNum(h.deltaPct, 0)}%
+                </Typography>
+              </Stack>
             </Stack>
-          </Stack>
-        ))}
+          );
+        })}
       </Stack>
 
       {/* Síntese */}

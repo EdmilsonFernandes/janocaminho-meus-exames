@@ -24,6 +24,7 @@ import {
   FrameFooter,
 } from '@/components/reui/frame';
 import { Badge as ReuiBadge } from '@/components/reui/badge';
+import { TouchTarget } from '@/components/reui/touch-target';
 import {
   Alert,
   AlertTitle,
@@ -187,14 +188,14 @@ export const VaccinesPage = () => {
           title="Carteira de Vacinação"
           subtitle="Registre suas vacinas, lotes e próximas doses — útil na consulta médica e em viagens."
           actions={
-            <button
-              type="button"
-              onClick={() => setFormOpen((o) => !o)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-extrabold text-primary-foreground shadow-sm transition hover:opacity-95 cursor-pointer"
-            >
-              <AddCircleOutlineIcon sx={{ fontSize: 15 }} />
-              {formOpen ? 'Fechar formulário' : 'Nova vacina'}
-            </button>
+            /* "Nova vacina" tinha 35px de altura (painel 03/12): TouchTarget dá 44px de área de
+               toque; a pílula visual continua do mesmo tamanho. */
+            <TouchTarget onClick={() => setFormOpen((o) => !o)} aria-expanded={formOpen} className="rounded-full">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-extrabold text-primary-foreground shadow-sm transition group-hover:opacity-95">
+                <AddCircleOutlineIcon sx={{ fontSize: 15 }} />
+                {formOpen ? 'Fechar formulário' : 'Nova vacina'}
+              </span>
+            </TouchTarget>
           }
         />
 

@@ -11,6 +11,7 @@ import OpenInNewIcon from '@mui/icons-material/OpenInNew';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import MonitorHeartIcon from '@mui/icons-material/MonitorHeart';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import { API_URL, apiHeaders, token } from '../config';
 import { tealText } from '../theme';
 import { useSelectedPatient } from '../patient-context';
@@ -24,6 +25,7 @@ import { WhatIsThis } from '../components/WhatIsThis';
 import { useNotify } from 'react-admin';
 import { notifyInsufficientCredits } from '../utils/credits-events';
 import { openExamFile } from '../utils/examFile';
+import { fmtDayClock, takenTodayAt } from '../utils/takenToday';
 
 /** Severidade → cor/label (tons 800 p/ AA). */
 const SEV: Record<string, { color: string; label: string; bg: string }> = {
@@ -36,6 +38,8 @@ const SEV: Record<string, { color: string; label: string; bg: string }> = {
 
 interface Med {
   id: string; name: string; dosage?: string | null; frequency?: string | null; active: boolean;
+  /** Autorrelato "tomei" da própria pessoa (evolução 03/12) — só registro, nunca cálculo. */
+  lastAdministeredAt?: string | null;
   activeIngredient?: string | null;
   priceStatus?: string; packQty?: number | null; catalogPhotoUrl?: string | null;
   priceSummary?: { lowestPriceCents?: number | null; offersCount?: number; collectedAt?: string; imageUrl?: string | null; pharmacy?: string | null; stale?: boolean } | null;
@@ -446,6 +450,38 @@ export const MedicationsPage = () => {
     await fetch(`${API_URL}/medications/${m.id}`, { method: 'PATCH', headers: apiHeaders(true), body: JSON.stringify({ active: !m.active }) });
     void load();
   };
+
+  // ── "TOMEI AGORA" (evolução 03/12): registro do AUTORRELATO da própria pessoa
+  // (Medication.lastAdministeredAt, via PATCH). Só registro — nada aqui vira cálculo de dose,
+  // atraso ou adesão, e o texto nunca culpa por "pulou". Remédio suspenso não recebe (servidor
+  // devolve erro claro). `null` desfaz. Optimista + reload silencioso: a lista casa com o servidor.
+  const [takenBusy, setTakenBusy] = useState<ReadonlySet<string>>(() => new Set<string>());
+  const patchTaken = async (m: Med, at: string | null) => {
+    const r = await fetch(`${API_URL}/medications/${m.id}`, {
+      method: 'PATCH', headers: apiHeaders(true), body: JSON.stringify({ lastAdministeredAt: at }),
+    });
+    if (!r.ok) {
+      const e: { error?: string } = await r.json().catch(() => ({}));
+      notify(e.error || 'Não foi possível registrar. Tente de novo.', { type: 'error' });
+      return false;
+    }
+    return true;
+  };
+  const setTaken = async (m: Med, at: string | null) => {
+    if (takenBusy.has(m.id)) return; // trava de duplo toque
+    setTakenBusy((prev) => new Set(prev).add(m.id));
+    setMeds((prev) => (prev ? prev.map((x) => (x.id === m.id ? { ...x, lastAdministeredAt: at } : x)) : prev)); // otimista
+    try {
+      await patchTaken(m, at);
+    } catch {
+      notify('Sem conexão', { type: 'error' });
+    } finally {
+      setTakenBusy((prev) => { const n = new Set(prev); n.delete(m.id); return n; });
+      void load(true); // o reload põe o que o servidor tem (desfaz a otimista se falhou)
+    }
+  };
+  const markTaken = (m: Med) => setTaken(m, new Date().toISOString());
+  const unmarkTaken = (m: Med) => setTaken(m, null);
   // "Ver receita": abre o PDF do envio que originou este remédio (mesmo caminho do laudo nos Exames).
   const openSourceDoc = async (m: Med) => {
     const srcId = sourceExamIdOf(m);
@@ -575,6 +611,9 @@ export const MedicationsPage = () => {
           {active.map((m, idx) => {
             const photo = m.priceSummary?.imageUrl ?? m.catalogPhotoUrl;
             const srcId = sourceExamIdOf(m);
+            // "HH:MM" quando o autorrelato "tomei" é de HOJE; senão null (o botão volta a aparecer).
+            const takenTime = takenTodayAt(m.lastAdministeredAt, Date.now());
+            const takenSaving = takenBusy.has(m.id);
             return (
               <Card key={m.id} elevation={0} sx={{
                 p: 2.25, borderRadius: '20px', border: '1px solid', borderColor: 'divider',
@@ -609,7 +648,9 @@ export const MedicationsPage = () => {
                       <Stack component="button" direction="row" spacing={0.75} alignItems="center"
                         onClick={(e) => { e.stopPropagation(); void openPrices(m); }}
                         aria-label={`Ver preços de ${m.name}`}
-                        sx={{ mt: 0.75, cursor: 'pointer', minWidth: 0, maxWidth: '100%', p: 0, border: 'none', bgcolor: 'transparent', textAlign: 'left', fontFamily: 'inherit', '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', borderRadius: '8px' } }}>
+                        // Área de toque ≥ 44px (03/12): a linha do preço media 25px de altura. O ::after estende o
+                        // toque 10px para cima e para baixo sem mudar o visual nem o espaçamento do cartão.
+                        sx={{ mt: 0.75, cursor: 'pointer', minWidth: 0, maxWidth: '100%', p: 0, border: 'none', bgcolor: 'transparent', textAlign: 'left', fontFamily: 'inherit', position: 'relative', '&::after': { content: '""', position: 'absolute', inset: '-10px 0' }, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', borderRadius: '8px' } }}>
                         <PriceBig cents={m.priceSummary.lowestPriceCents} size={20} color="primary.dark" />
                         {m.priceSummary?.pharmacy && (
                           <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0 }}>
@@ -640,6 +681,37 @@ export const MedicationsPage = () => {
                     <IconButton size="small" onClick={() => remove(m)} aria-label={`Excluir ${m.name}`} sx={{ width: 40, height: 40, '&:hover': { color: 'error.main' } }}><DeleteOutlineIcon fontSize="small" /></IconButton>
                   </Stack>
                 </Stack>
+                {/* TOMEI AGORA (evolução 03/12) — a ação do dia, em faixa própria ABAIXO do nome e
+                    longe de Suspender/Excluir (canto superior direito). Marcado → "Tomado hoje às
+                    HH:MM" com Desfazer. Alvo ≥ 44px; `role="status"` lê o registro para o leitor de tela. */}
+                {takenTime ? (
+                  <Stack direction="row" spacing={0.75} alignItems="center" role="status" sx={{ mt: 1.5, minHeight: 44, minWidth: 0 }}>
+                    <CheckCircleOutlineIcon sx={{ fontSize: 20, color: (t) => tealText(t.palette.mode), flexShrink: 0 }} />
+                    <Typography sx={{ fontSize: 13.5, fontWeight: 700, minWidth: 0 }}>Tomado hoje às {takenTime}</Typography>
+                    <Button
+                      size="small" onClick={() => unmarkTaken(m)} disabled={takenSaving}
+                      aria-label={`Desfazer "tomei" de ${m.name}`}
+                      sx={{ ml: 'auto', minHeight: 44, minWidth: 44, px: 1.25, flexShrink: 0, textTransform: 'none', fontWeight: 800,
+                        color: (t) => tealText(t.palette.mode), '&:hover': { bgcolor: 'rgba(32,178,170,.07)' } }}
+                    >
+                      Desfazer
+                    </Button>
+                  </Stack>
+                ) : (
+                  <Stack direction="row" spacing={1} alignItems="center" sx={{ mt: 1.5, flexWrap: 'wrap', rowGap: 0.5 }}>
+                    <Button
+                      variant="contained" startIcon={<CheckCircleOutlineIcon />} onClick={() => markTaken(m)} disabled={takenSaving}
+                      aria-label={`Marcar ${m.name} como tomado agora`}
+                      sx={{ minHeight: 44, borderRadius: '999px', textTransform: 'none', fontWeight: 800, px: 2.25, fontSize: 14 }}
+                    >
+                      Tomei agora
+                    </Button>
+                    {m.lastAdministeredAt && (
+                      // registro anterior (quando foi a última vez que a pessoa marcou) — só a data, sem julgamento
+                      <Typography variant="caption" sx={{ color: 'text.secondary' }}>Último registro: {fmtDayClock(m.lastAdministeredAt)}</Typography>
+                    )}
+                  </Stack>
+                )}
                 {/* Receita de origem (remédio cadastrado a partir de um documento enviado) — ação discreta, só quando existe */}
                 {srcId && (
                   <Button

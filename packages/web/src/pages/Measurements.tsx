@@ -20,6 +20,7 @@ import { useNavigate } from 'react-router-dom';
 import AccessibilityNewIcon from '@mui/icons-material/AccessibilityNew';
 import { API_URL, token } from '../config';
 import { useSelectedPatient } from '../patient-context';
+import { weightChange } from '../utils/weightChange';
 import { PageContainer } from '../components/layout/PageContainer';
 import { PageHeader } from '../components/layout/PageHeader';
 import { AppCard } from '../components/AppCard';
@@ -191,26 +192,39 @@ export const MeasurementsPage = () => {
         <div className="dx-island mb-5">
           <Frame>
             <FramePanel className="p-4 sm:p-5">
-              <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between" useFlexGap flexWrap="wrap" rowGap={1} sx={{ mb: 1 }}>
                 <Stack direction="row" alignItems="center" spacing={0.75}>
                   <MonitorWeightIcon sx={{ fontSize: 18, color: (t) => tealText(t.palette.mode) }} />
-                  <Typography variant="h6" sx={{ fontWeight: 700, fontSize: 16 }}>Peso Corporal</Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 700, fontSize: 16 }}>{translate('measure.weight.title')}</Typography>
                 </Stack>
-                <ReuiBadge variant="primary-light" size="xs">Tendência</ReuiBadge>
+                {/* PESO EM 2 TOQUES (03/12): o cartão do topo não tinha ação para quem JÁ tem peso — a
+                    pessoa rolava a tela inteira até o formulário recolhido no rodapé (6 toques). O
+                    botão abre o formulário já em "Peso" e rola até ele. Alvo ≥ 44px. */}
+                <Button
+                  variant="contained"
+                  onClick={() => openForm('WEIGHT')}
+                  // Nome acessível = texto visível (quem controla o celular pela voz fala o que está escrito).
+                  aria-label={translate('measure.weight.add')}
+                  sx={{ minHeight: 44, ml: 'auto', borderRadius: '999px', textTransform: 'none', fontWeight: 800, fontSize: 13, px: 2, py: 1, whiteSpace: 'nowrap' }}
+                >
+                  {translate('measure.weight.add')}
+                </Button>
               </Stack>
               <Stack direction="row" alignItems="center" spacing={1.5} useFlexGap flexWrap="wrap" sx={{ mb: 0.5 }}>
                 <Stack direction="row" alignItems="baseline" spacing={0.5}>
                   <Typography sx={{ fontWeight: 800, fontSize: 32, color: (t) => tealText(t.palette.mode), lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{latestWeight.value}</Typography>
                   <Typography component="span" sx={{ fontSize: 14, color: 'text.secondary', fontWeight: 600 }}>kg</Typography>
                 </Stack>
-                {prevWeight && Number(latestWeight.value) !== Number(prevWeight.value) && (() => {
-                  const up = Number(latestWeight.value) > Number(prevWeight.value);
-                  const diff = Math.abs(Number(latestWeight.value) - Number(prevWeight.value)).toLocaleString('pt-BR');
-                  return (
-                    <ReuiBadge variant={up ? 'warning-light' : 'success-light'} size="sm">
-                      {up ? '↑' : '↓'} {diff} kg
+                {/* Variação SEM JULGAMENTO (03/12): subir era "alerta" e cair "sucesso" — para quem busca
+                    ganhar massa isso quebra a confiança. Os dois sentidos em tom neutro; o texto diz o
+                    que aconteceu ("subiu 0,7 kg"). Regra em utils/weightChange.ts. */}
+                {(() => {
+                  const chg = weightChange(latestWeight.value, prevWeight?.value);
+                  return chg ? (
+                    <ReuiBadge variant="secondary" size="sm">
+                      <span aria-hidden="true">{chg.direction === 'up' ? '↑' : '↓'}</span> {translate(chg.direction === 'up' ? 'measure.weight.up' : 'measure.weight.down', { diff: chg.diff })}
                     </ReuiBadge>
-                  );
+                  ) : null;
                 })()}
                 <Sparkline points={[...weights].reverse().slice(-10).map((m) => ({ value: Number(m.value), date: m.measuredAt }))} width={110} height={34} color="#20b2aa" />
               </Stack>
@@ -222,7 +236,7 @@ export const MeasurementsPage = () => {
                       <Typography variant="body2" color="text.secondary">{fmtDate(m.measuredAt)}</Typography>
                       <Stack direction="row" spacing={1} alignItems="center">
                         <Typography sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{m.value} kg</Typography>
-                        <IconButton size="small" onClick={() => del(m.id)} sx={{ p: 0.5 }}><DeleteIcon fontSize="small" /></IconButton>
+                        <IconButton onClick={() => del(m.id)} aria-label={`Excluir medição de ${fmtDate(m.measuredAt)}`} sx={{ p: 1.25, '&:hover': { bgcolor: 'rgba(239,68,68,0.10)' } }}><DeleteIcon fontSize="small" /></IconButton>
                       </Stack>
                     </Stack>
                   ))}
@@ -277,7 +291,8 @@ export const MeasurementsPage = () => {
                               <span className="text-sm leading-none font-semibold whitespace-nowrap text-foreground tabular-nums">{f.value}</span>
                               <span className="shrink-0 text-xs text-muted-foreground">{f.unit}</span>
                             </span>
-                            <span className="max-w-full truncate text-xs text-muted-foreground">{t.l}</span>
+                            {/* Sem truncate (03/12): em 320–360px "Calorias"/"Distância" viravam "Calori…". Quebra em 2 linhas. */}
+                            <span className="max-w-full text-xs leading-tight text-muted-foreground break-words">{t.l}</span>
                           </button>
                         </li>
                       );
@@ -489,7 +504,7 @@ export const MeasurementsPage = () => {
         <CardContent>
           <Stack direction="row" justifyContent="space-between" alignItems="center">
             <Typography variant="h6">Nova medição</Typography>
-            <Button size="small" onClick={() => setOpen((o) => !o)} endIcon={<ExpandMoreIcon sx={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />}>{open ? 'Fechar' : 'Registrar'}</Button>
+            <Button onClick={() => setOpen((o) => !o)} sx={{ minHeight: 44, px: 1.5, borderRadius: '999px', textTransform: 'none', fontWeight: 700 }} endIcon={<ExpandMoreIcon sx={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }} />}>{open ? 'Fechar' : 'Registrar'}</Button>
           </Stack>
           <Collapse in={open}>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 2 }} alignItems={{ xs: 'stretch', sm: 'center' }} onKeyDown={(e) => { if (e.key === 'Enter' && value) add(); }}>

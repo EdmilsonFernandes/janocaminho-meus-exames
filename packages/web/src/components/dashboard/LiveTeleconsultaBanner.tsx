@@ -27,7 +27,8 @@ export const LiveTeleconsultaBanner: React.FC = () => {
     } else if (tele.item?.id) {
       navigate(`/teleconsulta/${tele.item.id}`);
     } else {
-      navigate('/telemedicina');
+      // Fallback (03/12, NAV): era /telemedicina — rota inexistente (404). A lista de consultas é onde a teleconsulta vive.
+      navigate('/consultas');
     }
   };
 

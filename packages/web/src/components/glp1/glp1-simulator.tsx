@@ -5,7 +5,7 @@
  * Compacto de propósito: abas → 3 cartões de remédio → no máximo 2 linhas de configuração →
  * resultado. O resultado (UI ou cliques) cabe na primeira dobra de um celular de 390px.
  */
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { Check, ChevronDown, CircleHelp, Droplets, Info, Minus, MoveHorizontal, Plus, Ruler, Sparkles, Syringe, TriangleAlert } from 'lucide-react';
 import { InjectorPenIcon, VialLiquidIcon, VialPowderIcon } from './icons';
@@ -15,6 +15,7 @@ import { Alert, AlertDescription } from '@/components/reui/alert';
 import { CountUp } from '@/components/motion/CountUp';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover';
+import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import { AnimatedSyringe, dragStep } from './animated-syringe';
 import { PenDial } from './pen-dial';
 import { YieldPanel } from './yield-panel';
@@ -111,7 +112,82 @@ const PEN_CARDS: Array<{ id: PenFamily; title: string; sub: string }> = [
   { id: 'wegovy', title: 'Wegovy', sub: 'Semaglutida' },
 ];
 
-function PickCard({ on, title, sub, icon: Icon, onClick }: { on: boolean; title: string; sub: string; icon: IconType; onClick: () => void }) {
+/**
+ * Receptores que cada medicamento ativa (03/12/26, pedido do dono) — o "por quê" de cada cartão em
+ * uma pílula curta: explica por que a dose e a resposta mudam de um para o outro. A sigla GCG
+ * (glucagon) mantém os 3 cartões com a mesma altura no celular; o ⓘ ao lado explica cada uma.
+ * Só o nome dos receptores (fármaco-básico, público em bula) — nunca dose nem recomendação.
+ */
+export const RECEPTOR_BADGE: Record<DrugId, string> = { tirzepatida: 'GLP-1 + GIP', semaglutida: 'GLP-1', retatrutida: 'GLP-1 · GIP · GCG' };
+export const PEN_RECEPTOR_BADGE: Record<PenFamily, string> = { mounjaro: 'GLP-1 + GIP', ozempic: 'GLP-1', wegovy: 'GLP-1' };
+export const RECEPTOR_HELP_TITLE = 'O que são GLP-1, GIP e GCG?';
+const RECEPTOR_HELP: Array<{ key: string; name: string; text: string }> = [
+  { key: 'GLP-1', name: 'GLP-1', text: 'Aumenta a saciedade, desacelera o esvaziamento do estômago e ajuda o pâncreas a liberar insulina quando a glicose está alta.' },
+  { key: 'GIP', name: 'GIP', text: 'Age junto com o GLP-1 e ajuda no controle da glicose e da gordura.' },
+  { key: 'GCG', name: 'GCG (glucagon)', text: 'Aumenta o gasto de energia do corpo e a queima de gordura no fígado.' },
+];
+
+/** Botão-ícone discreto: 24px de visual, 44px de área de toque (o ::after estende o clique). */
+const HELP_BTN = "relative flex size-6 cursor-pointer touch-manipulation items-center justify-center rounded-full border-0 bg-transparent p-0 text-muted-foreground after:absolute after:-inset-2.5 after:content-[''] hover:text-foreground";
+
+function ReceptorHelpBody() {
+  return (
+    <>
+      <dl className="m-0 flex list-none flex-col gap-2.5 p-0">
+        {RECEPTOR_HELP.map((r) => (
+          <div key={r.key} className="flex flex-col gap-1">
+            <dt><Badge variant="primary-light" size="xs">{r.name}</Badge></dt>
+            <dd className="m-0 text-sm leading-relaxed text-muted-foreground">{r.text}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="m-0 text-xs leading-relaxed text-muted-foreground">
+        Cada medicamento ativa um conjunto diferente de receptores — por isso a dose e a resposta mudam de um para o outro.
+        A escolha do remédio e da dose é sempre do seu médico.
+      </p>
+    </>
+  );
+}
+
+/** O ⓘ do grupo de medicamentos: no celular abre uma folha inferior; na tela larga, um popover. */
+function ReceptorHelp() {
+  return (
+    <>
+      <Sheet>
+        <SheetTrigger render={
+          <button type="button" aria-label={RECEPTOR_HELP_TITLE} className={cn(HELP_BTN, 'md:hidden')}>
+            <Info className="size-4" aria-hidden="true" />
+          </button>
+        } />
+        <SheetContent side="bottom" showCloseButton={false}
+          className="dx-island mx-auto max-h-[85dvh] w-full max-w-md gap-4 overflow-y-auto rounded-t-2xl pb-[max(1rem,env(safe-area-inset-bottom))] p-4 [&>*]:shrink-0 [&_button]:font-[inherit]">
+          <SheetHeader className="p-0">
+            <SheetTitle className="text-base leading-tight font-semibold text-foreground">{RECEPTOR_HELP_TITLE}</SheetTitle>
+          </SheetHeader>
+          <ReceptorHelpBody />
+          <SheetClose render={
+            <button type="button" className="h-11 w-full shrink-0 cursor-pointer rounded-xl border border-solid border-border bg-card px-4 text-sm font-semibold text-foreground hover:bg-muted">
+              Fechar
+            </button>
+          } />
+        </SheetContent>
+      </Sheet>
+      <Popover>
+        <PopoverTrigger render={
+          <button type="button" aria-label={RECEPTOR_HELP_TITLE} className={cn(HELP_BTN, 'hidden md:flex')}>
+            <Info className="size-4" aria-hidden="true" />
+          </button>
+        } />
+        <PopoverContent align="end" className="dx-island w-80 gap-3 p-3.5">
+          <PopoverHeader><PopoverTitle className="m-0 text-base leading-tight font-semibold">{RECEPTOR_HELP_TITLE}</PopoverTitle></PopoverHeader>
+          <ReceptorHelpBody />
+        </PopoverContent>
+      </Popover>
+    </>
+  );
+}
+
+function PickCard({ on, title, sub, badge, icon: Icon, onClick }: { on: boolean; title: string; sub: string; badge?: string; icon: IconType; onClick: () => void }) {
   return (
     <button type="button" aria-pressed={on} onClick={onClick}
       className={cn(
@@ -121,6 +197,9 @@ function PickCard({ on, title, sub, icon: Icon, onClick }: { on: boolean; title:
       <Icon className={cn('size-5', on ? 'text-primary' : 'text-muted-foreground')} aria-hidden="true" />
       <span className="w-full text-[0.8125rem] leading-tight font-semibold text-balance text-foreground">{title}</span>
       <span className="w-full truncate text-[0.6875rem] leading-none text-muted-foreground">{sub}</span>
+      {/* Receptores que o medicamento ativa. `overflow-wrap: anywhere` de propósito: em 320px com fonte
+          do sistema ampliada a pílula quebra em 2 linhas em vez de vazar para fora do cartão. */}
+      {badge ? <span className="mt-0.5 inline-block max-w-full rounded-md bg-primary/10 px-1.5 py-0.5 text-[0.625rem] leading-tight font-semibold text-primary" style={{ overflowWrap: 'anywhere' }}>{badge}</span> : null}
     </button>
   );
 }
@@ -157,7 +236,9 @@ function Pick({ label, value, onChange, options }: { label: string; value: strin
     <label className="flex min-w-0 flex-1 flex-col gap-1">
       <Label>{label}</Label>
       <Select value={value} onValueChange={(next) => { if (next != null) onChange(String(next)); }}>
-        <SelectTrigger className="h-11 w-full text-base">
+        {/* 44px de altura (03/12): o gatilho padrão do Select tem 32px — menos que o alvo de toque do app.
+            A altura padrão vem de data-[size=default]:h-8, que vence um h-11 simples; daí o override igual. */}
+        <SelectTrigger className="w-full text-base data-[size=default]:h-11">
           <SelectValue>{() => (
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="truncate font-medium tabular-nums">{cur?.label ?? 'Escolha'}</span>
@@ -177,15 +258,54 @@ function Pick({ label, value, onChange, options }: { label: string; value: strin
   );
 }
 
+/** Respiro de cada lado da fileira de doses (a fileira "vaza" 12px para cada lado do cartão). */
+const DOSE_ROW_PAD = 12;
+/** Largura do esmaecimento na borda onde ainda há chip para ver. */
+const DOSE_ROW_FADE = 16;
+
+/**
+ * Fileira de doses. A borda onde ainda há chip esmaece (em vez de cortar o texto no meio) e some
+ * quando a fileira chega ao fim — 03/12/26: o último chip parecia cortado na borda direita.
+ */
 function DoseRow({ label, doses, value, onChange }: { label: string; doses: number[]; value: number; onChange: (n: number) => void }) {
   const [typing, setTyping] = useState(() => !doses.includes(value));
   const listed = doses.includes(value);
   const custom = typing || !listed; // dose fora dos botões (ex.: veio de arrastar a seringa) acende "Outra"
   const setCustom = setTyping;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState({ left: false, right: false });
+  const measure = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    setMore((m) => {
+      const next = { left: el.scrollLeft > 2, right: el.scrollLeft < max - 2 };
+      return next.left === m.left && next.right === m.right ? m : next;
+    });
+  }, []);
+  // Confere no montar, quando a lista muda e quando a largura muda (girar o celular, fonte maior).
+  useEffect(() => {
+    measure();
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [measure, doses.length]);
+  const onScroll = (el: HTMLDivElement) => {
+    const max = el.scrollWidth - el.clientWidth;
+    setMore({ left: el.scrollLeft > 2, right: el.scrollLeft < max - 2 });
+  };
+  const mask =
+    more.left || more.right
+      ? `linear-gradient(to right, ${more.left ? 'transparent' : '#000'} ${DOSE_ROW_PAD}px, #000 ${DOSE_ROW_PAD}px, #000 calc(100% - ${DOSE_ROW_FADE}px), ${more.right ? 'transparent' : '#000'})`
+      : undefined;
   return (
     <div className="flex flex-col gap-1.5">
       <Label>{label}</Label>
-      <div className="-mx-3 flex gap-2 overflow-x-auto px-3 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div ref={scrollRef} onScroll={(e) => onScroll(e.currentTarget)}
+        className="-mx-3 flex gap-2 overflow-x-auto py-1 pr-4 pl-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}>
         {doses.map((mg) => <Chip key={mg} on={!custom && value === mg} onClick={() => { setCustom(false); onChange(mg); }}>{num(mg)} mg</Chip>)}
         <Chip on={custom} onClick={() => setCustom(true)}>{custom && !listed ? `Outra · ${num(value)} mg` : 'Outra'}</Chip>
       </div>
@@ -294,17 +414,21 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
         })}
       </div>
 
-      {/* remédio (ou marca da caneta) */}
+      {/* remédio (ou marca da caneta) — cada cartão diz quais receptores o medicamento ativa; o ⓘ explica */}
+      <div className="flex items-center justify-between">
+        <Label>{s.mode === 'caneta' ? 'Qual caneta?' : 'Qual medicamento?'}</Label>
+        <ReceptorHelp />
+      </div>
       <div className="grid grid-cols-3 gap-2">
         {s.mode === 'caneta'
           ? PEN_CARDS.map((c) => (
-            <PickCard key={c.id} on={s.penFamily === c.id} title={c.title} sub={c.sub} icon={InjectorPenIcon} onClick={() => {
+            <PickCard key={c.id} on={s.penFamily === c.id} title={c.title} sub={c.sub} badge={PEN_RECEPTOR_BADGE[c.id]} icon={InjectorPenIcon} onClick={() => {
               const list = PENS.filter((p) => p.family === c.id); const pick = list[list.length - 1];
               set({ penFamily: c.id, penId: pick.id, penDose: Math.min(s.penDose, pick.fullDoseMg) });
             }} />
           ))
           : DRUG_CARDS.map((c) => (
-            <PickCard key={c.id} on={s.drug === c.id} title={c.title} sub={c.sub} icon={c.icon}
+            <PickCard key={c.id} on={s.drug === c.id} title={c.title} sub={c.sub} badge={RECEPTOR_BADGE[c.id]} icon={c.icon}
               onClick={() => set({ drug: c.id, doseMg: DOSES[c.id].includes(s.doseMg) ? s.doseMg : DOSES[c.id][1] })} />
           ))}
       </div>

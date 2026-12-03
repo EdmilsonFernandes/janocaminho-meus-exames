@@ -27,6 +27,10 @@ import type { EvolutionAnalyte } from './SportsMarkerCard';
 export const HCT_EDU_TEXT = 'Em reposição prescrita, diretrizes recomendam avaliação médica acima de 54%; entre 48-54% é zona de atenção individualizada. O limiar exato de risco não é conhecido.';
 /** Padrão TGO-muscular do treino intenso (matriz INTENSA — educativo, NÃO descarta investigação). */
 export const TGO_MUSCULAR_TEXT = 'TGO elevada com TGP e GGT normais sugere origem MUSCULAR (a enzima também está no músculo) — padrão descrito após treino intenso. Educativo: não descarta investigação médica.';
+/** Contexto de PRÉ-COLETA (03/12/26, frente FIT): a pessoa disse que treinou pesado nas 48h antes da coleta.
+ *  É uma ETIQUETA ao lado do alerta — o alerta continua aparecendo; contexto nunca normaliza valor alterado. */
+export const TRAINING_BEFORE_COLLECTION_TAG = 'treino intenso antes da coleta';
+export const TRAINING_BEFORE_COLLECTION_TEXT = 'Treino intenso nas 48 horas antes da coleta pode elevar CK, TGO e creatinina por alguns dias. Esse contexto ajuda o médico a ler o resultado — não descarta investigação. Em dor forte ou urina escura, procure atendimento médico.';
 
 /** §6 blueprint AAS (2026-10-26) — COEXISTÊNCIA Hct ≥54% × HDL <20 mg/dL em quem declarou
  *  andrógeno: intensidade 3 ("procure avaliação médica com prioridade"). Linguagem EXATA
@@ -37,7 +41,7 @@ export const COEXIST_REVERSIBLE_TEXT =
 
 interface EduBlock { key: string; title: string; text: string }
 
-export const SportsAlertBanner = ({ loaded, exams, importante, moderada, abnormalTotal, staleWarning, worsened, items, substances, training }: {
+export const SportsAlertBanner = ({ loaded, exams, importante, moderada, abnormalTotal, staleWarning, worsened, items, substances, training, collectionTrainingByExam }: {
   loaded: boolean;
   exams: number;
   importante: number;
@@ -53,6 +57,8 @@ export const SportsAlertBanner = ({ loaded, exams, importante, moderada, abnorma
   substances?: { name: string }[];
   /** Treinos HC recentes — contexto do chip CK (só com treino de verdade). */
   training?: { date: string; min: number }[];
+  /** "Treinou pesado antes da coleta?" por examId ('yes' | 'no' | 'dont_know' | null) — etiqueta de contexto. */
+  collectionTrainingByExam?: Record<string, string | null | undefined>;
 }) => {
   const navigate = useNavigate();
   const [openEdu, setOpenEdu] = useState<string | null>(null);
@@ -96,6 +102,24 @@ export const SportsAlertBanner = ({ loaded, exams, importante, moderada, abnorma
   if (isHigh(ck) && trainedRecently) related.push('CK alto · treino recente');
   const hdl = findItem(/hdl/i);
   if (isLow(hdl) && androgenDeclared(substances)) related.push('HDL baixo · andrógeno declarado');
+
+  // ── Contexto de PRÉ-COLETA (03/12/26, frente FIT): a pessoa disse que treinou pesado nas 48h antes
+  //    do exame mais recente do marcador. CK ou TGO alterados → etiqueta + texto educativo AO LADO do
+  //    alerta (nunca no lugar: o banner segue o mesmo, a contagem não muda).
+  const trainedBeforeCollection = (it?: EvolutionAnalyte): boolean => {
+    const examId = it?.points[it.points.length - 1]?.examId;
+    return !!examId && collectionTrainingByExam?.[examId] === 'yes';
+  };
+  const ckTrainedBefore = isHigh(ck) && trainedBeforeCollection(ck);
+  const tgoTrainedBefore = isHigh(tgo) && trainedBeforeCollection(tgo);
+  if (ckTrainedBefore || tgoTrainedBefore) {
+    related.push(TRAINING_BEFORE_COLLECTION_TAG);
+    edu.push({
+      key: 'training-before-collection',
+      title: `${[ckTrainedBefore ? 'CK' : null, tgoTrainedBefore ? 'TGO' : null].filter(Boolean).join(' e ')} com treino intenso antes da coleta`,
+      text: TRAINING_BEFORE_COLLECTION_TEXT,
+    });
+  }
 
   // ── Coexistência §6 (blueprint AAS): Hct ≥54% × HDL <20 mg/dL + andrógeno declarado ──
   // Só dispara com substância hormonal declarada E dado real dos items. Sem PA no payload

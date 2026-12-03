@@ -230,8 +230,10 @@ export const UsabilityTab = () => {
     { icon: '🟢', label: 'Online agora', value: presence?.onlineNow ?? 0, sub: 'heartbeat 5min' },
     { icon: '📆', label: 'Ativos hoje (DAU)', value: presence?.dauToday ?? 0, sub: 'dia corrente' },
     { icon: '🗓️', label: 'Ativos 7d (WAU)', value: presence?.wau7 ?? activity.active7, sub: 'última semana' },
-    { icon: '1️⃣', label: 'Voltaram no dia +1', value: `${pct(presence?.d1?.voltou, presence?.d1?.total)}%`, sub: `de ${presence?.d1?.total ?? 0} cadastos 30d` },
-    { icon: '7️⃣', label: 'Voltaram na 1ª semana', value: `${pct(presence?.d7?.voltou, presence?.d7?.total)}%`, sub: `de ${presence?.d7?.total ?? 0} cadastos 30d` },
+    { icon: '1️⃣', label: 'Voltaram no dia +1', value: `${pct(presence?.d1?.voltou, presence?.d1?.total)}%`, sub: `de ${presence?.d1?.total ?? 0} cadastros 30d · app aberto` },
+    { icon: '7️⃣', label: 'Voltaram na 1ª semana', value: `${pct(presence?.d7?.voltou, presence?.d7?.total)}%`, sub: `de ${presence?.d7?.total ?? 0} cadastros 30d · app aberto` },
+    // Retenção (03/12/26): "voltou" = app aberto no dia-alvo (telas vistas ou login) — o app renova a
+    // sessão sozinho, então contar só login deixava de fora quem volta pelo celular todo dia.
     // D30 (02/12/26): quem voltou entre o 2º e o 31º dia. O tile só aparece com servidor novo (campo opcional).
     ...(presence?.d30
       ? [{ icon: '📅', label: 'Voltaram no 1º mês', value: `${pct(presence.d30.voltou, presence.d30.total)}%`, sub: `de ${presence.d30.total} cadastros com 31 a 180 dias` }]

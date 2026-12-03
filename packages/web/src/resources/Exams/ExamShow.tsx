@@ -5,6 +5,8 @@ import {
   Box, Card, CardContent, Typography, Chip, Button, CircularProgress, Alert, Divider, Stack,
   Accordion, AccordionSummary, AccordionDetails, Tooltip as MuiTooltip, Skeleton,
 } from '@mui/material';
+import { IconButton } from '@mui/material';
+import CloseRoundedIcon from '@mui/icons-material/CloseRounded';
 import ArrowUpwardRoundedIcon from '@mui/icons-material/ArrowUpwardRounded';
 import ArrowDownwardRoundedIcon from '@mui/icons-material/ArrowDownwardRounded';
 import CheckCircleRoundedIcon from '@mui/icons-material/CheckCircleRounded';
@@ -29,7 +31,12 @@ import RefreshIcon from '@mui/icons-material/Refresh';
 import LockIcon from '@mui/icons-material/Lock';
 import CheckIcon from '@mui/icons-material/Check';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
+import ShareIcon from '@mui/icons-material/Share';
 import { SecondaryButton } from '../../components/SecondaryButton';
+// Evolução 03/12 (frente EXAM): compartilhar com médico, convite de lembrete e cruzamentos laboratoriais.
+import { ShareWithDoctorSheet } from '../../components/exams/ShareWithDoctorSheet';
+import { RetestInviteCard } from '../../components/exams/RetestInviteCard';
+import { CrossInsightList } from '../../components/exams/CrossInsightList';
 import { prettyName } from '../../utils/names';
 import { Title, useNotify } from 'react-admin';
 import { API_URL, token } from '../../config';
@@ -219,6 +226,78 @@ export const ExamShowSkeleton = () => (
   </Box>
 );
 
+/** Marcadores que sobem com treino intenso nas 48h anteriores (CK, TGO/AST, creatinina, ácido úrico):
+ *  só com um deles no exame a pergunta de pré-coleta aparece. Puro. */
+const TRAINING_SENSITIVE_RX = /creatino quinase|creatina quinase|\bck\b|\btgo\b|\bast\b|transaminase|creatinina|ácido úrico|acido urico|\burico\b/i;
+export const hasTrainingSensitiveMarker = (items: ReadonlyArray<{ name?: string | null; nameCanonical?: string | null }>): boolean =>
+  items.some((it) => TRAINING_SENSITIVE_RX.test(`${it.nameCanonical ?? ''} ${it.name ?? ''}`));
+
+export type CollectionTrainingValue = 'yes' | 'no' | 'dont_know';
+const TRAINING_ANSWERS: ReadonlyArray<[CollectionTrainingValue, string]> = [['yes', 'Sim'], ['no', 'Não'], ['dont_know', 'Não lembro']];
+const TRAINING_ANSWER_TEXT: Record<CollectionTrainingValue, string> = {
+  yes: 'Treino intenso antes da coleta · pode elevar CK, TGO e creatinina por alguns dias — vale mencionar ao médico',
+  no: 'Sem treino intenso antes desta coleta',
+  dont_know: 'Não lembro de treino intenso antes desta coleta',
+};
+
+/**
+ * "Treinou pesado nas 48h antes desta coleta?" (03/12/26, frente FIT) — CONTEXTO educativo gravado em
+ * Exam.collectionTraining (PATCH /exams/:id/collection-training). Nunca esconde alerta nem normaliza
+ * valor alterado: é uma linha discreta no cabeçalho, dispensável depois de respondida.
+ */
+const CollectionTrainingLine = ({ exam, items, onSaved }: { exam: any; items: any[]; onSaved: (v: CollectionTrainingValue) => void }) => {
+  const notify = useNotify();
+  const [busy, setBusy] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const value: CollectionTrainingValue | null = exam.collectionTraining ?? null;
+  const answer = async (v: CollectionTrainingValue) => {
+    setBusy(true);
+    try {
+      const r = await fetch(`${API_URL}/exams/${exam.id}/collection-training`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` }, body: JSON.stringify({ value: v }),
+      });
+      if (!r.ok) throw new Error('falha');
+      onSaved(v);
+      setEditing(false);
+    } catch { notify('Não foi possível salvar agora — tente de novo.', { type: 'error' }); }
+    finally { setBusy(false); }
+  };
+  if (!hasTrainingSensitiveMarker(items)) return null;
+  if (value != null && !editing) {
+    if (dismissed) return null;
+    return (
+      <Stack direction="row" spacing={0.5} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 1.25, p: 1, borderRadius: '12px', border: '1px solid', borderColor: 'divider' }} data-testid="collection-training-answer" data-value={value}>
+        <Typography component="span" sx={{ fontSize: 13, color: value === 'yes' ? 'text.primary' : 'text.secondary', fontWeight: value === 'yes' ? 600 : 400, flex: 1, minWidth: 0, lineHeight: 1.45 }}>
+          {TRAINING_ANSWER_TEXT[value]}
+        </Typography>
+        <Button size="small" onClick={() => setEditing(true)} sx={{ minHeight: 44, minWidth: 44, borderRadius: '999px', textTransform: 'none', fontWeight: 700, fontSize: 12.5, px: 1.5, color: 'text.secondary' }}>Alterar</Button>
+        <IconButton aria-label="Dispensar esta nota" onClick={() => setDismissed(true)} sx={{ width: 44, height: 44 }}>
+          <CloseRoundedIcon sx={{ fontSize: 18 }} />
+        </IconButton>
+      </Stack>
+    );
+  }
+  return (
+    <Box sx={{ mt: 1.25, p: 1.25, borderRadius: '12px', border: '1px solid', borderColor: 'divider' }} data-testid="collection-training-question">
+      <Typography sx={{ fontSize: 13.5, fontWeight: 700, lineHeight: 1.4 }}>Treinou pesado nas 48h antes desta coleta?</Typography>
+      <Typography sx={{ fontSize: 12.5, color: 'text.secondary', lineHeight: 1.45, mt: 0.25 }}>
+        Ajuda a ler CK, TGO e creatinina. É só contexto: o resultado e os alertas continuam os mesmos.
+      </Typography>
+      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 1 }} role="group" aria-label="Treinou pesado nas 48h antes desta coleta?">
+        {TRAINING_ANSWERS.map(([v, label]) => (
+          <Button key={v} variant={value === v ? 'contained' : 'outlined'} disabled={busy} onClick={() => void answer(v)} sx={{ minHeight: 44, minWidth: 72, borderRadius: RADIUS.button, textTransform: 'none', fontWeight: 700, fontSize: 13 }}>
+            {label}
+          </Button>
+        ))}
+        {editing && (
+          <Button onClick={() => setEditing(false)} sx={{ minHeight: 44, borderRadius: RADIUS.button, textTransform: 'none', fontWeight: 700, fontSize: 13, color: 'text.secondary' }}>Cancelar</Button>
+        )}
+      </Stack>
+    </Box>
+  );
+};
+
 export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
   const { id: routeId } = useParams();
   const id = inlineId ?? routeId;
@@ -247,6 +326,8 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
   const [docOpen, setDocOpen] = useState(false);
   const [docTitle, setDocTitle] = useState('Documento');
   const [confirmSpend, setConfirmSpend] = useState<{ open: boolean; credits: number; title: string; desc?: string; onYes: () => void }>({ open: false, credits: 0, title: '', onYes: () => {} });
+  // "Compartilhar com médico" (03/12): bottom sheet com os médicos da pessoa e o estado deste exame.
+  const [shareOpen, setShareOpen] = useState(false);
   // NARRAÇÃO DO RESUMO (🔊): server devolve o roteiro pt-BR (1 geração por exame, cobrada
   // 1x); o áudio sai do TTS do dispositivo (nativo APK / speechSynthesis web).
   const [narrLoading, setNarrLoading] = useState(false);
@@ -600,13 +681,22 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
               </Box>
             )}
           </Stack>
-          {/* Três ações discretas em duas linhas no celular: [Abrir laudo][Baixar PDF] / [Ouvir resumo]
-              (25/11/26). O único botão destaque da tela é "Gerar resumo". */}
+          {/* Treinou pesado antes da coleta? (03/12/26, frente FIT) — só com CK/TGO/creatinina/ácido úrico no exame. */}
+          {exam.status === 'EXTRACTED' && (
+            <CollectionTrainingLine exam={exam} items={items} onSaved={(v) => setExam({ ...exam, collectionTraining: v })} />
+          )}
+          {/* Quatro ações discretas em duas linhas no celular: [Abrir laudo][Baixar PDF][Compartilhar com médico]
+              / [Ouvir resumo] (25/11/26; compartilhar entrou em 03/12). O único botão destaque da tela é "Gerar resumo". */}
           <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap rowGap={1} sx={{ mt: 1.5 }}>
             <SecondaryButton onClick={openPdf} startIcon={<PictureAsPdfOutlinedIcon />}>Abrir laudo</SecondaryButton>
             {exam.status === 'EXTRACTED' && (
               <SecondaryButton onClick={downloadPdf} disabled={pdfLoading} startIcon={pdfLoading ? <CircularProgress size={16} color="inherit" /> : <FileDownloadOutlinedIcon />}>
                 Baixar PDF
+              </SecondaryButton>
+            )}
+            {exam.status === 'EXTRACTED' && (
+              <SecondaryButton onClick={() => setShareOpen(true)} startIcon={<ShareIcon />} data-testid="exam-share-doctor">
+                Compartilhar com médico
               </SecondaryButton>
             )}
             {exam.status === 'EXTRACTED' && (
@@ -926,6 +1016,10 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
           );
           })}
           </Box>
+
+          {/* CRUZAMENTOS LABORATORIAIS (03/12): as regras determinísticas do servidor sobre estes valores
+              (FIB-4, HOMA-IR, ApoB × LDL…), logo depois da leitura. Sem cruzamento ou rota ausente → nada aparece. */}
+          <CrossInsightList examId={String(exam.id)} examDate={exam.performedAt} />
         </>
       )}
 
@@ -996,6 +1090,15 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
             </Card>
           )}
         </Box>
+      )}
+
+      {/* CONVITE DE LEMBRETE PARA REPETIR O EXAME (03/12): logo depois da leitura/sumário, no momento em que a
+          pessoa vê que algo saiu da faixa. Aparece 1× por exame; as regras estão em utils/retestInvite.ts. */}
+      {exam.status === 'EXTRACTED' && exam.patientId && (
+        <RetestInviteCard
+          exam={{ id: String(exam.id), title: exam.title, patientId: exam.patientId, performedAt: exam.performedAt, createdAt: exam.createdAt }}
+          hasAbnormal={abnormal.length > 0}
+        />
       )}
       {exam.status === 'EXTRACTED' && summary && (
         <Card sx={{ mt: 2 }}>
@@ -1077,6 +1180,14 @@ export const ExamShow = ({ inlineId }: { inlineId?: string } = {}) => {
       )}
 
       <DocPreview html={docHtml} open={docOpen} onClose={() => setDocOpen(false)} title={docTitle} />
+      <ShareWithDoctorSheet
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        examId={String(exam.id)}
+        patientId={exam.patientId ?? ''}
+        examTitle={titleInfo.text || exam.title}
+        examDate={exam.performedAt}
+      />
       <ConfirmSpend open={confirmSpend.open} credits={confirmSpend.credits} title={confirmSpend.title} desc={confirmSpend.desc}
         onClose={() => setConfirmSpend(s => ({ ...s, open: false }))} onConfirm={confirmSpend.onYes} />
     </Box>

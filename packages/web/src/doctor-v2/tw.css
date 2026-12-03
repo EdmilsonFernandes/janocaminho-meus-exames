@@ -25,6 +25,10 @@
 @source "../components/bodycomp";
 @source "../components/radar";
 @source "../components/glp1";
+/* Plano de evolução (03/12/26): componentes ReUI passaram a nascer também em dashboard, exame,
+   esportes, panorama, layout e na raiz de components (atalhos, Para você, busca, cruzamentos,
+   check-in de treino). Sem esta linha, classe utilitária usada só ali não era gerada. */
+@source "../components";
 @source "../pages/admin";
 @source "../pages";
 

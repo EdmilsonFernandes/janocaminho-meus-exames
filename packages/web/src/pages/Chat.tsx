@@ -49,6 +49,7 @@ import { AssistantReplyActions, MessageHeader } from '@/components/reui/message'
 import { useReuiThemeSync } from '@/components/reui/use-reui-theme';
 import { Frame, FrameHeader, FramePanel, FrameFooter } from '@/components/reui/frame';
 import { IconTile } from '@/components/reui/icon-tile';
+import { TouchTarget } from '@/components/reui/touch-target';
 import {
   Sparkles,
   AlertTriangle,
@@ -655,15 +656,18 @@ export const ChatPage = () => {
       {/* BARRA EXECUTIVA COPILOT (ReUI Frame) — sem repetir o logo do robô já presente no AppBar e na BottomNav */}
       <div className="mb-2 flex items-center justify-between gap-2 rounded-2xl border border-border/80 bg-card/90 px-3 py-2 shadow-xs backdrop-blur-md">
         <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
+          {/* ALVOS ≥ 44px (painel 03/12): voltar era 32×32, "Nova"/"Histórico" ~30px — apertado para
+              tocar com uma mão. TouchTarget cresce a ÁREA de toque; o visual continua igual. */}
+          <TouchTarget
             onClick={() => navigate('/')}
             aria-label="Voltar ao início"
             title="Voltar ao início"
-            className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-background text-foreground transition-colors hover:bg-muted cursor-pointer"
+            className="-mx-1.5"
           >
-            <ArrowLeft className="size-4" />
-          </button>
+            <span className="flex size-8 items-center justify-center rounded-xl border border-border/70 bg-background text-foreground transition-colors group-hover:bg-muted">
+              <ArrowLeft className="size-4" />
+            </span>
+          </TouchTarget>
           <div className="flex items-center gap-2 min-w-0">
             <span className="relative flex size-2.5 shrink-0">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
@@ -687,30 +691,28 @@ export const ChatPage = () => {
 
         <div className="flex items-center gap-1.5 shrink-0">
           {messages.length > 0 && (
-            <button
-              type="button"
-              onClick={startNew}
-              className="inline-flex items-center gap-1 rounded-xl border border-teal-500/30 bg-teal-500/10 px-2.5 py-1.5 text-xs font-bold text-teal-700 dark:text-teal-300 transition-colors hover:bg-teal-500/15 cursor-pointer"
-            >
-              <Plus className="size-3.5" />
-              <span>Nova</span>
-            </button>
+            <TouchTarget onClick={startNew}>
+              <span className="inline-flex items-center gap-1 rounded-xl border border-teal-500/30 bg-teal-500/10 px-2.5 py-1.5 text-xs font-bold text-teal-700 dark:text-teal-300 transition-colors group-hover:bg-teal-500/15">
+                <Plus className="size-3.5" />
+                <span>Nova</span>
+              </span>
+            </TouchTarget>
           )}
-          <button
-            type="button"
+          <TouchTarget
             onClick={() => setHistOpen(true)}
             aria-label={`Histórico de conversas (${convs.length})`}
             title="Histórico de conversas"
-            className="relative inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-background px-2.5 py-1.5 text-xs font-bold text-foreground transition-colors hover:bg-muted cursor-pointer"
           >
-            <History className="size-3.5 text-teal-600 dark:text-teal-400" />
-            <span className="hidden xs:inline">Histórico</span>
-            {convs.length > 0 && (
-              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-600 px-1 text-xs font-extrabold text-white">
-                {convs.length > 9 ? '9+' : convs.length}
-              </span>
-            )}
-          </button>
+            <span className="relative inline-flex items-center gap-1.5 rounded-xl border border-border/80 bg-background px-2.5 py-1.5 text-xs font-bold text-foreground transition-colors group-hover:bg-muted">
+              <History className="size-3.5 text-teal-600 dark:text-teal-400" />
+              <span className="hidden xs:inline">Histórico</span>
+              {convs.length > 0 && (
+                <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-teal-600 px-1 text-xs font-extrabold text-white">
+                  {convs.length > 9 ? '9+' : convs.length}
+                </span>
+              )}
+            </span>
+          </TouchTarget>
         </div>
       </div>
 
@@ -755,18 +757,17 @@ export const ChatPage = () => {
                   {QUICK_CATEGORIES.map((cat) => {
                     const active = starterCat === cat.key;
                     return (
-                      <button
-                        key={cat.key}
-                        type="button"
-                        onClick={() => setStarterCat(cat.key)}
-                        className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
-                          active
-                            ? 'bg-teal-600 text-white shadow-xs'
-                            : 'border border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground'
-                        }`}
-                      >
-                        {cat.label}
-                      </button>
+                      <TouchTarget key={cat.key} onClick={() => setStarterCat(cat.key)} aria-pressed={active}>
+                        <span
+                          className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold transition-all ${
+                            active
+                              ? 'bg-teal-600 text-white shadow-xs'
+                              : 'border border-border/70 bg-muted/40 text-muted-foreground group-hover:bg-muted group-hover:text-foreground'
+                          }`}
+                        >
+                          {cat.label}
+                        </span>
+                      </TouchTarget>
                     );
                   })}
                 </div>

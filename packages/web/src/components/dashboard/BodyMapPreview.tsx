@@ -65,15 +65,18 @@ export const BodyMapPreview = ({ regions, loaded, children }: { regions: BodyReg
 
         {loaded && list.length > 0 && (
           <>
-            {/* Pedras dos sistemas — piores primeiro */}
-            <Stack direction="row" sx={{ mt: 2, gap: 1 }}>
+            {/* Pedras dos sistemas — piores primeiro.
+                Largura mínima por pedra (03/12): em 6 colunas fixas o nome ficava cortado ("Pâncre…")
+                já em 390px e piorava com a tela estreita. Agora a pedra tem o espaço do nome curto e a
+                fileira quebra para a linha de baixo quando não cabe — nada de reticência. */}
+            <Stack direction="row" useFlexGap flexWrap="wrap" sx={{ mt: 2, gap: 1, rowGap: 1.5 }}>
               {shown.map((r) => {
                 const c = color(r.level);
                 return (
                   <Box key={r.key} component="button" type="button" onClick={() => setOpen(true)}
                     aria-label={`${r.label}: ${r.level === 'ok' ? 'na faixa' : r.level === 'atencao' ? 'atenção' : r.level === 'alterado' ? 'fora da faixa' : 'exame antigo'}. Abrir mapa`}
                     sx={{
-                      flex: '0 0 calc((100% - 40px) / 6)', minWidth: 0, border: 0, bgcolor: 'transparent', p: 0, font: 'inherit', color: 'inherit', cursor: 'pointer',
+                      flex: '1 1 58px', minWidth: 58, border: 0, bgcolor: 'transparent', p: 0, font: 'inherit', color: 'inherit', cursor: 'pointer',
                       display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.75, WebkitTapHighlightColor: 'transparent',
                       '&:active > span:first-of-type': { transform: 'scale(.94)' },
                       '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2, borderRadius: '12px' },
@@ -87,7 +90,7 @@ export const BodyMapPreview = ({ regions, loaded, children }: { regions: BodyReg
                     }}>
                       {r.emoji}
                     </Box>
-                    <Typography component="span" noWrap sx={{ fontSize: 12, fontWeight: 600, color: 'text.secondary', maxWidth: '100%' }}>
+                    <Typography component="span" sx={{ fontSize: 12, fontWeight: 600, color: 'text.secondary', maxWidth: '100%', lineHeight: 1.15, textAlign: 'center', overflowWrap: 'anywhere' }}>
                       {short(r.label)}
                     </Typography>
                   </Box>
@@ -95,7 +98,7 @@ export const BodyMapPreview = ({ regions, loaded, children }: { regions: BodyReg
               })}
               {rest > 0 && (
                 <Box component="button" type="button" onClick={() => setOpen(true)} aria-label={`Mais ${rest} sistemas. Abrir mapa`}
-                  sx={{ flex: '0 0 calc((100% - 40px) / 6)', minWidth: 0, border: 0, bgcolor: 'transparent', p: 0, font: 'inherit', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.75 }}>
+                  sx={{ flex: '1 1 58px', minWidth: 58, border: 0, bgcolor: 'transparent', p: 0, font: 'inherit', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.75 }}>
                   <Box component="span" sx={{ width: 48, height: 48, borderRadius: '50%', display: 'grid', placeItems: 'center', fontFamily: 'Poppins, sans-serif', fontWeight: 700, fontSize: 15, color: 'text.secondary', border: '1.5px dashed', borderColor: 'divider' }}>
                     +{rest}
                   </Box>

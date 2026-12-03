@@ -255,7 +255,7 @@ export const VoiceSummaryPlayer = ({
                   fontWeight: 800,
                   fontFamily: 'inherit',
                   px: 1,
-                  minHeight: 32,
+                  minHeight: 44, // alvo de toque do app (03/12): eram 32px
                   minWidth: 40,
                   borderRadius: '8px',
                   cursor: 'pointer',

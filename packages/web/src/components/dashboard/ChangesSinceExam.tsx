@@ -9,6 +9,8 @@ import { fmtNum } from '../../utils/format';
 import { tealText, dangerText } from '../../theme';
 import { API_URL, token } from '../../config';
 import { SinceExamCard, type SinceExamData } from './SinceExamCard';
+import CrossingsCard from './CrossingsCard';
+import { CROSSINGS_DEFAULT_LIMIT, useCrossings } from '../../utils/crossings';
 
 /**
  * Marker — recorte mínimo de um marcador vindo do health-summary (topAttention / improving).
@@ -95,8 +97,20 @@ export const ChangesSinceExam = ({
     if (!hasExamChanges && hasHabits) setTab('habitos');
   }, [loaded, hasExamChanges, hasHabits]);
 
-  // Visibilidade (herdada do card original): nada de exames E nada de hábitos → card não existe.
-  if (loaded && !hasExamChanges && !habitsLoading && !hasHabits) return null;
+  // ── Bloco "Exames × peso × hábitos" (03/12/26): cruzamentos determinísticos do servidor,
+  //    buscados aqui (1 GET, cache de 5 min) para entrarem na regra de visibilidade do card —
+  //    um cruzamento sozinho já justifica o card, mesmo sem marcador "que mudou". ──
+  const crossings = useCrossings();
+  const hasCrossings = crossings.items.length > 0;
+
+  // Visibilidade (herdada do card original): nada de exames E nada de hábitos E nenhum
+  // cruzamento → card não existe. Só decide depois que tudo carregou (sem piscar).
+  if (loaded && !hasExamChanges && !habitsLoading && !hasHabits && !crossings.loading && !hasCrossings) return null;
+
+  // Enquanto alguma fonte ainda carrega e não há nada para mostrar, diz "Carregando…" em vez
+  // de afirmar "nenhuma mudança" (sem dado não é estado — pode estar a caminho).
+  const settling = !loaded || habitsLoading || crossings.loading;
+  const waiting = settling && !hasExamChanges && !hasHabits;
 
   const worsenedNames = new Set(worsened.map((m) => (m.nameCanonical || m.name).toUpperCase()));
   const improvedUnique = improved.filter((m) => !worsenedNames.has((m.nameCanonical || m.name).toUpperCase()));
@@ -136,7 +150,7 @@ export const ChangesSinceExam = ({
             }}
           />
         )}
-        {!loaded && worsened.length === 0 && improved.length === 0 && (
+        {waiting && worsened.length === 0 && improved.length === 0 && (
           <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>Carregando…</Typography>
         )}
       </Stack>
@@ -216,7 +230,7 @@ export const ChangesSinceExam = ({
           );
         })}
 
-        {loaded && !hasExamChanges && (
+        {loaded && !hasExamChanges && !settling && (
           <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
             Nenhuma mudança nos marcadores desde o último exame.
           </Typography>
@@ -253,6 +267,8 @@ export const ChangesSinceExam = ({
         </Tabs>
       ) : null}
       {tab === 'exames' || !showTabs ? examsTab : habitsTab}
+      {/* Bloco próprio abaixo das abas: exames × peso × hábitos (ReUI; null quando não há cruzamento) */}
+      <CrossingsCard embedded limit={CROSSINGS_DEFAULT_LIMIT} items={crossings.items} />
       <Box sx={{ mt: 1.5 }}>
         <Button variant="text" onClick={onView} endIcon={<ArrowForwardIcon />} sx={{ p: 0, px: 0.5, minHeight: 44, alignSelf: 'flex-start', textTransform: 'none', fontWeight: 800, color: (th) => tealText(th.palette.mode), '&:hover': { bgcolor: 'rgba(32,178,170,.08)' } }}>{ctaLabel}</Button>
       </Box>

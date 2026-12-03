@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState, useRef, type ReactNode } from 'react';
 import { plural, fmtDateShort, timeAgo } from '../../utils/format';
 import { prefetchExam } from '../../utils/examPrefetch';
-import { List, useListContext, useRefresh, useNotify, useTranslate } from 'react-admin';
+import { List, useListContext, useRefresh, useNotify, useTranslate, useStore } from 'react-admin';
 import { track } from '../../utils/analytics';
 import { chipA11y } from '../../utils/chipA11y';
 import { IconTile } from '../../components/IconTile';
@@ -26,8 +26,14 @@ import ReplayIcon from '@mui/icons-material/Replay';
 import SearchIcon from '@mui/icons-material/Search';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useSelectedPatient } from '../../patient-context';
+import { buildMarkerIndex, examMatchesQuery, type ExamMarkerNames } from '../../utils/examSearch';
+
+/** Nomes de marcadores por exame (GET /items/exam-names), por paciente, durante a sessão.
+ *  A lista recarrega a cada troca de tela e a cada extração concluída — sem este cache o
+ *  index voltaria a baixar inteiro (milhares de linhas num paciente com muitos exames). */
+const markerNamesCache = new Map<string, ExamMarkerNames[]>();
 import { useReveal } from '../../hooks/useReveal';
 import { celebrate } from '../../hooks/useCelebrate';
 import { DUR } from '../../motion';
@@ -309,7 +315,7 @@ const ExamFilterToolbar = ({
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder={isSm ? 'Buscar exame (TSH, glicose...)' : 'Buscar exame…'}
-          inputProps={{ 'aria-label': 'Buscar exame por nome' }}
+          inputProps={{ 'aria-label': 'Buscar exame por nome, laboratório ou marcador do laudo (ex.: TSH, glicose)' }}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -318,7 +324,7 @@ const ExamFilterToolbar = ({
             ),
             endAdornment: q ? (
               <InputAdornment position="end">
-                <IconButton size="small" onClick={() => setQ('')} edge="end" aria-label="Limpar busca">
+                <IconButton onClick={() => setQ('')} edge="end" aria-label="Limpar busca" sx={{ p: 1.25 }}>
                   <CloseIcon fontSize="small" />
                 </IconButton>
               </InputAdornment>
@@ -513,13 +519,24 @@ const ExamCards = () => {
   }, []);
 
   // Agrupamento + filtros locais (a lista carrega tudo com perPage=1000).
-  const [view, setView] = useState<'date' | 'category'>('date');
-  const [cat, setCat] = useState<string>('all');
-  const [sfilter, setSfilter] = useState<'all' | 'altered' | 'recent'>('all');
-  const [q, setQ] = useState('');
+  // FILTROS QUE NÃO SOMEM AO VOLTAR (03/12, TOUCH): antes era `useState` — abriu um exame e apertou
+  // Voltar, a busca e os filtros eram apagados (a lista remonta). Agora moram no Store do react-admin
+  // (em memória, por sessão e por paciente): quem volta do exame encontra a lista como deixou.
+  const storePrefix = `exams.list.${pid || 'all'}`;
+  const [view, setView] = useStore<'date' | 'category'>(`${storePrefix}.view`, 'date');
+  const [cat, setCat] = useStore<string>(`${storePrefix}.cat`, 'all');
+  const [sfilter, setSfilter] = useStore<'all' | 'altered' | 'recent'>(`${storePrefix}.sfilter`, 'all');
+  const [q, setQ] = useStore<string>(`${storePrefix}.q`, '');
+  const location = useLocation();
+  // Atalho da busca do app: `/exams?q=<termo>` já chega com o campo preenchido (e filtra).
+  const urlQ = new URLSearchParams(location.search).get('q') ?? '';
+  useEffect(() => { if (urlQ) setQ(urlQ); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [urlQ]);
   const [delTarget, setDelTarget] = useState<{ id: string; title: string } | null>(null);
   const [detourExam, setDetourExam] = useState<any>(null); // documento desviável aberto no diálogo "dá pra aproveitar"
   const [expandedAccordions, setExpandedAccordions] = useState<Record<string, boolean>>({});
+  // BUSCA POR MARCADOR (03/12, TOUCH): índice examId → nomes de dentro do laudo (TSH, glicose…).
+  // Best-effort: sem rede o campo segue casando com título/laboratório, como antes.
+  const [markerIdx, setMarkerIdx] = useState<Map<string, string[]>>(() => new Map());
 
   const isAccordionExpanded = (key: string, defaultVal: boolean) =>
     expandedAccordions[key] !== undefined ? expandedAccordions[key] : defaultVal;
@@ -595,6 +612,26 @@ const ExamCards = () => {
     return () => { cancelled = true; };
   }, [pid, bump]);
 
+  // Índice de marcadores: baixa 1× por paciente (cache da sessão) e de novo quando uma extração
+  // termina (bump) — o exame recém-lido já fica achável pelo nome do marcador.
+  useEffect(() => {
+    if (!pid) { setMarkerIdx(new Map()); return; }
+    let cancelled = false;
+    (async () => {
+      try {
+        const cached = markerNamesCache.get(pid);
+        if (cached) setMarkerIdx(buildMarkerIndex(cached));
+        const r = await fetch(`${API_URL}/items/exam-names?patientId=${pid}`, { headers: { Authorization: `Bearer ${token()}` } });
+        if (!r.ok) return;
+        const d = await r.json();
+        const list: ExamMarkerNames[] = Array.isArray(d?.items) ? d.items : [];
+        markerNamesCache.set(pid, list);
+        if (!cancelled) setMarkerIdx(buildMarkerIndex(list));
+      } catch { /* offline/falha: fica o que tem */ }
+    })();
+    return () => { cancelled = true; };
+  }, [pid, bump]);
+
   if (isLoading) return <ListSkeleton count={4} />;
 
   const del = (e: any, id: string, title: string) => { e.stopPropagation(); setDelTarget({ id, title }); };
@@ -634,10 +671,10 @@ const ExamCards = () => {
   const latestYear = years.length ? Math.max(...years) : null;
   const isLocked = (r: any) => !premium && latestYear != null && yearOf(r) != null && (yearOf(r) as number) < latestYear;
 
-  // Filtros: busca (título/lab) + categoria + status (Todos/Alterados/Recentes).
-  const norm = (s: any) => (s == null ? '' : String(s)).toLowerCase().trim();
-  const query = norm(q);
-  const matchesSearch = (r: any) => !query || norm(r.title).includes(query) || norm(r.sourceLab).includes(query);
+  // Filtros: busca (título/lab + MARCADORES do laudo, sem acento e com sinônimos — utils/examSearch.ts)
+  // + categoria + status (Todos/Alterados/Recentes).
+  const query = q.trim();
+  const matchesSearch = (r: any) => examMatchesQuery(query, { title: r.title, sourceLab: r.sourceLab }, markerIdx.get(r.id));
   const matchesCat = (r: any) => cat === 'all' || categorizeExam(r).key === cat;
   const matchesStatus = (r: any) => {
     if (sfilter === 'altered') return (abnByExam[r.id] ?? 0) > 0;

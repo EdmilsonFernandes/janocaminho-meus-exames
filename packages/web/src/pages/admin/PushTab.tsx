@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { Box, Stack, Typography, TextField, Button, Chip, Alert, CircularProgress, Divider, Switch } from '@mui/material';
+import { Box, Stack, Typography, TextField, Button, Chip, Alert, CircularProgress, Divider, Switch, IconButton } from '@mui/material';
 import { useNotify } from 'react-admin';
 import SendIcon from '@mui/icons-material/Send';
 import GroupsIcon from '@mui/icons-material/Groups';
 import ScheduleIcon from '@mui/icons-material/Schedule';
+import DeleteOutlineRoundedIcon from '@mui/icons-material/DeleteOutlineRounded';
 import { API_URL, token } from '../../config';
 import { confirmDialog } from '../../components/ConfirmDialog';
 import { tealText } from '../../theme';
@@ -22,6 +23,8 @@ import '../../doctor-v2/tw.css';
  * - Merge fields: {{nome}}, {{streak}}, {{passosOntem}} — resolvidos por usuário no envio.
  * - Cap anti-spam server-side: quem recebeu push manual há <7d fica de fora do segmentado.
  */
+
+interface WhatsNewAdminItem { title: string; body: string; route: string }
 
 /** ReUI DataGrid — histórico de campanhas (ordena por título, público, envios e data). */
 function CampaignsGrid({ rows }: { rows: any[] }) {
@@ -181,14 +184,40 @@ export const PushTab = () => {
   const [motd, setMotd] = useState({ enabled: 0, title: '', message: '', ctaLabel: '', ctaRoute: '' });
   const [shareMsg, setShareMsg] = useState('');
   const [txtSaving, setTxtSaving] = useState(false);
+  // ── "✨ Novidades do Dr. Exame" (03/12/26): conteúdo vem do servidor; o app mostra 1× por id. ──
+  const [whatsNew, setWhatsNew] = useState<{ id: string; items: WhatsNewAdminItem[] }>({ id: '', items: [] });
   useEffect(() => {
     fetch(`${API_URL}/admin/config`, { headers: { Authorization: `Bearer ${token()}` } })
       .then((r) => (r.ok ? r.json() : null))
       .then((c) => {
         if (c?.motd) setMotd((m) => ({ ...m, ...c.motd }));
         if (c?.referral) setShareMsg(String(c.referral.shareMessage ?? ''));
+        const w = c?.whatsNew as { id?: string; items?: unknown } | undefined;
+        if (w) setWhatsNew({ id: String(w.id ?? ''), items: Array.isArray(w.items) ? w.items.map((i) => ({ title: String(i?.title ?? ''), body: i?.body ? String(i.body) : '', route: i?.route ? String(i.route) : '' })) : [] });
       }).catch(() => {});
   }, []);
+
+  // Ao salvar, o id é renovado — assim quem já viu a versão anterior volta a ver as novidades.
+  const [wnSaving, setWnSaving] = useState(false);
+  const saveWhatsNew = async () => {
+    const items = whatsNew.items
+      .map((i) => ({ title: i.title.trim(), ...(i.body.trim() ? { body: i.body.trim() } : {}), ...(i.route.trim() ? { route: i.route.trim() } : {}) }))
+      .filter((i) => i.title);
+    if (!items.length) { notify('Adicione ao menos uma novidade com título.', { type: 'warning' }); return; }
+    setWnSaving(true);
+    try {
+      const now = new Date();
+      const id = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}-${now.getHours().toString(36)}${now.getMinutes().toString(36)}${now.getSeconds().toString(36)}`;
+      const r = await fetch(`${API_URL}/admin/config/costs`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token()}` },
+        body: JSON.stringify({ category: 'whatsNew', value: { id, items } }),
+      });
+      if (!r.ok) throw new Error();
+      setWhatsNew({ id, items: whatsNew.items.map((i) => ({ title: i.title.trim(), body: i.body.trim(), route: i.route.trim() })) });
+      notify('Novidades salvas — quem já usa o app vê 1× na próxima abertura (sem atrapalhar alerta de saúde).', { type: 'success' });
+    } catch { notify('Falha ao salvar as novidades.', { type: 'error' }); }
+    finally { setWnSaving(false); }
+  };
   const saveTexts = async () => {
     setTxtSaving(true);
     try {
@@ -591,6 +620,41 @@ export const PushTab = () => {
               {txtSaving ? 'Salvando…' : 'Salvar textos'}
             </Button>
           </Box>
+        </Stack>
+      </Box>
+
+      <Divider sx={{ my: 2.5 }} />
+
+      {/* ── NOVIDADES DA VERSÃO (03/12/26): "✨ Novidades do Dr. Exame" — 1× por conteúdo, sem novo AAB ── */}
+      <Box sx={{ p: 2, borderRadius: '14px', border: '1px solid', borderColor: 'divider' }}>
+        <Typography sx={{ fontWeight: 800 }}>✨ Novidades da versão</Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1.5 }}>
+          O modal "Novidades do Dr. Exame" mostra para quem já passou do cadastro, 1× por conteúdo. Edite aqui quando lançar
+          algo novo — não precisa gerar um AAB. Vazio = não aparece. Máx. 8 itens; de preferência 3 a 5.
+        </Typography>
+        <Stack spacing={1.25}>
+          {whatsNew.items.map((it, idx) => (
+            <Stack key={idx} direction="row" spacing={1} alignItems="flex-start" sx={{ p: 1.25, borderRadius: '12px', bgcolor: 'action.hover' }}>
+              <Stack spacing={1} sx={{ flex: 1, minWidth: 0 }}>
+                <TextField size="small" label={`Novidade ${idx + 1}`} value={it.title} onChange={(e) => setWhatsNew((w) => ({ ...w, items: w.items.map((x, i) => (i === idx ? { ...x, title: e.target.value } : x)) }))} fullWidth />
+                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+                  <TextField size="small" label="Complemento (opcional)" value={it.body} onChange={(e) => setWhatsNew((w) => ({ ...w, items: w.items.map((x, i) => (i === idx ? { ...x, body: e.target.value } : x)) }))} fullWidth />
+                  <TextField size="small" label="Botão abre (ex.: /canetas-doses)" value={it.route} onChange={(e) => setWhatsNew((w) => ({ ...w, items: w.items.map((x, i) => (i === idx ? { ...x, route: e.target.value } : x)) }))} fullWidth helperText={it.route && !it.route.startsWith('/') ? 'Só caminho dentro do app (começa com /).' : ' '} />
+                </Stack>
+              </Stack>
+              <IconButton aria-label={`Remover novidade ${idx + 1}`} onClick={() => setWhatsNew((w) => ({ ...w, items: w.items.filter((_, i) => i !== idx) }))} sx={{ mt: 0.5, width: 44, height: 44 }}>
+                <DeleteOutlineRoundedIcon />
+              </IconButton>
+            </Stack>
+          ))}
+          <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
+            <Button variant="outlined" disabled={whatsNew.items.length >= 8} onClick={() => setWhatsNew((w) => ({ ...w, items: [...w.items, { title: '', body: '', route: '' }] }))} sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '10px', minHeight: 44 }}>
+              Adicionar novidade
+            </Button>
+            <Button variant="contained" onClick={saveWhatsNew} disabled={wnSaving || !whatsNew.items.length} sx={{ textTransform: 'none', fontWeight: 700, borderRadius: '10px', minHeight: 44 }}>
+              {wnSaving ? 'Salvando…' : 'Salvar novidades'}
+            </Button>
+          </Stack>
         </Stack>
       </Box>
 

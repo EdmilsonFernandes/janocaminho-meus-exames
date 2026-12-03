@@ -18,6 +18,7 @@ import GridViewRoundedIcon from '@mui/icons-material/GridViewRounded';
 import { hapticNav } from '../utils/haptic';
 import { afterPaint } from '../utils/snappy';
 import { NAV_PILL } from '../theme';
+import { primaryTabFor } from '../utils/menuPosition';
 
 /**
  * MobileBottomNav Ultra-Premium — "Floating Glass Island" (Cápsula de Vidro Flutuante).
@@ -26,14 +27,16 @@ import { NAV_PILL } from '../theme';
 const NAV = [
   { icon: 'home', label: 'nav.home', to: '/' },
   { icon: 'exam', label: 'nav.exams', to: '/exams' },
-  { icon: '', label: 'Dr. Exame', to: '/chat', robot: true },
+  { icon: '', label: 'nav.ia', to: '/chat', robot: true },
   // Lembretes volta pra barra (dono 24/10: "sumiu" no drawer).
   { icon: 'lembretes', label: 'nav.reminders', to: '/lembretes' },
 ] as const;
 // BARRA MAIS LIMPA (28/11/26, pedido do dono): Consultas saiu da barra — 2 abas de cada lado do
 // robô, que agora fica no centro exato. Consultas continua no menu ("Consultas e médicos", com o
 // selo "hoje"/"ao vivo") e na aba Consultas da Agenda; a teleconsulta do dia segue no Início.
-const SECONDARY_ROUTES = ['/consultas', '/teleconsulta', '/alterados', '/tendencias', '/evolucao', '/linha-do-tempo', '/medicoes', '/composicao', '/medicamentos', '/vacinas', '/lembretes', '/emergencia', '/conquistas', '/familia', '/patients', '/medicos', '/perguntas', '/relatorio', '/despesas', '/perfil', '/seguranca', '/privacidade', '/planos', '/suporte', '/admin'];
+// "MAIS" NUNCA APAGA (03/12/26): a lista fixa de rotas "secundárias" esquecia 12 telas (/diario,
+// /saude-mental, /faq, /carteira…) e nelas a barra inteira ficava apagada. Agora vale a regra
+// inversa: "Mais" acende em QUALQUER tela que não seja uma das 4 abas (utils/menuPosition.ts).
 
 export const MobileBottomNav = () => {
   const theme = useTheme();
@@ -89,8 +92,8 @@ export const MobileBottomNav = () => {
   if (!isMobile) return null;
   const shownPath = pendingTo ?? pathname;
   const active = (to: string) => (to === '/' ? shownPath === '/' : shownPath.startsWith(to));
-  // "Mais" só acende quando a rota NÃO é uma das abas principais (antes /lembretes acendia Agenda e Mais juntos).
-  const maisActive = !NAV.some((it) => active(it.to)) && SECONDARY_ROUTES.some((r) => active(r));
+  // "Mais" acende sempre que a tela atual NÃO é uma das abas principais (antes /lembretes acendia Agenda e Mais juntos).
+  const maisActive = primaryTabFor(shownPath) === null;
 
   const item = (it: { icon: string; label: string; to: string; robot?: boolean }, onClick?: () => void, on?: boolean) => (
     <Box key={it.to} component="button" type="button" aria-current={on ? 'page' : undefined}
@@ -133,7 +136,11 @@ export const MobileBottomNav = () => {
         // inteiro (6 letras ≈ 38px numa coluna ≥ 64px); clip em vez de "…" se a fonte do sistema for enorme.
         fontSize: 11,
         fontWeight: on ? 800 : 500,
-        mt: it.robot ? 0 : 0.2,
+        // LEGENDA "IA" SOB O ROBÔ (03/12/26): o botão central grande não dizia o que abre. A legenda
+        // entra na folga que já existia embaixo do robô (o orb é elevado -9px) sem crescer a cápsula
+        // (60px) nem empurrar nada: margem negativa -7px + linha de 11px. 10px cabe até em 320px.
+        mt: it.robot ? '-7px' : 0.2,
+        ...(it.robot ? { fontSize: 10, lineHeight: '11px', fontWeight: 800 } : {}),
         fontFamily: 'Poppins, sans-serif',
         textAlign: 'center',
         // FONTE AMPLIADA (27/11/26, Android a 130%): com 'visible' os rótulos invadiam o vizinho
@@ -145,7 +152,7 @@ export const MobileBottomNav = () => {
         maxWidth: '100%',
         px: 0,
         letterSpacing: '-0.01em',
-        display: it.robot ? 'none' : 'block',
+        display: 'block',
       }}>
         {translate(it.label)}
       </Typography>
@@ -153,7 +160,7 @@ export const MobileBottomNav = () => {
   );
 
   const maisItem = (on: boolean, onClick?: () => void) => (
-    <Box component="button" type="button" aria-label={translate('nav.more')} onClick={() => { hapticNav(); onClick?.(); }} sx={{
+    <Box component="button" type="button" aria-label={translate('nav.more')} aria-current={on ? 'page' : undefined} onClick={() => { hapticNav(); onClick?.(); }} sx={{
       // 5 colunas iguais: o robô fica no centro exato e cada ícone na mesma posição em toda tela.
       flex: '1 1 0', minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       py: 0.5, cursor: 'pointer', userSelect: 'none',

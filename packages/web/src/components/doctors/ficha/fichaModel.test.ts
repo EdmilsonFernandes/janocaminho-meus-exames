@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { ago, axisOf, bmi, bpSummary, buildCopySummary, egfrCkdEpi2021, fmtNum, isStale, linkInteractions, niceName, parseAllergy, parseConditions } from './fichaModel';
+import {
+  AI_DISCLOSURE_MARK, ALLERGY_UNREPORTED, ago, axisOf, bmi, bpSummary, buildCopySummary, creatinineMgDl, draftErrorMessage, egfrCkdEpi2021, egfrInfo,
+  ensureAiFooter, fmtNum, groupChanges, isStale, linkInteractions, niceName, parseAllergy, parseConditions,
+} from './fichaModel';
 
 const NOW = new Date('2026-11-28T12:00:00Z').getTime();
 const daysAgo = (d: number) => new Date(NOW - d * 86400000).toISOString();
@@ -10,6 +13,58 @@ describe('fichaModel', () => {
     expect(egfrCkdEpi2021(0.8, 40, 'female')).toBeGreaterThan(90);
     expect(egfrCkdEpi2021(1.2, 54, null)).toBeNull(); // sem sexo não chuta
     expect(egfrCkdEpi2021(1.2, 15, 'male')).toBeNull(); // pediátrico: outra fórmula
+  });
+
+  it('TFGe para todo mundo: creatinina "normal" do laboratório em mulher de 74 anos dá < 60 e aparece', () => {
+    const creat = { valueNumeric: 1.05, unit: 'mg/dL', performedAt: daysAgo(3) }; // ref 0,4–1,3 → sem flag
+    const r = egfrInfo(creat, 74, 'female');
+    expect(r?.status).toBe('low');
+    expect(r?.value).toBeLessThan(60);
+    expect(r?.value).toBeGreaterThanOrEqual(50);
+    // o mesmo valor em homem jovem é 'ok' — o cálculo depende do cadastro, não é alarme fixo
+    expect(egfrInfo(creat, 30, 'male')?.status).toBe('ok');
+    // com a data: a Ficha diz de quando é
+    expect(creat.performedAt).toBeTruthy();
+  });
+
+  it('TFGe sem idade ou sem sexo no cadastro → "não calculável" com o motivo (nunca inventa)', () => {
+    const creat = { valueNumeric: 1.05, unit: 'mg/dL' };
+    expect(egfrInfo(creat, null, 'female')).toEqual({ status: 'not_calculable', value: null, reason: 'cadastro do paciente sem data de nascimento' });
+    expect(egfrInfo(creat, 74, null)).toEqual({ status: 'not_calculable', value: null, reason: 'cadastro do paciente sem sexo' });
+    expect(egfrInfo(creat, 12, 'female')?.status).toBe('not_calculable');
+    expect(egfrInfo({ valueNumeric: 1.05, unit: 'g/L' }, 74, 'female')).toMatchObject({ status: 'not_calculable', reason: expect.stringContaining('unidade') });
+    expect(egfrInfo(null, 74, 'female')).toBeNull(); // sem creatinina não há o que mostrar
+    expect(egfrInfo({ valueNumeric: null, unit: 'mg/dL' }, 74, 'female')).toBeNull();
+  });
+
+  it('creatinina em µmol/L é convertida p/ mg/dL; unidade ausente = mg/dL; outra unidade não chuta', () => {
+    expect(creatinineMgDl(88.4, 'µmol/L')).toBeCloseTo(1, 5);
+    expect(creatinineMgDl(88.4, 'umol/L')).toBeCloseTo(1, 5);
+    expect(creatinineMgDl(1.1, null)).toBe(1.1);
+    expect(creatinineMgDl(1.1, 'mg/dL')).toBe(1.1);
+    expect(creatinineMgDl(1.1, 'mmol/L')).toBeNull();
+    expect(creatinineMgDl(0, 'mg/dL')).toBeNull();
+    const si = egfrInfo({ valueNumeric: 92.8, unit: 'µmol/L' }, 74, 'female'); // ≈ 1,05 mg/dL
+    expect(si?.status).toBe('low');
+  });
+
+  it('alergia não informada nunca parece "sem alergia"', () => {
+    expect(ALLERGY_UNREPORTED).toBe('Alergias não informadas — confirmar');
+    expect(ALLERGY_UNREPORTED).not.toMatch(/^sem alergia/i);
+    expect(buildCopySummary({ name: 'X' })).toContain('Alergias: não informadas pelo paciente (confirmar).');
+    expect(buildCopySummary({ name: 'X', allergy: 'Dipirona' })).toContain('Alergias: Dipirona.');
+  });
+
+  it('"Desde a sua última anotação" em dois grupos: o que pede atenção × o que melhorou', () => {
+    const g = groupChanges(
+      [{ name: 'HbA1c', direction: 'piorou', prev: 7.1, last: 8.3, unit: '%' }, { name: 'LDL', direction: 'estavel', prev: 150, last: 148, unit: 'mg/dL' }, { name: 'TGO', direction: 'piorou', prev: 30, last: 60 }],
+      [{ name: 'LDL', direction: 'melhorou', prev: 190, last: 148, unit: 'mg/dL' }, { name: 'TSH', direction: 'normalizou', prev: 6.2, last: 2.1 }, { name: 'VAZIO', direction: 'melhorou' }],
+    );
+    expect(g.attention.map((c) => c.name)).toEqual(['HbA1c', 'TGO']); // LDL melhorou mas segue alterado → não repete
+    expect(g.improved.map((c) => c.name)).toEqual(['LDL', 'TSH']);
+    expect(g.improved[1].direction).toBe('normalizou');
+    expect(groupChanges(null, null)).toEqual({ attention: [], improved: [] });
+    expect(groupChanges(undefined, [{ name: 'LDL', last: 98 }])).toEqual({ attention: [], improved: [{ name: 'LDL', last: 98 }] });
   });
 
   it('interação só fica vermelha quando o exame ligado ao efeito está fora da faixa', () => {
@@ -62,14 +117,29 @@ describe('fichaModel', () => {
       name: 'Carlos', age: 54, sex: 'male', convenio: 'Unimed', allergy: 'Dipirona', conditions: ['HAS', 'DM2'],
       meds: [{ name: 'Losartana 50 mg', frequency: '12/12h' }],
       changes: [{ name: 'HEMOGLOBINA GLICADA', prev: 7.4, last: 8.1, unit: '%' }], changesSince: daysAgo(130),
-      egfr: 59, pending: ['Microalbuminúria'],
+      improved: [{ name: 'LDL', prev: 190, last: 98, unit: 'mg/dL' }],
+      egfr: 59, egfrAt: daysAgo(3), pending: ['Microalbuminúria'],
     });
     expect(txt).toContain('Carlos, 54a, M, Unimed.');
     expect(txt).toContain('Alergias: Dipirona.');
     expect(txt).toContain('HbA1c 7,4→8,1 %');
-    expect(txt).toContain('TFGe 59 mL/min/1,73m² (CKD-EPI 2021).');
+    expect(txt).toContain('Melhorou: LDL 190→98 mg/dL.');
+    expect(txt).toContain('TFGe 59 mL/min/1,73m² (CKD-EPI 2021, creatinina de 25/11/26).');
     expect(txt).toMatch(/Fonte: dados compartilhados pelo paciente/);
     expect(txt).not.toMatch(/suspender|diagn[oó]stico/i);
-    expect(buildCopySummary({ name: 'X' })).toContain('Alergias: nenhuma informada pelo paciente.');
+  });
+
+  it('rascunho de IA: carimbo Res. CFM 2.454/2026 garantido uma única vez; erro da cota aponta o Pro', () => {
+    expect(ensureAiFooter('## S\ntexto')).toContain(AI_DISCLOSURE_MARK);
+    expect(ensureAiFooter('## S\ntexto').endsWith('A decisão clínica é do médico.')).toBe(true);
+    const once = ensureAiFooter('## S\ntexto');
+    expect(ensureAiFooter(once)).toBe(once); // idempotente (médico que preservou a marca não ganha 2ª cópia)
+    expect(ensureAiFooter('')).toBe('');
+    expect(draftErrorMessage(402, { message: 'Você usou suas 5 pré-consultas grátis deste mês.' })).toMatch(/5 pré-consultas grátis.*Dr\. Exame Pro/);
+    expect(draftErrorMessage(402, null)).toContain('Dr. Exame Pro');
+    expect(draftErrorMessage(403, null)).toMatch(/permissão/i);
+    expect(draftErrorMessage(409, { message: 'Gere sua leitura de risco antes de pedir o plano de ação.' })).toContain('leitura de risco');
+    expect(draftErrorMessage(400, { message: 'Sem exames extraídos pra gerar SOAP.' })).toBe('Sem exames extraídos pra gerar SOAP.');
+    expect(draftErrorMessage(0, null)).toMatch(/Tente de novo/);
   });
 });

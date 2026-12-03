@@ -21,10 +21,11 @@ import { DataAge } from './DataAge';
 import { StoryBars, StoryLine } from './StoryCharts';
 import { TrendSpark } from './TrendSpark';
 import { toneColor, toneDot, toneWash } from './tone';
+import { HEAD, focusRing, StoryBody, StoryEyebrow, StoryTitle } from './StoryLens.primitives';
+import { StoryLensSelector, StoryLensStatus, lensTitleKey, useStoryLens, type LensControl } from './StoryLens';
+import { StoryLensCardView } from './StoryLensCard';
 
-const HEAD = 'Poppins, sans-serif';
 const EASE = 'cubic-bezier(.22,1,.36,1)';
-const focusRing = { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 } as const;
 
 export interface StorySheetProps {
   /** Áreas COM dado, na ordem da grade. */
@@ -37,20 +38,14 @@ export interface StorySheetProps {
   onGenerate: () => void;
   generateLabel: string;
   navigate: (to: string) => void;
+  /**
+   * Paciente da história. Presente = o seletor "Semana · Mês · Ano" aparece no topo da folha e a
+   * História da saúde (GET /patients/:id/story) pode ser lida; ausente = só o modo "agora".
+   */
+  patientId?: string | null;
 }
 
 // ───────────────────────── peças do cartão ─────────────────────────
-const Eyebrow = ({ children }: { children: string }) => (
-  <Typography component="p" sx={{ fontSize: 13, fontWeight: 800, lineHeight: 1.35, color: (t) => tealText(t.palette.mode) }}>{children}</Typography>
-);
-
-const Body = ({ children, muted }: { children: string; muted?: boolean }) => (
-  <Typography component="p" sx={{ fontSize: muted ? 13 : 15, lineHeight: 1.5, color: muted ? 'text.secondary' : 'text.primary', overflowWrap: 'break-word' }}>{children}</Typography>
-);
-
-const Title = ({ children }: { children: string }) => (
-  <Typography component="p" sx={{ fontFamily: HEAD, fontSize: 23, fontWeight: 800, lineHeight: 1.2, overflowWrap: 'break-word' }}>{children}</Typography>
-);
 
 /** Pílula de estado do cartão de número (faixa, "em dia", ou "dado de há X" quando é antigo). */
 const BandPill = ({ band }: { band: Band | null }) => {
@@ -109,7 +104,7 @@ const StoryCardView = ({ card, area, active, onClose, onGenerate, generateLabel,
       <>
         <Art><AreaIcon area={area.key} sx={{ fontSize: 38 }} /></Art>
         <Box sx={{ my: 'auto', display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-          {card.eyebrow && <Eyebrow>{card.eyebrow}</Eyebrow>}
+          {card.eyebrow && <StoryEyebrow>{card.eyebrow}</StoryEyebrow>}
           <Typography component="p" sx={{ fontFamily: HEAD, fontWeight: 800, fontSize: 'clamp(2.75rem, 15vw, 3.625rem)', lineHeight: 1, letterSpacing: '-0.03em', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
             {card.big}
             {card.unit && (
@@ -117,7 +112,7 @@ const StoryCardView = ({ card, area, active, onClose, onGenerate, generateLabel,
             )}
           </Typography>
           <BandPill band={card.band} />
-          {card.text && <Body>{card.text}</Body>}
+          {card.text && <StoryBody>{card.text}</StoryBody>}
         </Box>
         {card.spark && (
           <Box sx={{ flex: 'none', mt: 0.5 }}>
@@ -130,12 +125,12 @@ const StoryCardView = ({ card, area, active, onClose, onGenerate, generateLabel,
   } else if (card.kind === 'line') {
     content = (
       <Box sx={{ my: 'auto', display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-        {card.eyebrow && <Eyebrow>{card.eyebrow}</Eyebrow>}
+        {card.eyebrow && <StoryEyebrow>{card.eyebrow}</StoryEyebrow>}
         <StoryLine
           points={card.points} ref={card.ref} unit={card.unit} x={card.x}
           ariaLabel={`${card.eyebrow}. ${translate('panorama.story.chart_value', { value: nf(card.points[card.points.length - 1], 2), unit: card.unit ? ` ${card.unit}` : '' })}. ${card.text}`}
         />
-        {card.text && <Body>{card.text}</Body>}
+        {card.text && <StoryBody>{card.text}</StoryBody>}
         {/* Eixo categórico: a idade do último dado vai na legenda, nunca só na curva. */}
         <Typography component="p" sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.4, color: 'text.secondary' }}>
           {card.lastLead}:{' '}<DataAge age={card.lastAge} />
@@ -145,12 +140,12 @@ const StoryCardView = ({ card, area, active, onClose, onGenerate, generateLabel,
   } else if (card.kind === 'bars') {
     content = (
       <Box sx={{ my: 'auto', display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-        {card.eyebrow && <Eyebrow>{card.eyebrow}</Eyebrow>}
+        {card.eyebrow && <StoryEyebrow>{card.eyebrow}</StoryEyebrow>}
         <StoryBars
           values={card.values} labels={card.labels}
           ariaLabel={`${card.eyebrow}: ${card.labels.map((l, i) => `${l} ${card.values[i]}`).join(', ')}.`}
         />
-        {card.text && <Body>{card.text}</Body>}
+        {card.text && <StoryBody>{card.text}</StoryBody>}
         <Typography component="p" sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.4, color: 'text.secondary' }}>
           {card.lastLead}:{' '}<DataAge age={card.lastAge} />
         </Typography>
@@ -159,7 +154,7 @@ const StoryCardView = ({ card, area, active, onClose, onGenerate, generateLabel,
   } else if (card.kind === 'list') {
     content = (
       <Box sx={{ my: 'auto', display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-        {card.eyebrow && <Eyebrow>{card.eyebrow}</Eyebrow>}
+        {card.eyebrow && <StoryEyebrow>{card.eyebrow}</StoryEyebrow>}
         <Box role="list">
           {card.rows.map((r, i) => (
             <Box key={i} role="listitem" sx={{ display: 'flex', alignItems: 'center', gap: 1.25, py: 1.25, minHeight: 54, borderTop: i ? '1px solid' : 0, borderColor: 'divider' }}>
@@ -178,7 +173,7 @@ const StoryCardView = ({ card, area, active, onClose, onGenerate, generateLabel,
             </Box>
           ))}
         </Box>
-        {card.text && <Body muted>{card.text}</Body>}
+        {card.text && <StoryBody muted>{card.text}</StoryBody>}
       </Box>
     );
   } else if (card.kind === 'crisis') {
@@ -189,13 +184,13 @@ const StoryCardView = ({ card, area, active, onClose, onGenerate, generateLabel,
           <FavoriteIcon sx={{ fontSize: 20, color: (t) => tealText(t.palette.mode), mt: '2px' }} />
           <Typography component="p" sx={{ fontSize: 15, fontWeight: 700, lineHeight: 1.55 }}>{card.title}</Typography>
         </Box>
-        <Body>{card.text}</Body>
+        <StoryBody>{card.text}</StoryBody>
         <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 1 }}>
           <Link href="tel:188" underline="none" sx={crisisLink}><PhoneInTalkIcon sx={{ fontSize: 20 }} />{card.call}</Link>
           <Link href="https://www.cvv.org.br/" target="_blank" rel="noopener noreferrer" underline="none" sx={crisisLink}><ChatBubbleOutlineIcon sx={{ fontSize: 20 }} />{card.chat}</Link>
         </Box>
-        <Body muted>{card.urgent}</Body>
-        <Body muted>{card.support}</Body>
+        <StoryBody muted>{card.urgent}</StoryBody>
+        <StoryBody muted>{card.support}</StoryBody>
       </Box>
     );
   } else if (card.kind === 'step') {
@@ -203,9 +198,9 @@ const StoryCardView = ({ card, area, active, onClose, onGenerate, generateLabel,
       <>
         <Art go><ArrowForwardRoundedIcon sx={{ fontSize: 38 }} /></Art>
         <Box sx={{ my: 'auto', display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-          <Eyebrow>{translate('panorama.story.step_eyebrow')}</Eyebrow>
-          <Title>{card.title}</Title>
-          {card.text && <Body>{card.text}</Body>}
+          <StoryEyebrow>{translate('panorama.story.step_eyebrow')}</StoryEyebrow>
+          <StoryTitle>{card.title}</StoryTitle>
+          {card.text && <StoryBody>{card.text}</StoryBody>}
           <GradientButton fullWidth endIcon={<ArrowForwardRoundedIcon />} tabIndex={active ? 0 : -1} onClick={() => { onClose(); navigate(card.to); }} sx={{ mt: 0.5, '&:focus-visible': focusRing }}>
             {card.cta}
           </GradientButton>
@@ -220,9 +215,9 @@ const StoryCardView = ({ card, area, active, onClose, onGenerate, generateLabel,
           <DrExame size={76} sx={{ borderRadius: '50%', border: '2px solid', borderColor: 'primary.main' }} />
         </Box>
         <Box sx={{ my: 'auto', display: 'flex', flexDirection: 'column', gap: 1.25 }}>
-          <Eyebrow>{card.eyebrow}</Eyebrow>
-          <Title>{card.title}</Title>
-          <Body>{card.text}</Body>
+          <StoryEyebrow>{card.eyebrow}</StoryEyebrow>
+          <StoryTitle>{card.title}</StoryTitle>
+          <StoryBody>{card.text}</StoryBody>
           <GradientButton fullWidth endIcon={<ArrowForwardRoundedIcon />} tabIndex={active ? 0 : -1} onClick={onGenerate} sx={{ mt: 0.5, '&:focus-visible': focusRing }}>
             {generateLabel}
           </GradientButton>
@@ -269,24 +264,31 @@ const navBtn = (ghost: boolean): SxProps<Theme> => ({
 });
 
 // ───────────────────────── a folha de uma área ─────────────────────────
-/** O conteúdo da folha. Remonta a cada troca de área (key), então sempre abre no 1º cartão. */
-const StoryFrame = ({ area, index, total, onClose, onNextArea, onGenerate, generateLabel, navigate, titleId }: {
+/** O conteúdo da folha. Remonta a cada troca de área OU de lente (key), então sempre abre no 1º cartão. */
+const StoryFrame = ({ area, index, total, onClose, onNextArea, onGenerate, generateLabel, navigate, titleId, lensCtl }: {
   area: AreaTileModel; index: number; total: number; onClose: () => void; onNextArea: () => void;
   onGenerate: () => void; generateLabel: string; navigate: (to: string) => void; titleId: string;
+  /** Lentes "Semana · Mês · Ano" (História da saúde). `lens === null` = modo "agora" (a área). */
+  lensCtl: LensControl;
 }) => {
   const translate = useTranslate();
   const theme = useTheme();
   const reduced = usePrefersReducedMotion();
   const countId = useId();
+  const { lens, entry: lensEntry, setLens: onLensChange, retry: onLensRetry } = lensCtl;
+  // Modo lente: os cartões vêm do servidor; carregando/erro ocupa 1 cartão de estado.
+  const lensData = lens && lensEntry.status === 'ready' ? lensEntry.data : null;
   const cards = area.story;
-  const count = cards.length;
+  const count = lens ? (lensData ? lensData.cards.length : 1) : cards.length;
+  const lensTitle = lens ? translate(lensTitleKey(lens)) : '';
   const [card, setCard] = useState(0);
   const trackRef = useRef<HTMLDivElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const booted = useRef(false);
   const dark = theme.palette.mode === 'dark';
   const lastCard = card >= count - 1;
-  const isLastArea = index >= total - 1;
+  // Na lente não há "próxima área": o último cartão fecha.
+  const isLastArea = lens != null || index >= total - 1;
 
   // Leva a trilha até o cartão atual: instantâneo na abertura, suave ao navegar (sem animação com reduced-motion).
   useEffect(() => {
@@ -339,7 +341,7 @@ const StoryFrame = ({ area, index, total, onClose, onNextArea, onGenerate, gener
           <CloseOutlinedIcon sx={{ fontSize: 22 }} />
         </IconButton>
         <Box role="progressbar" aria-label={translate('panorama.story.progress')} aria-valuemin={1} aria-valuemax={count} aria-valuenow={card + 1} sx={{ flex: 1, display: 'flex', gap: 0.5 }}>
-          {cards.map((_, i) => (
+          {Array.from({ length: count }, (_, i) => (
             <Box
               key={i}
               aria-hidden
@@ -357,29 +359,56 @@ const StoryFrame = ({ area, index, total, onClose, onNextArea, onGenerate, gener
         </Box>
       </Box>
 
-      {/* Nome da área + de quando é o dado + "área n de N". */}
-      <Box sx={{ px: 2.25, pt: 0.25, pb: 1.25, display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1, rowGap: 0 }}>
-        <Typography component="h2" id={titleId} sx={{ fontFamily: HEAD, fontWeight: 700, fontSize: 17, lineHeight: 1.3 }}>
-          {area.name}
-        </Typography>
-        {(area.whenLead || (area.whenJoin !== 'none' && ageText(area.age, translate))) && (
-          <Typography component="span" sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.3, color: 'text.secondary' }}>
-            {area.whenLead}
-            {area.whenLead && area.whenJoin !== 'none' && ageText(area.age, translate) ? (area.whenJoin === 'dot' ? ' · ' : ' ') : null}
-            {area.whenJoin !== 'none' && <DataAge age={area.age} iso={area.asOf} />}
+      {/* Seletor curto "Semana · Mês · Ano" (História da saúde) — 3 segmentos de 44px, logo no topo.
+          Sem `patientId` (quem não passa a lente) o seletor não aparece e nada muda no modo "agora". */}
+      {lensCtl.enabled && (
+        <Box sx={{ px: 1.25, pt: 1.25 }}>
+          <StoryLensSelector lens={lens} onChange={onLensChange} />
+        </Box>
+      )}
+
+      {lens ? (
+        /* Lente ativa: título da lente + de quando é o período + "Voltar às áreas". */
+        <Box sx={{ px: 2.25, pt: 1, pb: 1.25, display: 'flex', alignItems: 'flex-start', gap: 1 }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography component="h2" id={titleId} sx={{ fontFamily: HEAD, fontWeight: 700, fontSize: 17, lineHeight: 1.3 }}>
+              {lensTitle}
+            </Typography>
+            {lensData && (
+              <Typography component="p" sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.35, color: 'text.secondary', mt: 0.25, overflowWrap: 'break-word' }}>
+                {lensData.period.label}
+              </Typography>
+            )}
+          </Box>
+          <Button onClick={() => onLensChange(null)} sx={{ ...navBtn(true), px: 1.25, fontSize: 13 }}>
+            {translate('panorama.lens.back')}
+          </Button>
+        </Box>
+      ) : (
+        /* Nome da área + de quando é o dado + "área n de N". */
+        <Box sx={{ px: 2.25, pt: lensCtl.enabled ? 1 : 0.25, pb: 1.25, display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', columnGap: 1, rowGap: 0 }}>
+          <Typography component="h2" id={titleId} sx={{ fontFamily: HEAD, fontWeight: 700, fontSize: 17, lineHeight: 1.3 }}>
+            {area.name}
           </Typography>
-        )}
-        <Typography component="span" sx={{ ml: 'auto', fontSize: 13, fontWeight: 800, lineHeight: 1.3, color: (t) => tealText(t.palette.mode) }}>
-          {translate('panorama.story.area_of', { n: index + 1, total })}
-        </Typography>
-      </Box>
+          {(area.whenLead || (area.whenJoin !== 'none' && ageText(area.age, translate))) && (
+            <Typography component="span" sx={{ fontSize: 13, fontWeight: 600, lineHeight: 1.3, color: 'text.secondary' }}>
+              {area.whenLead}
+              {area.whenLead && area.whenJoin !== 'none' && ageText(area.age, translate) ? (area.whenJoin === 'dot' ? ' · ' : ' ') : null}
+              {area.whenJoin !== 'none' && <DataAge age={area.age} iso={area.asOf} />}
+            </Typography>
+          )}
+          <Typography component="span" sx={{ ml: 'auto', fontSize: 13, fontWeight: 800, lineHeight: 1.3, color: (t) => tealText(t.palette.mode) }}>
+            {translate('panorama.story.area_of', { n: index + 1, total })}
+          </Typography>
+        </Box>
+      )}
 
       {/* Trilha: região rolável, focável e rotulada; cartões fora de vista ficam inertes. */}
       <Box
         ref={trackRef}
         role="region"
         tabIndex={0}
-        aria-label={translate('panorama.story.region', { name: area.name, n: card + 1, total: count })}
+        aria-label={lens ? translate('panorama.lens.region', { name: lensTitle, n: card + 1, total: count }) : translate('panorama.story.region', { name: area.name, n: card + 1, total: count })}
         onScroll={onScroll}
         sx={{
           flex: 1, minHeight: 0, display: 'flex',
@@ -388,16 +417,33 @@ const StoryFrame = ({ area, index, total, onClose, onNextArea, onGenerate, gener
           '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2, borderRadius: '20px' },
         }}
       >
-        {cards.map((c, i) => (
-          <Box
-            key={i}
-            inert={i !== card}
-            aria-hidden={i !== card}
-            sx={{ flex: '0 0 100%', minWidth: 0, scrollSnapAlign: 'start', scrollSnapStop: 'always', display: 'flex', px: 1.75, pb: 1 }}
-          >
-            <StoryCardView card={c} area={area} active={i === card} onClose={onClose} onGenerate={onGenerate} generateLabel={generateLabel} navigate={navigate} />
+        {lens && !lensData ? (
+          <Box sx={{ flex: '0 0 100%', minWidth: 0, scrollSnapAlign: 'start', scrollSnapStop: 'always', display: 'flex', px: 1.75, pb: 1 }}>
+            <StoryLensStatus status={lensEntry.status === 'error' ? 'error' : 'loading'} onRetry={onLensRetry} />
           </Box>
-        ))}
+        ) : lensData ? (
+          lensData.cards.map((c, i) => (
+            <Box
+              key={c.id}
+              inert={i !== card}
+              aria-hidden={i !== card}
+              sx={{ flex: '0 0 100%', minWidth: 0, scrollSnapAlign: 'start', scrollSnapStop: 'always', display: 'flex', px: 1.75, pb: 1 }}
+            >
+              <StoryLensCardView card={c} active={i === card} onClose={onClose} navigate={navigate} />
+            </Box>
+          ))
+        ) : (
+          cards.map((c, i) => (
+            <Box
+              key={i}
+              inert={i !== card}
+              aria-hidden={i !== card}
+              sx={{ flex: '0 0 100%', minWidth: 0, scrollSnapAlign: 'start', scrollSnapStop: 'always', display: 'flex', px: 1.75, pb: 1 }}
+            >
+              <StoryCardView card={c} area={area} active={i === card} onClose={onClose} onGenerate={onGenerate} generateLabel={generateLabel} navigate={navigate} />
+            </Box>
+          ))
+        )}
       </Box>
 
       {/* Rodapé: Anterior (fantasma — só o ícone no celular, como no esboço) · "cartão n de N" ·
@@ -432,12 +478,20 @@ const StoryFrame = ({ area, index, total, onClose, onNextArea, onGenerate, gener
  * (fora da tabulação e do leitor de tela); a trilha é focável e rotulada ("Exames — cartão 2 de
  * 4"); o contador é anunciado (aria-live); respeita prefers-reduced-motion; o cartão não tem
  * altura fixa (rola se o texto aumentar).
+ *
+ * Com `patientId`, o topo ganha o seletor "Semana · Mês · Ano" (História da saúde): cada lente é a
+ * mesma trilha de cartões, com o texto vindo do servidor; "Voltar às áreas" retorna ao modo "agora".
  */
-export const StorySheet = ({ tiles, areaIndex, onAreaChange, onClose, onGenerate, generateLabel, navigate }: StorySheetProps) => {
+export const StorySheet = ({ tiles, areaIndex, onAreaChange, onClose, onGenerate, generateLabel, navigate, patientId }: StorySheetProps) => {
   const theme = useTheme();
   const desktop = useMediaQuery(theme.breakpoints.up('md'));
   const titleId = useId();
+  const lensCtl = useStoryLens(patientId ?? null);
+  const { setLens } = lensCtl;
   const open = areaIndex != null && areaIndex >= 0 && areaIndex < tiles.length;
+  // Cada abertura começa no modo "agora": a lente escolhida não vaza para a próxima abertura.
+  // (Resetar no fechar faria o conteúdo trocar durante a animação de saída.)
+  useEffect(() => { if (open) setLens(null); }, [open, setLens]);
 
   // Durante a animação de saída a folha continua montada: guarda a última área aberta para o
   // conteúdo não sumir antes de ela deslizar para fora.
@@ -446,7 +500,8 @@ export const StorySheet = ({ tiles, areaIndex, onAreaChange, onClose, onGenerate
   const last = lastRef.current;
   const frame = last ? (
     <StoryFrame
-      key={last.index}
+      // A lente entra na key: trocar de lente remonta a folha (1º cartão, trilha realinhada).
+      key={`${last.index}:${lensCtl.lens ?? 'area'}`}
       area={last.area}
       index={last.index}
       total={tiles.length}
@@ -456,6 +511,7 @@ export const StorySheet = ({ tiles, areaIndex, onAreaChange, onClose, onGenerate
       generateLabel={generateLabel}
       navigate={navigate}
       titleId={titleId}
+      lensCtl={{ ...lensCtl, enabled: !!patientId }}
     />
   ) : null;
 

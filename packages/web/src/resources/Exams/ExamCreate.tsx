@@ -1261,7 +1261,12 @@ export const ExamCreate = () => {
             sx={{ alignItems: 'flex-start', m: 0 }}
           />
           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
-            Detalhes completos em <MuiLink href="#/termos" target="_blank" rel="noopener">Termos e Política de Privacidade</MuiLink>.
+            {/* Alvo ≥ 44px (painel 03/12: o link media 35px de altura): a área do link cresce para
+                cima e para baixo (margem negativa devolve o espaço à linha — o texto não mexe). */}
+            Detalhes completos em{' '}
+            <MuiLink href="#/termos" target="_blank" rel="noopener" sx={{ display: 'inline-flex', alignItems: 'center', minHeight: 44, my: -1.75, px: 0.25 }}>
+              Termos e Política de Privacidade
+            </MuiLink>.
           </Typography>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2.5 }}>

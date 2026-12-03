@@ -1,9 +1,16 @@
+import { useEffect, useState } from 'react';
 import { Avatar } from '@mui/material';
+import QRCode from 'qrcode';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import PersonAddAlt1Icon from '@mui/icons-material/PersonAddAlt1';
 import InboxOutlinedIcon from '@mui/icons-material/InboxOutlined';
 import CheckCircleOutlinedIcon from '@mui/icons-material/CheckCircleOutlined';
 import ScheduleOutlinedIcon from '@mui/icons-material/ScheduleOutlined';
+import QrCode2OutlinedIcon from '@mui/icons-material/QrCode2Outlined';
+import DownloadOutlinedIcon from '@mui/icons-material/DownloadOutlined';
+import RefreshRoundedIcon from '@mui/icons-material/RefreshRounded';
+import VerifiedUserOutlinedIcon from '@mui/icons-material/VerifiedUserOutlined';
+import { API_URL } from '../../../config';
 import { useReuiThemeSync } from '@/components/reui/useReuiThemeSync';
 import {
   Frame,
@@ -13,6 +20,7 @@ import {
   FramePanel,
 } from '@/components/reui/frame';
 import { Badge as ReuiBadge } from '@/components/reui/badge';
+import { Alert, AlertTitle, AlertDescription } from '@/components/reui/alert';
 import {
   Empty,
   EmptyHeader,
@@ -33,6 +41,156 @@ export interface InviteItem {
   createdAt?: string;
   acceptedAt?: string;
 }
+
+type SnackbarFn = (msg: string, sev: 'success' | 'error') => void;
+
+/**
+ * QR PERMANENTE DO MÉDICO (frente LINK, 03/12/26) — recepciona o paciente sem digitar nada: o QR
+ * aponta para <origem do app>/#/convite-medico/<código>; o paciente escaneia, entra no app e ESCOLHE
+ * o que compartilhar (o código sozinho não libera nada). Só médico com identidade verificada gera.
+ * "Gerar novo código" troca o código — o QR impresso antigo deixa de valer na hora (aviso antes).
+ */
+const DoctorQrCard = ({ onSnackbar }: { onSnackbar: SnackbarFn }) => {
+  const [code, setCode] = useState<{ code: string; url: string } | null>(null);
+  const [state, setState] = useState<'loading' | 'none' | 'ready' | 'forbidden'>('loading');
+  const [qrImg, setQrImg] = useState<string | null>(null);
+  const [confirmNew, setConfirmNew] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const headers = { Authorization: `Bearer ${localStorage.getItem('doctorToken') ?? ''}` };
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`${API_URL}/consult-links/doctor-invite-code`, { headers })
+      .then(async (r) => {
+        if (cancelled) return;
+        if (r.ok) { setCode(await r.json()); setState('ready'); }
+        else setState(r.status === 403 ? 'forbidden' : 'none');
+      })
+      .catch(() => { if (!cancelled) setState('none'); });
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    if (!code) { setQrImg(null); return; }
+    QRCode.toDataURL(code.url, { width: 320, margin: 1, errorCorrectionLevel: 'M' }).then(setQrImg).catch(() => setQrImg(null));
+  }, [code]);
+
+  const generate = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const r = await fetch(`${API_URL}/consult-links/doctor-invite-code`, { method: 'POST', headers });
+      if (r.ok) {
+        setCode(await r.json());
+        setState('ready');
+        setConfirmNew(false);
+        onSnackbar('Novo QR gerado. O anterior parou de valer.', 'success');
+      } else if (r.status === 403) {
+        setState('forbidden');
+      } else {
+        onSnackbar('Não foi possível gerar o QR. Tente de novo.', 'error');
+      }
+    } catch {
+      onSnackbar('Sem conexão. Tente de novo.', 'error');
+    } finally { setBusy(false); }
+  };
+
+  const download = () => {
+    if (!qrImg || !code) return;
+    const a = document.createElement('a');
+    a.href = qrImg;
+    a.download = `qr-consultorio-${code.code}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  const btn = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50';
+  const btnPrimary = `${btn} bg-primary text-primary-foreground shadow-sm hover:opacity-95`;
+  const btnGhost = `${btn} border border-border bg-card text-foreground hover:border-primary/40`;
+
+  return (
+    <Frame id="qr-consultorio">
+      <FrameHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5">
+          <IconTile tone="primary" size="md">
+            <QrCode2OutlinedIcon sx={{ fontSize: 20 }} />
+          </IconTile>
+          <div>
+            <FrameTitle>Seu QR de consultório</FrameTitle>
+            <FrameDescription>O paciente escaneia, entra no app e escolhe o que compartilhar.</FrameDescription>
+          </div>
+        </div>
+        <ReuiBadge variant="primary-light" size="sm">Permanente</ReuiBadge>
+      </FrameHeader>
+      <FramePanel className="space-y-3 p-4">
+        {state === 'loading' && <div className="text-xs text-muted-foreground">Carregando seu QR…</div>}
+
+        {state === 'forbidden' && (
+          <Alert variant="warning" role="status">
+            <VerifiedUserOutlinedIcon sx={{ fontSize: 18 }} />
+            <AlertTitle>Confirme sua identidade para liberar o QR</AlertTitle>
+            <AlertDescription><p className="m-0">O QR de consultório só existe para médico com identidade verificada — é o que garante ao paciente que o convite é seu.</p></AlertDescription>
+          </Alert>
+        )}
+
+        {state === 'none' && (
+          <div className="flex flex-col items-start gap-2">
+            <p className="m-0 text-sm text-muted-foreground">
+              Imprima para a recepção, use na assinatura do WhatsApp ou no rodapé da receita. Cada paciente que escanear entra no app já vinculado a você — só depois do consentimento dele.
+            </p>
+            <button type="button" className={btnPrimary} onClick={generate} disabled={busy}>
+              <QrCode2OutlinedIcon sx={{ fontSize: 16 }} />
+              {busy ? 'Gerando…' : 'Gerar QR de consultório'}
+            </button>
+          </div>
+        )}
+
+        {state === 'ready' && code && (
+          <>
+            <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
+              <div className="shrink-0 rounded-2xl border border-border bg-white p-2">
+                {qrImg ? (
+                  <img src={qrImg} alt={`QR de consultório — código ${code.code}`} width={196} height={196} className="block size-[196px]" />
+                ) : (
+                  <div className="size-[196px] animate-pulse rounded-xl bg-muted" aria-hidden />
+                )}
+              </div>
+              <div className="w-full min-w-0 flex-1 space-y-2">
+                <p className="m-0 text-xs text-muted-foreground break-words">
+                  Aponta para <span className="font-mono text-foreground">{code.url}</span>
+                </p>
+                <CopyableInput value={code.url} onCopied={() => onSnackbar('Link do QR copiado!', 'success')} />
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={btnGhost} onClick={download} disabled={!qrImg}>
+                    <DownloadOutlinedIcon sx={{ fontSize: 16 }} />
+                    Baixar QR
+                  </button>
+                  <button type="button" className={btnGhost} onClick={() => setConfirmNew(true)}>
+                    <RefreshRoundedIcon sx={{ fontSize: 16 }} />
+                    Gerar novo código
+                  </button>
+                </div>
+              </div>
+            </div>
+            {confirmNew && (
+              <Alert variant="warning" role="alertdialog" aria-label="Gerar novo código">
+                <AlertTitle>O código anterior deixa de valer imediatamente</AlertTitle>
+                <AlertDescription>
+                  <p className="m-0">Quem ainda tiver o QR impresso antigo não conseguirá entrar — imprima e troque os cartazes da recepção.</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button type="button" className={btnPrimary} onClick={generate} disabled={busy}>Gerar novo</button>
+                    <button type="button" className={btnGhost} onClick={() => setConfirmNew(false)} disabled={busy}>Cancelar</button>
+                  </div>
+                </AlertDescription>
+              </Alert>
+            )}
+          </>
+        )}
+      </FramePanel>
+    </Frame>
+  );
+};
 
 /** View CONVITES do portal — ReUI Frame + CopyableInput (c-input-group-11). */
 export const PortalInvites = ({
@@ -61,6 +219,9 @@ export const PortalInvites = ({
 
   return (
     <div className={`reui-scope ${themeClass} space-y-4`}>
+      {/* QR PERMANENTE do consultório (frente LINK): entra primeiro — é o convite sem digitar. */}
+      <DoctorQrCard onSnackbar={onSnackbar} />
+
       {/* Header + KPI Rail */}
       <Frame>
         <FrameHeader className="flex flex-row items-center justify-between gap-2">

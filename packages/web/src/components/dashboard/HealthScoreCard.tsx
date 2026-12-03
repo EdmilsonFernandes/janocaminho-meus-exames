@@ -6,15 +6,20 @@ import FavoriteIcon from '@mui/icons-material/Favorite';
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import { useEffect, useState } from 'react';
 import { DrExame } from '../DrExame';
+import { healthScoreMood, type HealthScoreCounts, type HealthScoreTone } from '@meus-exames/shared';
 
 // Componente mais importante do app. Gauge SEMICIRCULAR (meio-arco) em SVG + info LADO A LADO
 // (compacto, sem quebrar — preenche a largura do card, igual à referência).
 const scoreColor = (s: number) => (s >= 80 ? '#059669' : s >= 60 ? '#f59e0b' : '#ef4444');
 // Veredito em linguagem simples — o HERÓI do card. Leigo entende "Em boa forma", não "76".
-const verdictFor = (s: number) =>
-  s >= 80 ? { emoji: '🌟', text: 'Excepcional', color: '#059669' }
-  : s >= 60 ? { emoji: '👍', text: 'Em boa forma', color: '#f59e0b' }
-  : { emoji: '⚠️', text: 'Precisa de atenção', color: '#ef4444' };
+// MESMA função do Herói da Home (placar honesto, 03/12/26): com valor importante/urgente em aberto,
+// o rótulo nunca diz "ótimo". Sem a quebra por prioridade, qualquer valor fora da faixa conta como
+// "moderada" (tom no máximo info) — nunca "Excepcional" por omissão.
+const TONE_COLOR: Record<HealthScoreTone, string> = { success: '#059669', info: '#0f766e', warning: '#d97706', critical: '#dc2626' };
+const verdictFor = (s: number, priorityCounts?: Partial<HealthScoreCounts> | null, abnormalCount = 0) => {
+  const mood = healthScoreMood(s, priorityCounts ?? { importante: 0, moderada: abnormalCount > 0 ? abnormalCount : 0, leve: 0, urgent: 0 });
+  return { text: mood.label, color: TONE_COLOR[mood.tone], tone: mood.tone, locked: mood.locked };
+};
 const descFor = (s: number, n: number) =>
   s >= 80 ? 'A maioria dos seus valores está dentro da faixa.'
   : s >= 60 ? 'Alguns valores merecem atenção — comente com seu médico.'
@@ -55,7 +60,11 @@ const Gauge = ({ value, color }: { value: number; color: string }) => {
   );
 };
 
-export const HealthScoreCard = ({ loaded, score, abnormalCount, markerCount, onDetails }: { loaded: boolean; score: number | null; abnormalCount: number; markerCount?: number; onDetails: () => void }) => {
+export const HealthScoreCard = ({ loaded, score, abnormalCount, markerCount, priorityCounts, onDetails }: {
+  loaded: boolean; score: number | null; abnormalCount: number; markerCount?: number; onDetails: () => void;
+  /** Quebra por prioridade do resumo de saúde (byPriority) + urgência — dá a trava exata do rótulo. */
+  priorityCounts?: Partial<HealthScoreCounts> | null;
+}) => {
   // Score counter animation (0→score no mount) — sensação premium
   const [displayScore, setDisplayScore] = useState(0);
   const [help, setHelp] = useState<HTMLElement | null>(null); // balão "o que é o score?"
@@ -105,7 +114,7 @@ export const HealthScoreCard = ({ loaded, score, abnormalCount, markerCount, onD
     );
   }
   const color = scoreColor(score);
-  const verdict = verdictFor(score);
+  const verdict = verdictFor(score, priorityCounts, abnormalCount);
   return (
     <AppCard kind="tinted" tone="primary" glow={color} sx={{ mt: 3, position: 'relative', transition: 'box-shadow .5s ease' }}>
       <FavoriteIcon sx={{ position: 'absolute', right: -18, top: -14, fontSize: 150, color: 'primary.main', opacity: 0.05, pointerEvents: 'none', transform: 'rotate(-12deg)' }} />
@@ -126,7 +135,7 @@ export const HealthScoreCard = ({ loaded, score, abnormalCount, markerCount, onD
             </Box>
           </Box>
           <Box sx={{ flex: '1 1 0', minWidth: 0 }}>
-            <Typography sx={{ fontWeight: 800, fontSize: { xs: 17, sm: 20 }, lineHeight: 1.15, color: verdict.color, fontFamily: '"Poppins",sans-serif' }}>{verdict.emoji} {verdict.text}</Typography>
+            <Typography sx={{ fontWeight: 800, fontSize: { xs: 17, sm: 20 }, lineHeight: 1.15, color: verdict.color, fontFamily: '"Poppins",sans-serif' }}>{verdict.text}</Typography>
             <Typography variant="body2" sx={{ mt: 0.5, color: 'text.primary', fontSize: { xs: 12.5, sm: 13.5 }, lineHeight: 1.4 }}>{descFor(score, abnormalCount)}</Typography>
           </Box>
         </Stack>

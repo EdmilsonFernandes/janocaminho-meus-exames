@@ -5,11 +5,20 @@
  * outras funções ficam três toques abaixo, em "Mais › Rotina de saúde". Aqui a função certa
  * vai até a pessoa, escolhida pelo que a conta JÁ TEM — nunca por palpite.
  *
- * Regras: no máximo 2 cartões; cartão dispensado não volta por 30 dias; sem nenhuma pista,
- * um só cartão com a função mais aberta pelas outras contas (Tendências).
+ * Regras: no máximo 2 cartões (3 quando entra um item de urgência do servidor, ex.: reteste
+ * vencido); cartão dispensado não volta por 30 dias; sem nenhuma pista, um só cartão com a
+ * função mais aberta pelas outras contas (Tendências).
+ *
+ * Duas fontes, uma lista: os cartões do APP (mais específicos — próxima dose, peso da caneta,
+ * alimentação pelo exame) vêm primeiro; depois entram os itens que o SERVIDOR calculou
+ * (GET /api/preferences/home → forYou: remédios, família, reteste, diário, panorama, objetivo do
+ * quiz, uso real) que não repitam o assunto dos anteriores.
  */
 
-export type ForYouId = 'caneta-dose' | 'caneta-peso' | 'alimentacao' | 'perguntas' | 'radar' | 'tendencias';
+import type { ServerForYouItem } from './homePrefs';
+
+/** `srv:<chave do servidor>` = cartão vindo do ranking do servidor. */
+export type ForYouId = 'caneta-dose' | 'caneta-peso' | 'alimentacao' | 'perguntas' | 'radar' | 'tendencias' | `srv:${string}`;
 
 export interface ForYouCard {
   id: ForYouId;
@@ -20,6 +29,8 @@ export interface ForYouCard {
   tone: 'teal' | 'copper';
   /** Barrinha de estoque (só no cartão da dose). */
   stock?: { left: number; total: number };
+  /** Só nos cartões do servidor: a chave dispensável e se é urgente (saúde primeiro). */
+  fromServer?: { key: string; urgency: 'high' | 'normal' };
 }
 
 export interface ForYouContext {
@@ -37,11 +48,35 @@ export interface ForYouContext {
 
 export const FOR_YOU_SNOOZE_MS = 30 * 86_400_000;
 export const FOR_YOU_MAX = 2;
+/** Com um item de urgência do servidor na lista, cabe um terceiro cartão. */
+export const FOR_YOU_MAX_WITH_URGENCY = 3;
 const num = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 const kg = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-/** Ordem de prioridade: tratamento → exame alterado → hormônio → sem pista. */
-export function pickForYou(ctx: ForYouContext, dismissed: Partial<Record<ForYouId, number>> = {}, now = Date.now()): ForYouCard[] {
+/** Item do servidor que fala do MESMO assunto que um cartão do app (a rota pode ser outra). */
+const SERVER_SAME_SUBJECT: Readonly<Record<string, readonly ForYouId[]>> = {
+  'canetas-doses': ['caneta-dose', 'caneta-peso'],
+  alterados: ['alimentacao', 'perguntas'],
+  'radar-hormonal': ['radar'],
+};
+
+const toServerCard = (item: ServerForYouItem): ForYouCard => ({
+  id: `srv:${item.key}` as ForYouId,
+  title: item.title,
+  text: [item.reason, item.badge].filter(Boolean).join(' · '),
+  to: item.route,
+  tone: 'teal',
+  fromServer: { key: item.key, urgency: item.urgency },
+});
+
+/** Ordem de prioridade: tratamento → exame alterado → hormônio → sem pista. Os cartões do app
+ *  vêm primeiro; os do servidor entram depois, sem repetir assunto. */
+export function pickForYou(
+  ctx: ForYouContext,
+  dismissed: Partial<Record<ForYouId, number>> = {},
+  now = Date.now(),
+  serverItems: readonly ServerForYouItem[] = [],
+): ForYouCard[] {
   const all: ForYouCard[] = [];
   const t = ctx.treatment;
   if (t) {
@@ -69,10 +104,33 @@ export function pickForYou(ctx: ForYouContext, dismissed: Partial<Record<ForYouI
   if (ctx.hormone) all.push({ id: 'radar', tone: 'teal', to: '/radar-hormonal', title: 'Seu hormônio entre as aplicações', text: 'Veja o pico e o vale e em que ponto da curva você colheu o exame.' });
 
   const live = (c: ForYouCard) => !(dismissed[c.id] && now - dismissed[c.id]! < FOR_YOU_SNOOZE_MS);
-  const chosen = all.filter(live).slice(0, FOR_YOU_MAX);
+  const own = all.filter(live);
+
+  // Itens do servidor: já vêm ordenados (urgente primeiro) e sem os dispensados no servidor;
+  // aqui só sai o que repete o assunto de um cartão do app, o dispensado neste aparelho e a
+  // chave repetida.
+  const seenKeys = new Set<string>();
+  const ownRoutes = new Set(own.map((c) => c.to));
+  const fromServer: ForYouCard[] = [];
+  for (const item of serverItems) {
+    const card = toServerCard(item);
+    if (seenKeys.has(item.key) || !live(card)) continue;
+    const sameSubject = own.some((c) => c.to === item.route || (SERVER_SAME_SUBJECT[item.key] ?? []).includes(c.id));
+    if (sameSubject) continue;
+    seenKeys.add(item.key);
+    fromServer.push(card);
+  }
+
+  // Os cartões do app ocupam até 2 vagas (como na main); as vagas que sobram vão aos do servidor —
+  // e com urgência do servidor abre uma 3ª. Urgente vai primeiro na fila do servidor.
+  const ownTop = own.slice(0, FOR_YOU_MAX);
+  const urgent = fromServer.some((c) => c.fromServer?.urgency === 'high');
+  const serverQueue = [...fromServer.filter((c) => c.fromServer?.urgency === 'high'), ...fromServer.filter((c) => c.fromServer?.urgency !== 'high')];
+  const room = (urgent ? FOR_YOU_MAX_WITH_URGENCY : FOR_YOU_MAX) - ownTop.length;
+  const chosen = [...ownTop, ...(room > 0 ? serverQueue.slice(0, room) : [])];
   if (chosen.length) {
     // dois cartões seguidos nunca com o mesmo tom
-    if (chosen.length === 2 && chosen[0].tone === chosen[1].tone) chosen[1] = { ...chosen[1], tone: chosen[0].tone === 'teal' ? 'copper' : 'teal' };
+    for (let i = 1; i < chosen.length; i++) if (chosen[i].tone === chosen[i - 1].tone) chosen[i] = { ...chosen[i], tone: chosen[i - 1].tone === 'teal' ? 'copper' : 'teal' };
     return chosen;
   }
   // sem pista (ou tudo dispensado): a função mais aberta depois dos exames — só para quem já tem exame

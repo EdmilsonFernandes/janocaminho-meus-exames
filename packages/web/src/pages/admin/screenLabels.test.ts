@@ -61,9 +61,10 @@ describe('"ninguém abriu" e onde a tela fica (30/11)', () => {
     const one = groups.find((g) => g.key === 'one');
     expect(two?.items.map((i) => i.path)).toContain('/medicamentos');
     expect(two?.items.find((i) => i.path === '/medicamentos')?.where).toContain('Rotina de saúde');
-    expect(one?.items.map((i) => i.path)).toEqual(expect.arrayContaining(['/faq', '/relatorio', '/alterados']));
+    expect(one?.items.map((i) => i.path)).toEqual(expect.arrayContaining(['/faq', '/relatorio', '/alterados', '/suporte']));
     expect(one?.items.map((i) => i.path)).not.toContain('/familia'); // foi aberta
-    expect(groups.find((g) => g.key === 'none')?.items.map((i) => i.path)).toEqual(['/suporte']);
+    // (03/12) "Falar com o suporte" ganhou entrada no menu → nenhuma tela do paciente fica sem caminho
+    expect(groups.find((g) => g.key === 'none')?.items.map((i) => i.path) ?? []).not.toContain('/suporte');
     // cada tela sem abertura aparece uma única vez, em um só grupo
     const all = groups.flatMap((g) => g.items.map((i) => i.path));
     expect(new Set(all).size).toBe(all.length);

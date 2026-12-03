@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Box, Card, CardContent, Typography, Button, TextField, CircularProgress, Stack, Chip, Avatar, Autocomplete, IconButton, Alert, Divider, Switch, Checkbox, FormControlLabel, MenuItem, Menu as MuiMenu, Dialog, DialogTitle, DialogContent, DialogActions, InputAdornment } from '@mui/material';
+import { Box, Card, CardContent, Typography, Button, TextField, CircularProgress, Stack, Chip, Avatar, Autocomplete, IconButton, Alert, Divider, Switch, Checkbox, FormControlLabel, MenuItem, Menu as MuiMenu, Dialog, DialogTitle, DialogContent, DialogActions, InputAdornment, ButtonBase } from '@mui/material';
 import { useNotify, useTranslate } from 'react-admin';
 import { API_URL, token, doctorPhotoUrl } from '../config';
 import { bumpCredits } from '../utils/credits-events';
@@ -58,48 +58,56 @@ const fixSpecialty = (s?: string) => {
   return s;
 };
 
-/** Toggle card de escopo — Pílula visual interativa em tom esmeralda. */
+/** Fundo da pílula de permissão por estado/tema (ativo = acesso liberado). `hover` = tom de passar o dedo. */
+const scopeChipBg = (mode: string, active: boolean, hover = false): string => (active
+  ? (mode === 'dark' ? (hover ? 'rgba(52,211,153,0.26)' : 'rgba(52,211,153,0.16)') : (hover ? 'rgba(5,150,105,0.22)' : 'rgba(5,150,105,0.12)'))
+  : (mode === 'dark' ? (hover ? 'rgba(255,255,255,0.14)' : 'rgba(255,255,255,0.08)') : (hover ? 'rgba(0,0,0,0.08)' : 'rgba(0,0,0,0.04)')));
+
+/** Toggle card de escopo — Pílula visual interativa em tom esmeralda.
+ *  ALVO ≥ 44px (painel 03/12, TOUCH): a pílula media 28px — alternar PERMISSÃO de acesso com esse alvo
+ *  arrisca toque errado (o `::before` invisível de antes não contava como alvo no DOM). Agora o BOTÃO de
+ *  verdade tem 44px (ButtonBase) e a pílula de 28px é só o visual dentro dele. */
 const ScopeToggle = ({ scopeKey, active, onToggle, compact }: { scopeKey: string; active: boolean; onToggle: (k: string) => void; compact?: boolean }) => {
   const meta = SCOPE_META.find((s) => s.key === scopeKey)!;
   return (
-    <Chip
-      size="small"
+    <ButtonBase
+      component="button"
+      disableRipple
       onClick={(e) => { e.stopPropagation(); onToggle(scopeKey); }}
-      {...chipA11y(active)}
+      aria-pressed={active}
       aria-label={`${meta.label}: ${active ? 'acesso ativo' : 'sem acesso'} — alternar`}
-      label={
-        <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
-          <span>{meta.icon}</span>
-          <span>{compact ? meta.short : meta.label}</span>
-        </Box>
-      }
       sx={{
-        height: 28,
-        fontSize: 12,
-        fontWeight: 700,
-        cursor: 'pointer',
-        borderRadius: '999px',
-        // Alvo de toque ~44px sem mudar o visual (auditoria 29/10: alternar PERMISSÃO
-        // com alvo de 28px arrisca toque errado): a pílula ganha área invisível vertical.
-        position: 'relative',
-        '&::before': { content: '""', position: 'absolute', top: -8, bottom: -8, left: 0, right: 0, borderRadius: '999px' },
-        // AUD-012: cores por TEMA — os rgba pretos fixos deixavam a pílula de
-        // permissão invisível no dark (controle de privacidade que some é risco real).
-        bgcolor: (t) => (active
-          ? (t.palette.mode === 'dark' ? 'rgba(52,211,153,0.16)' : 'rgba(5,150,105,0.12)')
-          : (t.palette.mode === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.04)')),
-        color: (t) => (active ? (t.palette.mode === 'dark' ? '#34d399' : '#047857') : t.palette.text.secondary),
-        border: (t) => `1px solid ${active
-          ? (t.palette.mode === 'dark' ? 'rgba(52,211,153,0.45)' : 'rgba(5,150,105,0.3)')
-          : (t.palette.mode === 'dark' ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.08)')}`,
-        '&:hover': {
-          bgcolor: (t) => (active
-            ? (t.palette.mode === 'dark' ? 'rgba(52,211,153,0.26)' : 'rgba(5,150,105,0.22)')
-            : (t.palette.mode === 'dark' ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.08)')),
-        },
-        transition: 'all 0.15s ease',
+        minHeight: 44, minWidth: 44, px: 0, py: 0, flexShrink: 0, cursor: 'pointer', borderRadius: '999px',
+        '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+        '& .MuiChip-root': { pointerEvents: 'none' },
+        '&:hover .MuiChip-root': { bgcolor: (t) => scopeChipBg(t.palette.mode, active, true) },
       }}
-    />
+    >
+      <Chip
+        component="span"
+        size="small"
+        label={
+          <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+            <span>{meta.icon}</span>
+            <span>{compact ? meta.short : meta.label}</span>
+          </Box>
+        }
+        sx={{
+          height: 28,
+          fontSize: 12,
+          fontWeight: 700,
+          borderRadius: '999px',
+          // AUD-012: cores por TEMA — os rgba pretos fixos deixavam a pílula de
+          // permissão invisível no dark (controle de privacidade que some é risco real).
+          bgcolor: (t) => scopeChipBg(t.palette.mode, active),
+          color: (t) => (active ? (t.palette.mode === 'dark' ? '#34d399' : '#047857') : t.palette.text.secondary),
+          border: (t) => `1px solid ${active
+            ? (t.palette.mode === 'dark' ? 'rgba(52,211,153,0.45)' : 'rgba(5,150,105,0.3)')
+            : (t.palette.mode === 'dark' ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.08)')}`,
+          transition: 'all 0.15s ease',
+        }}
+      />
+    </ButtonBase>
   );
 };
 
@@ -587,10 +595,12 @@ export const MedicosPage = () => {
                 : 'Sala de vídeo, agendamento e histórico de consultas'}
             </span>
           </div>
+          {/* Alvo ≥ 44px (painel 03/12: 35px): o botão cresce para dentro do respiro do rodapé
+              (margem negativa) — a linha continua com a mesma altura. */}
           <button
             type="button"
             onClick={() => { hapticLight(); navigate('/consultas'); }}
-            className="shrink-0 cursor-pointer border-0 bg-transparent px-1 py-2 text-[13px] font-extrabold text-primary hover:underline"
+            className="-my-1.5 inline-flex min-h-11 shrink-0 cursor-pointer items-center border-0 bg-transparent px-1 text-[13px] font-extrabold text-primary hover:underline"
           >
             Ver consultas ({teleconsultas.length}) →
           </button>
@@ -744,11 +754,12 @@ export const MedicosPage = () => {
                         );
                       })()}
 
-                      {/* Scope toggles em pilulas limpas */}
-                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', mb: 0.5 }}>
+                      {/* Scope toggles em pilulas limpas (cada pílula é um alvo de 44px; rowGap menor
+                          compensa a área invisível para o ritmo visual entre linhas ficar igual) */}
+                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 700, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.5, display: 'block', mb: 0.25 }}>
                         O que este médico pode ver — toque para alternar
                       </Typography>
-                      <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ rowGap: 1.5 }}>
+                      <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ rowGap: 0.25 }}>
                         {SCOPE_META.map((sm) => (
                           <ScopeToggle
                             key={sm.key}
@@ -1028,8 +1039,8 @@ export const MedicosPage = () => {
               {CONVENIOS.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
             </TextField>
             <Box>
-              <Typography variant="caption" sx={{ fontWeight: 800, display: 'block', mb: 1, color: (t) => tealText(t.palette.mode) }}>O que ele pode ver:</Typography>
-              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+              <Typography variant="caption" sx={{ fontWeight: 800, display: 'block', mb: 0.75, color: (t) => tealText(t.palette.mode) }}>O que ele pode ver:</Typography>
+              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ rowGap: 0.5 }}>
                 {SCOPE_META.map((sm) => (
                   <ScopeToggle key={sm.key} scopeKey={sm.key} active={scopes.includes(sm.key)} onToggle={toggleScope} />
                 ))}

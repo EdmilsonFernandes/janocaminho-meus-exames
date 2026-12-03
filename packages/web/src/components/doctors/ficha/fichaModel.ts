@@ -83,6 +83,9 @@ export const parseAllergy = (raw?: string | null): { has: boolean; text: string 
 export const bmi = (weightKg?: number | null, heightCm?: number | null): number | null =>
   weightKg && heightCm && heightCm > 80 ? weightKg / ((heightCm / 100) ** 2) : null;
 
+/** Ausência de informação ≠ ausência de alergia: o chip da Ficha nunca diz "sem alergia". */
+export const ALLERGY_UNREPORTED = 'Alergias não informadas — confirmar';
+
 /* ── TFGe (CKD-EPI 2021, sem coeficiente de raça) ──────────────────────────────── */
 
 export const egfrCkdEpi2021 = (creatinineMgDl: number | null | undefined, age: number | null | undefined, sex: Sex): number | null => {
@@ -93,6 +96,59 @@ export const egfrCkdEpi2021 = (creatinineMgDl: number | null | undefined, age: n
   const r = creatinineMgDl / k;
   const v = 142 * Math.min(r, 1) ** a * Math.max(r, 1) ** -1.2 * 0.9938 ** age * (female ? 1.012 : 1);
   return Math.round(v);
+};
+
+/** Creatinina em mg/dL (unidade da fórmula). Laboratório brasileiro reporta mg/dL; µmol/L (SI) é
+ *  convertido. Unidade ausente = mg/dL (padrão nacional). Outra unidade → null: não chuta escala. */
+export const creatinineMgDl = (value: number | null | undefined, unit?: string | null): number | null => {
+  if (value == null || !Number.isFinite(value) || value <= 0) return null;
+  const u = (unit || '').toLowerCase().replace(/\s+/g, '');
+  if (!u || /mg\/?dl/.test(u)) return value;
+  if (/(µ|μ|u)mol\/?l/.test(u)) return value / 88.4;
+  return null;
+};
+
+export interface CreatinineInput { valueNumeric?: number | null; unit?: string | null; performedAt?: string | null }
+export type EgfrInfo =
+  | { status: 'ok'; value: number; creatMgDl: number }
+  | { status: 'low'; value: number; creatMgDl: number }
+  | { status: 'not_calculable'; value: null; reason: string };
+
+/** TFGe para TODA creatinina (normal ou alterada): creatinina "normal" de laboratório em idoso já
+ *  dá TFGe < 60 (DRC 3a mínima pelo KDIGO). `< 60` = 'low' (destaque âmbar, nunca vermelho).
+ *  Sem creatinina → null (nada a mostrar). Sem data de nascimento/sexo no cadastro, menor de 18
+ *  ou unidade desconhecida → 'not_calculable' com o motivo — o app nunca inventa número. */
+export const egfrInfo = (creat?: CreatinineInput | null, age?: number | null, sex?: Sex): EgfrInfo | null => {
+  if (!creat || creat.valueNumeric == null) return null;
+  const creatMgDl = creatinineMgDl(creat.valueNumeric, creat.unit);
+  if (creatMgDl == null) return { status: 'not_calculable', value: null, reason: `unidade da creatinina (${creat.unit?.trim() || 'não informada'}) não reconhecida` };
+  const value = egfrCkdEpi2021(creatMgDl, age, sex);
+  if (value == null) {
+    const reason = age == null ? 'cadastro do paciente sem data de nascimento' : age < 18 ? 'a fórmula vale para adultos (18+)' : 'cadastro do paciente sem sexo';
+    return { status: 'not_calculable', value: null, reason };
+  }
+  return value < 60 ? { status: 'low', value, creatMgDl } : { status: 'ok', value, creatMgDl };
+};
+
+/* ── mudanças: o que pede atenção × o que melhorou ─────────────────────────────── */
+
+export interface ChangeRow {
+  name: string; nameCanonical?: string | null; direction?: string | null;
+  prev?: number | null; prevText?: string | null; last?: number | null; lastText?: string | null;
+  unit?: string | null; examId?: string | null; performedAt?: string | null;
+}
+export const isImprovement = (direction?: string | null): boolean => direction === 'melhorou' || direction === 'normalizou';
+
+/** "Desde a sua última anotação" em dois grupos. A vitória do tratamento (LDL que normalizou) não
+ *  pode sumir entre as pioras — e o que melhorou mas segue fora da faixa fica em `attention`
+ *  (continua sendo achado atual), sem repetir em `improved`. */
+export const groupChanges = (topIssues?: ChangeRow[] | null, improved?: ChangeRow[] | null): { attention: ChangeRow[]; improved: ChangeRow[] } => {
+  const hasValue = (c: ChangeRow) => c?.last != null || c?.lastText != null;
+  const key = (c: ChangeRow) => norm(String(c?.nameCanonical || c?.name || ''));
+  const better = (improved ?? []).filter((c) => hasValue(c));
+  const betterKeys = new Set(better.map(key));
+  const attention = (topIssues ?? []).filter((c) => hasValue(c) && !betterKeys.has(key(c)));
+  return { attention, improved: better };
 };
 
 /* ── eixos clínicos ────────────────────────────────────────────────────────────── */
@@ -199,8 +255,12 @@ export interface SummaryInput {
   safety?: SafetyLine[];
   changes?: { name: string; prev: number | null; last: number | null; unit?: string | null }[];
   changesSince?: string | null;
+  /** O que melhorou/normalizou no mesmo período (03/12/26) — linha "Melhorou:" no resumo. */
+  improved?: { name: string; prev: number | null; last: number | null; unit?: string | null }[];
   abnormalNow?: MarkerNow[];
   egfr?: number | null;
+  /** Data da creatinina que gerou a TFGe — todo dado de saúde diz de quando é. */
+  egfrAt?: string | null;
   bp?: ReturnType<typeof bpSummary>;
   weightKg?: number | null; bmi?: number | null; weightDelta?: number | null;
   pending?: string[];
@@ -211,16 +271,46 @@ export const buildCopySummary = (s: SummaryInput): string => {
   const sexL = s.sex === 'male' ? 'M' : s.sex === 'female' ? 'F' : '';
   L.push([s.name, s.age != null ? `${s.age}a` : '', sexL, s.convenio || ''].filter(Boolean).join(', ') + '.');
   if (s.conditions?.length) L.push(`Condições: ${s.conditions.join(', ')}.`);
-  L.push(`Alergias: ${s.allergy ? s.allergy : 'nenhuma informada pelo paciente'}.`);
+  L.push(`Alergias: ${s.allergy ? s.allergy : 'não informadas pelo paciente (confirmar)'}.`);
   if (s.meds?.length) L.push(`Medicações em uso: ${s.meds.map((m) => [m.name, m.frequency].filter(Boolean).join(' ')).join('; ')}.`);
   for (const x of s.safety ?? []) L.push(`${x.level === 'red' ? 'Atenção' : 'Obs.'}: ${x.title}.`);
   if (s.changes?.length) L.push(`${s.changesSince ? `Desde ${fmtDate(s.changesSince)}` : 'Últimos exames'}: ${s.changes.map((c) => `${niceName(c.name)} ${fmtNum(c.prev)}→${fmtNum(c.last)}${c.unit ? ' ' + c.unit : ''}`).join('; ')}.`);
+  if (s.improved?.length) L.push(`Melhorou: ${s.improved.map((c) => `${niceName(c.name)} ${fmtNum(c.prev)}→${fmtNum(c.last)}${c.unit ? ' ' + c.unit : ''}`).join('; ')}.`);
   const extra = (s.abnormalNow ?? []).filter((m) => !(s.changes ?? []).some((c) => norm(niceName(c.name)) === norm(niceName(m.name))));
   if (extra.length) L.push(`Fora da faixa: ${extra.map((m) => `${niceName(m.name)} ${m.value != null ? fmtNum(m.value) : m.valueText ?? ''}${m.unit ? ' ' + m.unit : ''}${m.at ? ` (${fmtDate(m.at)})` : ''}`).join('; ')}.`);
-  if (s.egfr != null) L.push(`TFGe ${s.egfr} mL/min/1,73m² (CKD-EPI 2021).`);
+  if (s.egfr != null) L.push(`TFGe ${s.egfr} mL/min/1,73m² (CKD-EPI 2021${s.egfrAt ? `, creatinina de ${fmtDate(s.egfrAt)}` : ''}).`);
   if (s.bp) L.push(`PA domiciliar: média ${s.bp.systolic}/${s.bp.diastolic} mmHg (${s.bp.n} medidas${s.bp.above ? `, ${s.bp.above} ≥135/85` : ''}).`);
   if (s.weightKg) L.push(`Peso ${fmtNum(s.weightKg)} kg${s.bmi ? ` (IMC ${fmtNum(s.bmi)})` : ''}${s.weightDelta ? `, ${s.weightDelta > 0 ? '+' : ''}${fmtNum(s.weightDelta)} kg` : ''}.`);
   if (s.pending?.length) L.push(`A pedir: ${s.pending.join(', ')}.`);
   L.push('Fonte: dados compartilhados pelo paciente no Dr. Exame (valores extraídos de laudo — conferir o original).');
   return L.join('\n');
+};
+
+/* ── rascunho de IA (co-piloto SOAP / plano) ───────────────────────────────────── */
+
+/** Marca da Res. CFM 2.454/2026 (art. 4º, V: registrar no prontuário o uso de IA como apoio).
+ *  Mesma string do servidor (`utils/aiFooter.ts`) — os dois lados reconhecem o carimbo um do outro. */
+export const AI_DISCLOSURE_MARK = 'Res. CFM 2.454/2026';
+
+/** Aviso fixo acima de qualquer rascunho de IA: é rascunho, o médico revisa, a conduta é dele. */
+export const AI_DRAFT_NOTICE = 'Rascunho gerado por IA a partir dos dados compartilhados pelo paciente. Revise e edite antes de usar: a avaliação e a conduta são exclusivamente do médico (Res. CFM 2.454/2026).';
+
+const AI_FOOTER =
+  '\n\n---\n' +
+  '> 📋 Documento elaborado com apoio de ferramenta de IA (Dr. Exame), revisado e validado ' +
+  `pelo médico responsável (${AI_DISCLOSURE_MARK}). A decisão clínica é do médico.`;
+
+/** Garante o carimbo no texto que vai para o prontuário (Copiar / Salvar na anotação). Idempotente.
+ *  O servidor já carimba o SOAP; o plano de acompanhamento ainda não — por isso o lado do app. */
+export const ensureAiFooter = (text: string): string =>
+  !text.trim() || text.includes(AI_DISCLOSURE_MARK) ? text : text.trimEnd() + AI_FOOTER;
+
+/** Erro da geração em linguagem do médico: cota do plano grátis (402), permissão, sem exames, rede. */
+export const draftErrorMessage = (status: number, body?: { message?: string; error?: string } | null): string => {
+  if (status === 402) return `${body?.message ?? 'Você usou suas gerações grátis deste mês.'} Para continuar, assine o Dr. Exame Pro no painel lateral — SOAP e planos ilimitados.`;
+  if (status === 403) return 'Sem permissão para este paciente — o compartilhamento pode ter expirado.';
+  if (status === 409) return body?.message ?? 'Gere a leitura de risco do paciente antes de pedir o plano de acompanhamento.';
+  if (status === 400) return body?.message ?? 'Sem dados suficientes para gerar o rascunho agora.';
+  if (status === 404) return 'Paciente não encontrado.';
+  return 'Não foi possível gerar agora. Tente de novo em instantes.';
 };

@@ -1,5 +1,41 @@
 import { describe, it, expect } from 'vitest';
-import { groupOpen, menuScrollFor } from './menuPosition';
+import { PRIMARY_TAB_ROUTES, groupOpen, menuScrollFor, primaryTabFor, routeMatches } from './menuPosition';
+
+describe('primaryTabFor — aba acesa na barra inferior (regra inversa do "Mais")', () => {
+  it('as 4 abas primárias acendem na sua tela (e em sub-rotas delas)', () => {
+    expect(primaryTabFor('/')).toBe('home');
+    expect(primaryTabFor('/exams')).toBe('exams');
+    expect(primaryTabFor('/exams/create')).toBe('exams');
+    expect(primaryTabFor('/exams/abc/show')).toBe('exams');
+    expect(primaryTabFor('/chat')).toBe('chat');
+    expect(primaryTabFor('/lembretes')).toBe('reminders');
+  });
+
+  it('QUALQUER outra tela devolve null → é o "Mais" que acende (nunca a barra toda apagada)', () => {
+    // as 12 que a lista antiga SECONDARY_ROUTES esquecia:
+    for (const p of ['/diario', '/saude-mental', '/alimentacao', '/sinais', '/radar-hormonal', '/canetas-doses', '/carteira', '/indique', '/encontrar', '/faq', '/notificacoes', '/api']) {
+      expect(primaryTabFor(p), p).toBeNull();
+    }
+    // e as que já contavam como secundárias:
+    for (const p of ['/consultas', '/alterados', '/evolucao', '/tendencias', '/linha-do-tempo', '/relatorio', '/medicoes', '/composicao', '/medicamentos', '/vacinas', '/emergencia', '/conquistas', '/familia', '/patients', '/medicos', '/perguntas', '/despesas', '/perfil', '/seguranca', '/privacidade', '/planos', '/suporte', '/admin', '/tela-que-nao-existe']) {
+      expect(primaryTabFor(p), p).toBeNull();
+    }
+  });
+
+  it('"/" casa só exato: "/x" não é a Home', () => {
+    expect(routeMatches('/', '/')).toBe(true);
+    expect(routeMatches('/', '/exams')).toBe(false);
+    expect(primaryTabFor('/x')).toBeNull();
+  });
+
+  it('as rotas primárias não são prefixo umas das outras (senão a ordem decidiria)', () => {
+    const list = [...PRIMARY_TAB_ROUTES];
+    expect(list).toEqual(['/', '/exams', '/chat', '/lembretes']);
+    for (const a of list) for (const b of list) {
+      if (a !== b && a !== '/') expect(b.startsWith(a), `${a} × ${b}`).toBe(false);
+    }
+  });
+});
 
 describe('menuScrollFor — o menu abre ancorado na tela atual', () => {
   const view = { viewHeight: 600, contentHeight: 1400, itemHeight: 40 };

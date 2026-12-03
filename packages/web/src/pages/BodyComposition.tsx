@@ -17,7 +17,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useNotify } from 'react-admin';
-import { Activity, ArrowDownRight, ArrowUpRight, ChartLine, ChevronDown, ChevronLeft, ChevronRight, History, Minus, Pause, Play, Plus, RotateCw, Scale, Trash2, TriangleAlert } from 'lucide-react';
+import { Activity, ArrowDownRight, ArrowUpRight, ChartLine, ChevronDown, ChevronLeft, ChevronRight, Dumbbell, History, Minus, Pause, Play, Plus, RotateCw, Scale, Trash2, TriangleAlert } from 'lucide-react';
 import { cn } from 'cn';
 import { API_URL, token } from '../config';
 import { useSelectedPatient } from '../patient-context';
@@ -48,6 +48,7 @@ import { CountUp } from '../components/motion/CountUp';
 import { GlassGlow } from '../components/motion/GlassGlow';
 import { TrendPlot, TrendTiles } from '@/components/bodycomp/trend';
 import { NewReadingDialog } from '@/components/bodycomp/new-reading-dialog';
+import TrainerSummarySheet from '@/components/sports/TrainerSummarySheet';
 import {
   METRICS, RANGE_LABEL, TREND_KEYS, ZONE_LABEL, availableRanges, deltaOf, deviceLabel, formatDate, formatDayMonth, formatDelta, formatMetric,
   formatNumber, formatWeekday, groupByMonth, inRange, isStale, rangeFor, sampleSteps, timeAgo, zoneOf,
@@ -292,6 +293,8 @@ export const BodyCompositionPage = () => {
   const [data, setData] = useState<BodyCompositionResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  // "Resumo para meu personal" (03/12/26): texto de 30 dias para copiar e enviar; exames só por opt-in.
+  const [trainerOpen, setTrainerOpen] = useState(false);
   const [metric, setMetric] = useState<MetricKey>('weightKg');
   const [toDelete, setToDelete] = useState<BodyReading | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -610,6 +613,13 @@ export const BodyCompositionPage = () => {
       Nova avaliação
     </Button>
   );
+  // Alvo de toque ≥ 44px; rótulo quebra linha com fonte grande.
+  const trainerButton = (
+    <Button variant="outline" size="lg" className="h-auto min-h-11 whitespace-normal py-2" onClick={() => setTrainerOpen(true)}>
+      <Dumbbell aria-hidden="true" />
+      Resumo para meu personal
+    </Button>
+  );
 
   return (
     // pb 112px no celular: nada fica atrás da barra inferior (nem o fim do gráfico/histórico).
@@ -620,7 +630,12 @@ export const BodyCompositionPage = () => {
         icon={<Scale className="size-6" />}
         title="Composição corporal"
         subtitle="Gordura, músculo e água do seu corpo, avaliação por avaliação."
-        actions={items.length > 0 ? <div className="dx-island hidden md:block [&_button]:font-[inherit]">{newButton}</div> : undefined}
+        actions={data && !failed ? (
+          <div className="dx-island hidden flex-wrap justify-end gap-2 md:flex [&_button]:font-[inherit]">
+            {trainerButton}
+            {items.length > 0 ? newButton : null}
+          </div>
+        ) : undefined}
       />
 
       <div className="dx-island flex flex-col gap-4 [&_button]:font-[inherit]">
@@ -630,6 +645,7 @@ export const BodyCompositionPage = () => {
             Nova avaliação
           </Button>
         ) : null}
+        {data && !failed ? <div className="md:hidden [&_button]:w-full">{trainerButton}</div> : null}
         {failed ? (
           <Alert variant="destructive">
             <TriangleAlert aria-hidden="true" />
@@ -1013,6 +1029,8 @@ export const BodyCompositionPage = () => {
           void load();
         }}
       />
+
+      <TrainerSummarySheet open={trainerOpen} onOpenChange={setTrainerOpen} patientId={pid} />
 
       <AlertDialog open={!!toDelete} onOpenChange={(open) => { if (!open && !deleting) setToDelete(null); }}>
         <AlertDialogContent>

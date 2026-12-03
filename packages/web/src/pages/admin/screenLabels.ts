@@ -53,6 +53,8 @@ export const SCREENS: Record<string, { label: string; area: ScreenArea }> = {
   '/consultas': { label: 'Consultas', area: 'medicos' },
   '/perguntas': { label: 'Perguntas ao médico', area: 'medicos' },
   '/encontrar': { label: 'Encontrar especialistas', area: 'medicos' },
+  '/preparar-consulta': { label: 'Preparar consulta (resumo para levar)', area: 'medicos' },
+  '/mostrar-na-consulta': { label: 'Mostrar na consulta (link temporário)', area: 'medicos' },
   '/teleconsulta/:id': { label: 'Teleconsulta', area: 'medicos' },
 
   '/perfil': { label: 'Perfil', area: 'conta' },
@@ -121,44 +123,56 @@ export function byArea(rows: ScreenRow[]): { area: ScreenArea; label: string; vi
 }
 
 /** Onde a tela fica no app. 0 = barra de baixo · 1 = um toque (atalho da Home, sino, item direto da gaveta) ·
- *  2 = dois toques (gaveta "Mais" + grupo fechado) · 3 = sem entrada no menu. */
+ *  2 = dois toques (gaveta "Mais" + grupo fechado) · 3 = sem entrada no menu.
+ *  (03/12, menu enxuto) Telas irmãs viraram ABAS no topo do conteúdo: o caminho é
+ *  "Mais › grupo › entrada da família › aba" — a profundidade continua 2 (um toque a mais que o item
+ *  direto, mas dentro do mesmo grupo). Quem FIXOU a tela nos favoritos chega com 1 toque (Mais › favorito)
+ *  e a busca do app acha qualquer tela digitando — o caminho abaixo é o do menu, sem favorito. */
 export type ScreenDepth = 0 | 1 | 2 | 3;
 export const SCREEN_WHERE: Record<string, { depth: ScreenDepth; path: string }> = {
   '/': { depth: 0, path: 'barra de baixo' },
   '/exams': { depth: 0, path: 'barra de baixo' },
-  '/chat': { depth: 0, path: 'barra de baixo (robô)' },
+  '/chat': { depth: 0, path: 'barra de baixo (robô IA)' },
   '/lembretes': { depth: 0, path: 'barra de baixo' },
   '/exams/create': { depth: 1, path: 'botão Enviar exame (Início e lista)' },
   '/notificacoes': { depth: 1, path: 'sino do topo' },
   '/emergencia': { depth: 1, path: 'Mais › rodapé do menu' },
-  '/faq': { depth: 1, path: 'Mais › Suporte' },
   '/familia': { depth: 1, path: 'Mais › pílula da família' },
+  '/faq': { depth: 1, path: 'Mais › Suporte' },
+  '/suporte': { depth: 1, path: 'Mais › Suporte › Falar com o suporte' },
   '/alterados': { depth: 1, path: 'atalho na Home · ou Mais › Meus exames' },
-  '/evolucao': { depth: 1, path: 'atalho na Home · ou Mais › Meus exames' },
-  '/relatorio': { depth: 1, path: 'atalho na Home · ou Mais › Meus exames' },
-  '/tendencias': { depth: 2, path: 'Mais › Meus exames' },
-  '/linha-do-tempo': { depth: 2, path: 'Mais › Meus exames' },
+  // Família "Evolução · tendências e panorama" (abas: Gráficos, Tendências, Linha do tempo, Panorama)
+  '/evolucao': { depth: 1, path: 'atalho na Home · ou Mais › Meus exames › Evolução · tendências e panorama' },
+  '/relatorio': { depth: 1, path: 'atalho na Home · ou Mais › Meus exames › Evolução · tendências e panorama › aba Panorama' },
+  '/tendencias': { depth: 2, path: 'Mais › Meus exames › Evolução · tendências e panorama › aba Tendências · ou atalho na Home' },
+  '/linha-do-tempo': { depth: 2, path: 'Mais › Meus exames › Evolução · tendências e panorama › aba Linha do tempo' },
   '/consultas': { depth: 2, path: 'Mais › Consultas e médicos' },
   '/medicos': { depth: 2, path: 'Mais › Consultas e médicos' },
   '/encontrar': { depth: 2, path: 'Mais › Consultas e médicos' },
   '/perguntas': { depth: 2, path: 'Mais › Consultas e médicos' },
-  '/diario': { depth: 2, path: 'Mais › Rotina de saúde › Dia a dia e bem-estar' },
-  '/saude-mental': { depth: 2, path: 'Mais › Rotina de saúde › Dia a dia e bem-estar' },
-  '/alimentacao': { depth: 2, path: 'Mais › Rotina de saúde › Dia a dia e bem-estar' },
-  '/medicamentos': { depth: 2, path: 'Mais › Rotina de saúde › Dia a dia e bem-estar' },
-  '/composicao': { depth: 2, path: 'Mais › Rotina de saúde › Corpo e métricas' },
-  '/sinais': { depth: 2, path: 'Mais › Rotina de saúde › Corpo e métricas' },
-  '/medicoes': { depth: 2, path: 'Mais › Rotina de saúde › Corpo e métricas' },
-  '/radar-hormonal': { depth: 2, path: 'Mais › Rotina de saúde › Corpo e métricas' },
-  '/canetas-doses': { depth: 2, path: 'Mais › Rotina de saúde › Corpo e métricas' },
-  '/vacinas': { depth: 2, path: 'Mais › Rotina de saúde › Histórico e utilidades' },
-  '/despesas': { depth: 2, path: 'Mais › Rotina de saúde › Histórico e utilidades' },
-  '/conquistas': { depth: 2, path: 'Mais › Rotina de saúde › Histórico e utilidades' },
-  '/perfil': { depth: 2, path: 'Mais › Conta e planos' },
-  '/carteira': { depth: 2, path: 'Mais › Conta e planos › Créditos' },
+  '/preparar-consulta': { depth: 2, path: 'Mais › Consultas e médicos · ou botão em Perguntas para o médico' },
+  '/mostrar-na-consulta': { depth: 2, path: 'Mais › Consultas e médicos' },
+  // Rotina de saúde › Corpo (família "Corpo · peso, sinais e composição": Peso e medidas, Sinais vitais, Composição)
+  '/medicoes': { depth: 2, path: 'Mais › Rotina de saúde › Corpo · peso, sinais e composição' },
+  '/sinais': { depth: 2, path: 'Mais › Rotina de saúde › Corpo · peso, sinais e composição › aba Sinais vitais' },
+  '/composicao': { depth: 2, path: 'Mais › Rotina de saúde › Corpo · peso, sinais e composição › aba Composição' },
+  '/canetas-doses': { depth: 2, path: 'Mais › Rotina de saúde › Corpo · Canetas & Doses' },
+  '/radar-hormonal': { depth: 2, path: 'Mais › Rotina de saúde › Corpo · Radar Hormonal' },
+  // Rotina de saúde › Dia a dia (família "Diário e humor": Diário de saúde, Humor e mente)
+  '/diario': { depth: 2, path: 'Mais › Rotina de saúde › Dia a dia · Diário e humor' },
+  '/saude-mental': { depth: 2, path: 'Mais › Rotina de saúde › Dia a dia · Diário e humor › aba Humor e mente' },
+  '/alimentacao': { depth: 2, path: 'Mais › Rotina de saúde › Dia a dia · Alimentação pelo exame' },
+  '/medicamentos': { depth: 2, path: 'Mais › Rotina de saúde › Dia a dia · Remédios e receitas' },
+  // Rotina de saúde › Histórico (família "Vacinas, gastos e conquistas": Vacinas, Gastos, Conquistas)
+  '/vacinas': { depth: 2, path: 'Mais › Rotina de saúde › Histórico · Vacinas, gastos e conquistas' },
+  '/despesas': { depth: 2, path: 'Mais › Rotina de saúde › Histórico · Vacinas, gastos e conquistas › aba Gastos' },
+  '/conquistas': { depth: 2, path: 'Mais › Rotina de saúde › Histórico · Vacinas, gastos e conquistas › aba Conquistas' },
+  '/perfil': { depth: 2, path: 'Mais › Conta e planos · ou toque no nome no cartão do topo do menu' },
+  '/carteira': { depth: 2, path: 'Mais › Conta e planos › Créditos · ou selo de leituras do topo' },
   '/planos': { depth: 2, path: 'Mais › Conta e planos › Créditos' },
   '/indique': { depth: 2, path: 'Mais › Conta e planos › Créditos' },
   '/seguranca': { depth: 2, path: 'Mais › Conta e planos › Proteção' },
+  '/privacidade': { depth: 2, path: 'Mais › Conta e planos › Proteção' },
 };
 
 const NOWHERE: { depth: ScreenDepth; path: string } = { depth: 3, path: 'sem entrada no menu' };

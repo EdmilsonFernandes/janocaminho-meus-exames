@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { closeTopModal, decideBackAction } from './backNavigation';
+import { closeTopModal, decideBackAction, topBarBackAction } from './backNavigation';
 
 /**
  * Testa a LÓGICA do handler de voltar do Android (extraída p/ decideBackAction).
@@ -33,6 +33,29 @@ describe('decideBackAction — handler do voltar (Android/Capacitor)', () => {
 
   it('engole o back no dashboard mesmo sem idx nem histórico', () => {
     expect(decideBackAction({ historyState: null, pathname: '/', inAppStackLength: 1 })).toBe('stay');
+  });
+});
+
+describe('topBarBackAction — seta "← Voltar" do topo segue a mesma regra do gesto (03/12)', () => {
+  it('tem tela anterior no app → volta', () => {
+    expect(topBarBackAction({ historyState: { idx: 2 }, pathname: '/exams/abc/show', inAppStackLength: 3 })).toBe('back');
+  });
+
+  it('sem histórico (deep link, reload, endereço digitado) → vai para a Home em vez de sair do app', () => {
+    // history.length seria > 1 (outras abas/sites do navegador): a regra antiga fazia navigate(-1)
+    // e levava a pessoa para fora do app. idx = 0 manda para a Home.
+    expect(topBarBackAction({ historyState: { idx: 0 }, pathname: '/exams', inAppStackLength: 1 })).toBe('home');
+    expect(topBarBackAction({ historyState: null, pathname: '/relatorio', inAppStackLength: 1 })).toBe('home');
+  });
+
+  it('sem idx (antes da 1ª navegação) usa a pilha própria como o gesto', () => {
+    expect(topBarBackAction({ historyState: null, pathname: '/exams', inAppStackLength: 2 })).toBe('back');
+    expect(topBarBackAction({ historyState: { idx: undefined }, pathname: '/vacinas', inAppStackLength: 1 })).toBe('home');
+  });
+
+  it('Início → Exames → Início → Exames: voltar de Exames volta (idx 1), nunca a regra do length', () => {
+    expect(topBarBackAction({ historyState: { idx: 1 }, pathname: '/exams', inAppStackLength: 5 })).toBe('back');
+    expect(topBarBackAction({ historyState: { idx: 0 }, pathname: '/exams', inAppStackLength: 5 })).toBe('home');
   });
 });
 

@@ -32,12 +32,15 @@ import CardGiftcardOutlinedIcon from '@mui/icons-material/CardGiftcardOutlined';
 import Diversity3OutlinedIcon from '@mui/icons-material/Diversity3Outlined';
 import MedicalServicesOutlinedIcon from '@mui/icons-material/MedicalServicesOutlined';
 import QuestionAnswerOutlinedIcon from '@mui/icons-material/QuestionAnswerOutlined';
+import QrCode2OutlinedIcon from '@mui/icons-material/QrCode2Outlined';
 import ManageAccountsOutlinedIcon from '@mui/icons-material/ManageAccountsOutlined';
 import AccountCircleOutlinedIcon from '@mui/icons-material/AccountCircleOutlined';
 import LockOutlinedIcon from '@mui/icons-material/LockOutlined';
 import HealthAndSafetyOutlinedIcon from '@mui/icons-material/HealthAndSafetyOutlined';
 import WorkspacePremiumOutlinedIcon from '@mui/icons-material/WorkspacePremiumOutlined';
 import AdminPanelSettingsOutlinedIcon from '@mui/icons-material/AdminPanelSettingsOutlined';
+// Preparar consulta (evolução 03/12, VISIT): mesmo ícone do cartão "Preparar visita ao médico" da tela do exame.
+import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
 import HelpOutlineOutlinedIcon from '@mui/icons-material/HelpOutlineOutlined';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
@@ -95,6 +98,8 @@ const InvitePage = lazy(() => import('./pages/Invite').then(m => ({ default: m.I
 const RemindersPage = lazy(() => import('./pages/Reminders').then(m => ({ default: m.RemindersPage })));
 const MinhasConsultasPage = lazy(() => import('./pages/MinhasConsultas').then(m => ({ default: m.MinhasConsultasPage })));
 const QuestionsPage = lazy(() => import('./pages/Questions').then(m => ({ default: m.QuestionsPage })));
+// Evolução 03/12 (VISIT): "Vou ao médico — preparar resumo" — resumo determinístico da véspera da consulta.
+const PrepareConsultPage = lazy(() => import('./pages/PrepareConsult').then(m => ({ default: m.PrepareConsultPage })));
 // Encontrar especialistas (§3, 28/10/26): busca no diretório próprio (zero integração paga).
 const EncontrarEspecialistasPage = lazy(() => import('./pages/EncontrarEspecialistas').then(m => ({ default: m.EncontrarEspecialistasPage })));
 const FaqPage = lazy(() => import('./pages/Faq').then(m => ({ default: m.FaqPage })));
@@ -119,7 +124,7 @@ import { DoctorInviteLandingPage } from './pages/DoctorInviteLanding';
 import { TermsPage } from './pages/Terms';
 import { PatientSwitcher } from './components/PatientSwitcher';
 import { CreditsChip } from './components/CreditsChip';
-import { ArrowLeft, Menu as MenuLucide } from 'lucide-react';
+import { ArrowLeft, Menu as MenuLucide, Search } from 'lucide-react';
 import { HeaderIconButton, HeaderWordmark } from '@/components/reui/app-header';
 import { HormoneRadarIcon } from '@/components/reui/icons';
 import { InjectorPenIcon } from '@/components/glp1/icons';
@@ -135,7 +140,7 @@ import { readsOf, useReadsDivisor } from './utils/creditsLabel';
 import { NudgeQueueProvider } from './hooks/useNudgeQueue';
 import { ForceUpdate } from './components/ForceUpdate';
 import { checkAppUpdate, checkPlayUpdate } from './utils/version';
-import { closeTopModal, decideBackAction } from './utils/backNavigation';
+import { closeTopModal, decideBackAction, topBarBackAction } from './utils/backNavigation';
 import { NotificationBell } from './components/NotificationBell';
 import { NotificationPopup } from './components/NotificationPopup';
 import { OfflineBanner } from './components/OfflineBanner';
@@ -144,6 +149,9 @@ import { initShareTarget } from './utils/shareTarget';
 import { Onboarding } from './components/Onboarding';
 import { WhatsNew } from './components/WhatsNew';
 import { PageSkeleton } from './components/PageSkeleton';
+// Evolução 03/12 (NAV): busca do app (folha inferior) + favoritos no topo do menu "Mais".
+import { GlobalSearch, openGlobalSearch } from './components/GlobalSearch';
+import { MenuFavorites } from './components/MenuFavorites';
 import { ScrollToTopOnNavigate } from './components/ScrollToTopOnNavigate';
 import { CompleteProfileModal } from './components/CompleteProfileModal';
 import { GoalQuiz } from './components/GoalQuiz';
@@ -153,6 +161,7 @@ import { CelebrateFx } from './components/CelebrateFx';
 import { useCredits } from './hooks/useCredits';
 import { InsufficientCreditsDialog } from './components/InsufficientCreditsDialog';
 import TravelExploreRoundedIcon from '@mui/icons-material/TravelExploreRounded';
+import SupportAgentOutlinedIcon from '@mui/icons-material/SupportAgentOutlined';
 const ApiDocsPage = lazy(() => import('./pages/ApiDocs').then(m => ({ default: m.ApiDocsPage })));
 
 const TrendsPage = lazy(() => import('./pages/Trends').then(m => ({ default: m.TrendsPage })));
@@ -164,6 +173,11 @@ const VaccinesPage = lazy(() => import('./pages/Vaccines').then(m => ({ default:
 const EmergencyCardPage = lazy(() => import('./pages/EmergencyCard').then(m => ({ default: m.EmergencyCardPage })));
 const DiarioPage = lazy(() => import('./pages/Diario').then(m => ({ default: m.DiarioPage })));
 const EmergencyPublicPage = lazy(() => import('./pages/EmergencyPublic').then(m => ({ default: m.EmergencyPublicPage })));
+// Frente LINK (03/12/26): "Mostrar na consulta" (paciente), ficha pública por link+PIN e convite pelo QR do médico.
+const ConsultLinkPage = lazy(() => import('./pages/ConsultLinkPage').then(m => ({ default: m.ConsultLinkPage })));
+const PublicConsultPage = lazy(() => import('./pages/PublicConsultPage').then(m => ({ default: m.PublicConsultPage })));
+const DoctorInviteAcceptPage = lazy(() => import('./pages/DoctorInviteAcceptPage').then(m => ({ default: m.DoctorInviteAcceptPage })));
+const DoctorInviteGatePage = lazy(() => import('./pages/DoctorInviteAcceptPage').then(m => ({ default: m.DoctorInviteGatePage })));
 
 const TimelinePage = lazy(() => import('./pages/Timeline').then(m => ({ default: m.TimelinePage })));
 
@@ -214,6 +228,21 @@ const CustomAppBar = (props: AppBarProps) => {
   const { pathname } = useLocation();
   const canBack = !isDesktop && pathname !== '/';
   const { openDrawer } = useAppDrawer();
+  // SETA "←" DO TOPO = MESMA REGRA DO GESTO VOLTAR DO ANDROID (evolução 03/12, NAV,
+  // utils/backNavigation.ts): só volta quando existe tela anterior DE VERDADE no app (idx do
+  // react-router > 0); sem histórico (deep link, reload, endereço digitado) vai para a Home em vez
+  // de sair do app. Antes era `window.history.length > 1` — que só cresce: depois da 1ª navegação a
+  // seta mandava navigate(-1) no índice 0 e a pessoa caía fora do app no navegador.
+  const goBack = () => {
+    hapticLight();
+    const action = topBarBackAction({
+      historyState: window.history.state as { idx?: number } | null,
+      pathname,
+      inAppStackLength: inAppStack.length,
+    });
+    if (action === 'back') navigate(-1);
+    else navigate('/', { replace: true }); // "home": a Home substitui a entrada sem histórico (Voltar dali não quica de volta)
+  };
   const tele = useUpcomingTeleconsulta();
 
   const [patientName, setPatientName] = useState('Edmilson');
@@ -256,7 +285,7 @@ const CustomAppBar = (props: AppBarProps) => {
     >
       {!isDesktop && (
         canBack ? (
-          <HeaderIconButton label="Voltar" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/'))}>
+          <HeaderIconButton label="Voltar" onClick={goBack}>
             <ArrowLeft aria-hidden="true" />
           </HeaderIconButton>
         ) : (
@@ -885,6 +914,8 @@ const FamilyMenuPill = () => {
         sx={{
           flexShrink: 0, display: 'inline-flex', alignItems: 'center', minHeight: 30, px: 1.25, borderRadius: 99,
           fontSize: 11.5, fontWeight: 700, whiteSpace: 'nowrap', cursor: 'pointer',
+          // Alvo de toque ≥ 44px (03/12): o pílula mede 30px; o ::after estende o toque sem crescer a pílula.
+          position: 'relative', '&::after': { content: '""', position: 'absolute', inset: '-8px -4px' },
           bgcolor: (t) => (t.palette.mode === 'dark' ? 'rgba(167,139,250,0.18)' : 'rgba(124,58,237,0.12)'),
           color: (t) => (t.palette.mode === 'dark' ? '#ddd6fe' : '#6d28d9'),
           border: '1px solid',
@@ -1108,6 +1139,8 @@ const ThemeModeToggle = memo(() => {
             sx={{
               display: 'flex', alignItems: 'center', gap: 0.6, height: 34, px: 1.5,
               border: 0, borderRadius: 99, cursor: 'pointer', fontFamily: 'inherit',
+              // Alvo de toque ≥ 44px (03/12): o botão mede 34px; o ::after estende o toque sem crescer a cápsula.
+              position: 'relative', '&::after': { content: '""', position: 'absolute', inset: '-5px 0' },
               fontSize: 12.5, fontWeight: sel ? 700 : 500,
               bgcolor: sel ? ((t: any) => t.palette.mode === 'dark' ? 'rgba(255,255,255,0.12)' : '#ffffff') : 'transparent',
               color: sel
@@ -1129,6 +1162,39 @@ const ThemeModeToggle = memo(() => {
   </Box>
   );
 });
+
+/**
+ * Campo "Buscar no app…" no topo da gaveta (evolução 03/12, NAV). Não é um input de verdade: é um
+ * botão com cara de campo (≥ 44px) que abre a folha de busca (GlobalSearch) já com o teclado — e
+ * fecha a gaveta ANTES, para o Voltar do Android fechar a folha, não o menu por baixo dela.
+ * Discreto de propósito: mesma borda/cor de cartão dos itens ao redor, sem caixa a mais.
+ */
+const MenuSearchField = ({ label }: { label: string }) => {
+  const openSearch = () => {
+    hapticLight();
+    window.dispatchEvent(new CustomEvent('app:closeDrawer'));
+    openGlobalSearch();
+  };
+  return (
+    <Box
+      component="button"
+      type="button"
+      onClick={openSearch}
+      aria-label={label}
+      sx={{
+        display: 'flex', alignItems: 'center', gap: 1, mx: 1, my: 0.5, minHeight: 46, px: 1.5,
+        borderRadius: '14px', border: '1px solid', borderColor: 'var(--border)', bgcolor: 'var(--card)',
+        color: 'var(--muted-foreground)', cursor: 'pointer', textAlign: 'left', fontFamily: 'inherit', fontSize: 14,
+        transition: 'border-color .15s ease, background-color .15s ease',
+        '&:hover': { borderColor: 'var(--ring)' },
+        '&:focus-visible': { outline: 'none', boxShadow: '0 0 0 3px rgba(32,178,170,0.45)' },
+      }}
+    >
+      <Search size={18} aria-hidden="true" />
+      <Typography component="span" sx={{ fontSize: 14, fontWeight: 500, color: 'var(--muted-foreground)' }}>{label}</Typography>
+    </Box>
+  );
+};
 
 // Menu lateral — com agrupamento clínico de alta clareza e autoridade
 const AppMenu = () => {
@@ -1203,6 +1269,15 @@ const AppMenu = () => {
       {isDesktop && <UserProfileCard />}
       {isDesktop && <Divider sx={{ borderColor: (t) => t.palette.mode === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)', mx: 2, mb: 1 }} />}
 
+      {/* TOPO INTELIGENTE (evolução 03/12, NAV): busca do app + favoritos, logo depois do cartão
+          do usuário e antes das sanfonas. A busca abre a folha GlobalSearch; os favoritos somem
+          sozinhos enquanto não há nenhum (ou enquanto a rota não existe em produção). */}
+      <MenuSearchField label={translate('menu.nav.search', { _: 'Buscar no app…' })} />
+      <MenuFavorites
+        title={translate('menu.nav.favorites', { _: 'Meus favoritos' })}
+        editLabel={translate('menu.nav.favorites_edit', { _: 'Editar' })}
+      />
+
       {/* Início fora dos acordeões: acesso direto */}
       <NavItem to="/" primaryText={translate('menu.home', { _: 'Início' })} icon={<HomeOutlinedIcon />} tile />
 
@@ -1226,7 +1301,7 @@ const AppMenu = () => {
       <MenuSectionAccordion
         title="Consultas e médicos"
         icon={<MedicalServicesOutlinedIcon />}
-        routes={['/consultas', '/lembretes', '/medicos', '/encontrar', '/perguntas']}
+        routes={['/consultas', '/preparar-consulta', '/lembretes', '/medicos', '/encontrar', '/perguntas', '/mostrar-na-consulta', '/convite-medico']}
         badge={tele.isLive ? 'ao vivo' : tele.isToday ? 'hoje' : tele.item ? '1' : undefined}
       >
         <NavItem
@@ -1236,9 +1311,13 @@ const AppMenu = () => {
           highlight={tele.isToday || tele.isLive}
           badge={tele.isLive ? 'ao vivo' : tele.isToday ? 'hoje' : undefined}
         />
+        {/* Evolução 03/12 (VISIT): o único item que entrou no menu simplificado — a véspera da consulta. */}
+        <NavItem to="/preparar-consulta" primaryText={translate('menu.prepare_consult', { _: 'Preparar consulta' })} icon={<AssignmentTurnedInOutlinedIcon />} />
         <NavItem to="/medicos" primaryText={translate('menu.doctors', { _: 'Meus médicos' })} icon={<MedicalServicesOutlinedIcon />} />
         <NavItem to="/encontrar" primaryText={translate('menu.find_specialists', { _: 'Encontrar especialistas' })} icon={<TravelExploreRoundedIcon />} />
         <NavItem to="/perguntas" primaryText={translate('menu.questions', { _: 'Perguntas para o médico' })} icon={<QuestionAnswerOutlinedIcon />} />
+        {/* Evolução 03/12 (LINK): link temporário + QR + PIN da ficha de consulta, sem conta do médico. */}
+        <NavItem to="/mostrar-na-consulta" primaryText={translate('menu.consult_link', { _: 'Mostrar na consulta' })} icon={<QrCode2OutlinedIcon />} />
       </MenuSectionAccordion>
 
       {/* Grupo 3: Rotina de Saúde — 3 subgrupos (30/11/26): 11 itens numa lista plana viravam
@@ -1291,6 +1370,8 @@ const AppMenu = () => {
       <MenuSectionLabel>Suporte</MenuSectionLabel>
 
       <NavItem to="/faq" primaryText={translate('menu.faq', { _: 'Dúvidas frequentes' })} icon={<HelpOutlineOutlinedIcon />} tile />
+      {/* Suporte (evolução 03/12, NAV): /suporte existia mas não tinha entrada no menu — só FAQ e Sobre. */}
+      <NavItem to="/suporte" primaryText={translate('menu.nav.support', { _: 'Falar com o suporte' })} icon={<SupportAgentOutlinedIcon />} tile />
       <MenuItem onClick={() => setAboutOpen(true)} sx={{ m: '3px 8px', pl: 1, borderRadius: '16px', py: 0.6, minHeight: 48, color: (t) => t.palette.mode === 'dark' ? 'rgba(241,245,249,0.9)' : '#1f2d2d', '&:hover': { bgcolor: (t) => t.palette.mode === 'dark' ? 'rgba(255,255,255,.06)' : 'rgba(255,255,255,.7)', boxShadow: (t) => glassRim(t.palette.mode === 'dark') } }}>
         <ListItemIcon sx={{
           minWidth: 0, mr: 1.5, width: 34, height: 34, borderRadius: '11px', display: 'grid', placeItems: 'center',
@@ -1728,6 +1809,8 @@ const AppLayout = (props: any) => {
             <ReportReadyToast />
             {/* Menu lateral UNIFICADO (mobile) — ☰ e "Mais" abem o mesmo drawer */}
             <AppDrawer />
+            {/* Busca do app (folha inferior) — aberta pelo campo "Buscar no app…" do menu (evento app:openSearch). */}
+            <GlobalSearch />
             {/* FloatingChat REMOVIDO (pedido do dono): o robô flutuante ocupava tela em
           todas as páginas — o acesso à IA já existe no rodapé (Dr. Exame) e no menu. */}
             <ExamCreateFab />
@@ -1983,11 +2066,19 @@ export const App = () => {
           {/* Cartão de emergência PÚBLICO (socorrista sem login): lê o QR impresso do paciente.
               Estudo Guava gap #3 — payload mínimo via /api/public/emergency/:token. */}
           <Route path="/emergencia/:token" element={<Suspense fallback={<PageSkeleton />}><EmergencyPublicPage /></Suspense>} />
+          {/* Ficha de consulta PÚBLICA (frente LINK, 03/12): link temporário + PIN que o médico abre no
+              navegador do consultório — sem login, payload mínimo via /api/public/consult/:token. */}
+          <Route path="/consulta/:token" element={<Suspense fallback={<PageSkeleton />}><PublicConsultPage /></Suspense>} />
           {/* FAQ PÚBLICO (tela solta) só p/ visitante da web. No app e p/ quem está logado, a rota
               noLayout NÃO pode existir: ela vence a do layout e a tela ficava "solta" (sem barra,
               sem voltar, sem menu). Aí quem atende é a /faq de dentro do layout, mais abaixo. */}
           {!isNativeApp && !localStorage.getItem('token') && (
             <Route path="/faq" element={<Suspense fallback={<PageSkeleton />}><FaqPage /></Suspense>} />
+          )}
+          {/* Convite pelo QR do médico SEM login (frente LINK): guarda o destino (dxAfterLogin) e manda pro
+              login — depois do login a pessoa volta para /convite-medico/:code (rota autenticada, abaixo). */}
+          {!localStorage.getItem('token') && (
+            <Route path="/convite-medico/:code" element={<Suspense fallback={<PageSkeleton />}><DoctorInviteGatePage /></Suspense>} />
           )}
           <Route path="/como-validamos" element={<Suspense fallback={<PageSkeleton />}><HowWeValidatePage /></Suspense>} />
           {/* Portal de documentação da API: PÚBLICO (prospects leem antes de solicitar) — fora do shell autenticado. */}
@@ -2016,6 +2107,8 @@ export const App = () => {
           <Route path="/carteira" element={<Suspense fallback={<PageSkeleton />}><WalletPage /></Suspense>} />
           <Route path="/indique" element={<Suspense fallback={<PageSkeleton />}><InvitePage /></Suspense>} />
           <Route path="/perguntas" element={<Suspense fallback={<PageSkeleton />}><QuestionsPage /></Suspense>} />
+          {/* Evolução 03/12 (VISIT): resumo da véspera da consulta (determinístico, sem IA). */}
+          <Route path="/preparar-consulta" element={<Suspense fallback={<PageSkeleton />}><PrepareConsultPage /></Suspense>} />
           <Route path="/seguranca" element={<Suspense fallback={<PageSkeleton />}><SecurityPage /></Suspense>} />
           <Route path="/privacidade" element={<Suspense fallback={<PageSkeleton />}><PrivacyPage /></Suspense>} />
           {/* FAQ dentro do layout (era noLayout = "tela solta": sem voltar/menu/rodapé, e o link
@@ -2041,7 +2134,9 @@ export const App = () => {
           <Route path="/sinais" element={<Suspense fallback={<PageSkeleton />}><SinaisPage /></Suspense>} />
           <Route path="/composicao" element={<Suspense fallback={<PageSkeleton />}><BodyCompositionPage /></Suspense>} />
           <Route path="/alimentacao" element={<Suspense fallback={<PageSkeleton />}><FoodGuidePage /></Suspense>} />
-          <Route path="/medicamentos" element={<MedicationsPage />} />
+          {/* /medicamentos era a única rota lazy SEM Suspense: sem fallback, a tela ficava em branco
+              (ou estourava "component suspended") até o pedaço baixar. Mesmo esqueleto das outras. */}
+          <Route path="/medicamentos" element={<Suspense fallback={<PageSkeleton />}><MedicationsPage /></Suspense>} />
           <Route path="/radar-hormonal" element={<Suspense fallback={<PageSkeleton />}><RadarHormonalPage /></Suspense>} />
           <Route path="/canetas-doses" element={<Suspense fallback={<PageSkeleton />}><CanetasDosesPage /></Suspense>} />
           <Route path="/vacinas" element={<Suspense fallback={<PageSkeleton />}><VaccinesPage /></Suspense>} />
@@ -2052,6 +2147,10 @@ export const App = () => {
           <Route path="/notificacoes" element={<Suspense fallback={<PageSkeleton />}><NotificationsPage /></Suspense>} />
           <Route path="/planos" element={<Suspense fallback={<PageSkeleton />}><PlansPage /></Suspense>} />
           <Route path="/medicos" element={<Suspense fallback={<PageSkeleton />}><MedicosPage /></Suspense>} />
+          {/* Frente LINK (03/12): "Mostrar na consulta" e o consentimento pelo QR permanente do médico
+              (dentro do shell logado: quem não está logado cai no login e volta pelo dxAfterLogin). */}
+          <Route path="/mostrar-na-consulta" element={<Suspense fallback={<PageSkeleton />}><ConsultLinkPage /></Suspense>} />
+          <Route path="/convite-medico/:code" element={<Suspense fallback={<PageSkeleton />}><DoctorInviteAcceptPage /></Suspense>} />
           <Route path="/encontrar" element={<Suspense fallback={<PageSkeleton />}><EncontrarEspecialistasPage /></Suspense>} />
           <Route path="/conquistas" element={<Suspense fallback={<PageSkeleton />}><ConquistasPage /></Suspense>} />
           <Route path="/suporte" element={<Suspense fallback={<PageSkeleton />}><SupportPage /></Suspense>} />

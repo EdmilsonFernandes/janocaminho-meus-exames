@@ -1,10 +1,20 @@
-import { useState } from 'react';
-import { Box, Typography, Card, CardContent } from '@mui/material';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Box, CircularProgress, Typography, Card, CardContent } from '@mui/material';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import NoteAltOutlinedIcon from '@mui/icons-material/NoteAltOutlined';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
+import AutoAwesomeRoundedIcon from '@mui/icons-material/AutoAwesomeRounded';
+import AssignmentOutlinedIcon from '@mui/icons-material/AssignmentOutlined';
+import SummarizeOutlinedIcon from '@mui/icons-material/SummarizeOutlined';
+import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
+import SaveAsOutlinedIcon from '@mui/icons-material/SaveAsOutlined';
+import DeleteOutlineOutlinedIcon from '@mui/icons-material/DeleteOutlineOutlined';
+import ErrorOutlineRoundedIcon from '@mui/icons-material/ErrorOutlineRounded';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
+import { API_URL } from '../../../config';
+import { copyText } from '../../../utils/clipboard';
 import { useReuiThemeSync } from '@/components/reui/useReuiThemeSync';
 import {
   Frame,
@@ -15,6 +25,7 @@ import {
   FrameFooter,
 } from '@/components/reui/frame';
 import { Badge as ReuiBadge } from '@/components/reui/badge';
+import { Alert, AlertTitle, AlertDescription } from '@/components/reui/alert';
 import {
   Timeline,
   TimelineItem,
@@ -34,8 +45,13 @@ import {
 } from '@/components/ui/empty';
 import { IconTile } from '@/components/reui/patterns';
 import { ReuiTextarea } from '@/components/reui/form-controls';
+import { AI_DRAFT_NOTICE, draftErrorMessage, ensureAiFooter } from '../ficha/fichaModel';
 
 /** Modelos rápidos clínicos para o médico preencher com 1 clique. */
+// "Sinais de Alerta" (03/12/26): o texto antigo mandava ao pronto-socorro quem tinha PA > 140x90
+// SEM sintomas — pela Diretriz Brasileira de Hipertensão (SBC) isso é avaliação ambulatorial, não
+// emergência. Emergência/urgência hipertensiva = PA ≥ 180×120 mmHg OU pressão alta com sintoma
+// de lesão de órgão-alvo (dor no peito, falta de ar, dor forte de cabeça, alteração visual, déficit).
 const getTemplates = (patient?: any) => [
   {
     icon: '⚖️',
@@ -65,7 +81,7 @@ const getTemplates = (patient?: any) => [
   {
     icon: '⚠️',
     label: 'Sinais de Alerta',
-    text: 'Sinais de alerta explicados. Se dor aguda, falta de ar ou PA > 140x90, buscar pronto atendimento.',
+    text: 'Sinais de alerta explicados. Se dor no peito, falta de ar, dor forte de cabeça, alteração visual ou déficit neurológico, ou PA ≥ 180×120 mmHg, buscar pronto atendimento.',
   },
 ];
 
@@ -90,7 +106,38 @@ export const Empty = ({ label, icon = '📭' }: { label: string; icon?: string }
   </Card>
 );
 
-/** #1 Anotações clínicas (histórico de atendimento) — ReUI Frame + Timeline c-timeline-4. */
+/* ── Co-piloto SOAP / plano / PES (03/12/26 — visão do médico #4) ──────────────────
+   O servidor já tinha POST /soap, POST /action-plan e GET /export-pes e a barra lateral já
+   vendia "SOAP e planos ilimitados" no Pro — mas NENHUMA tela chamava. Aqui o rascunho de IA
+   entra EDITÁVEL, com aviso fixo de rascunho + carimbo da Res. CFM 2.454/2026; "Salvar na
+   anotação" transforma em nota normal do prontuário do médico (nada vai ao paciente por aqui). */
+
+type DraftKind = 'soap' | 'plan' | 'pes';
+type Draft = { kind: DraftKind; text: string; modelUsed: string | null };
+type DraftBody = { contentMd?: string; modelUsed?: string; text?: string; cid10?: unknown[]; message?: string; error?: string } | null;
+type PlanInfo = { isPremium?: boolean; freeUsed?: number; freeLimit?: number } | null;
+
+const KIND_LABEL: Record<DraftKind, string> = { soap: 'Rascunho SOAP (IA)', plan: 'Plano de acompanhamento (IA)', pes: 'Resumo + CID-10 (PES)' };
+const KIND_NOTE: Record<DraftKind, string> = { soap: 'IA · revisar', plan: 'IA · revisar', pes: 'determinístico · CID-10 a confirmar' };
+const KIND_PATH: Record<DraftKind, string> = { soap: '/soap', plan: '/action-plan', pes: '/export-pes' };
+
+const COPILOT_ACTIONS: { kind: DraftKind; label: string; icon: ReactNode }[] = [
+  { kind: 'soap', label: 'Gerar rascunho SOAP (IA)', icon: <AutoAwesomeRoundedIcon sx={{ fontSize: 18 }} /> },
+  { kind: 'plan', label: 'Plano de acompanhamento (IA)', icon: <AssignmentOutlinedIcon sx={{ fontSize: 18 }} /> },
+  { kind: 'pes', label: 'Exportar resumo + CID-10 (PES)', icon: <SummarizeOutlinedIcon sx={{ fontSize: 18 }} /> },
+];
+
+/** Botão ≥ 44px (contrato de acabamento: alvo de toque mínimo em todo controle). */
+const copilotBtn =
+  'inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full border border-primary/25 bg-primary/[0.06] px-3 py-2 text-xs font-bold text-primary transition hover:border-primary hover:bg-primary/15 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer text-center';
+const draftBtn = 'inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 py-2 text-xs font-extrabold transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50';
+
+/** Token do médico: prop nova (opcional) ou a chave que o portal já guarda (padrão de utils/atenderAgora.ts). */
+const readDoctorToken = (prop?: string | null): string | null => {
+  if (prop) return prop;
+  try { return localStorage.getItem('doctorToken'); } catch { return null; }
+};
+
 export const NotesTab = ({
   notes,
   newNote,
@@ -99,6 +146,7 @@ export const NotesTab = ({
   onDelete,
   onSave,
   patient,
+  token,
 }: {
   notes: any[];
   newNote: string;
@@ -107,10 +155,20 @@ export const NotesTab = ({
   onDelete: (id: string) => void;
   onSave: (id: string, content: string) => void;
   patient?: any;
+  /** Token do médico (opcional): sem ele, lê de localStorage('doctorToken') como o resto do portal. */
+  token?: string | null;
 }) => {
   const themeClass = useReuiThemeSync();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
+  // co-piloto
+  const patientId: string = patient?.id ?? '';
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [busyKind, setBusyKind] = useState<DraftKind | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
+  const [plan, setPlan] = useState<PlanInfo>(null);
+  const [pendingAdd, setPendingAdd] = useState(false); // "Salvar na anotação": dispara onAdd quando newNote já tem o texto
 
   const templates = getTemplates(patient);
 
@@ -121,6 +179,72 @@ export const NotesTab = ({
       setNewNote(`${newNote.trim()}\n\n${tplText}`);
     }
   };
+
+  // Plano do médico (cota grátis x Pro) — best-effort, só para o selo ao lado dos botões.
+  useEffect(() => {
+    const tok = readDoctorToken(token);
+    if (!tok) return;
+    let alive = true;
+    fetch(`${API_URL}/doctor/me/plan`, { headers: { Authorization: `Bearer ${tok}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: PlanInfo) => { if (alive) setPlan(d); })
+      .catch(() => { if (alive) setPlan(null); });
+    return () => { alive = false; };
+  }, [token]);
+
+  // "Salvar na anotação": o portal posta o que está em `newNote` — o texto entra primeiro, e o
+  // onAdd() dispara só no render seguinte (com o estado já atualizado). Passa a ser nota normal.
+  useEffect(() => {
+    if (!pendingAdd || !newNote.trim()) return;
+    setPendingAdd(false);
+    onAdd();
+  }, [pendingAdd, newNote, onAdd]);
+
+  const generate = async (kind: DraftKind) => {
+    const tok = readDoctorToken(token);
+    if (!patientId || !tok) { setError('Abra o paciente no portal para gerar o rascunho.'); return; }
+    setBusyKind(kind);
+    setError(null);
+    try {
+      const r = await fetch(`${API_URL}/doctor/patients/${patientId}${KIND_PATH[kind]}`, {
+        method: kind === 'pes' ? 'GET' : 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+      });
+      let body: DraftBody = null;
+      try { body = (await r.json()) as DraftBody; } catch { body = null; }
+      if (!r.ok || !body) { setError(draftErrorMessage(r.status, body)); return; }
+      const text = kind === 'pes' ? body.text ?? '' : body.contentMd ?? '';
+      if (!text.trim()) { setError(draftErrorMessage(500)); return; }
+      setDraft({ kind, text, modelUsed: kind === 'pes' ? null : body.modelUsed ?? null });
+    } catch {
+      setError(draftErrorMessage(0));
+    } finally {
+      setBusyKind(null);
+    }
+  };
+
+  /** Texto que sai do rascunho (Copiar / Salvar): carimbo da Res. CFM 2.454/2026 garantido nos documentos com IA. */
+  const draftOut = (d: Draft) => (d.kind === 'pes' ? d.text : ensureAiFooter(d.text));
+
+  const copyDraft = async () => {
+    if (!draft) return;
+    const ok = await copyText(draftOut(draft));
+    setCopied(ok ? 'ok' : 'fail');
+    setTimeout(() => setCopied(null), 1800);
+  };
+
+  const saveDraft = () => {
+    if (!draft || !draft.text.trim()) return;
+    setNewNote(draftOut(draft).trim());
+    setPendingAdd(true);
+    setDraft(null);
+  };
+
+  const planLabel = plan?.isPremium
+    ? 'Dr. Exame Pro · ilimitado'
+    : plan
+      ? `Grátis · ${plan.freeUsed ?? 0}/${plan.freeLimit ?? 5} usados este mês`
+      : null;
 
   return (
     <div className={`reui-scope ${themeClass} space-y-4`}>
@@ -194,6 +318,111 @@ export const NotesTab = ({
             Adicionar anotação
           </button>
         </FrameFooter>
+      </Frame>
+
+      {/* CO-PILOTO DA CONSULTA — SOAP / plano / PES. Rascunho SEMPRE editável; nada vai ao paciente. */}
+      <Frame>
+        <FrameHeader className="flex flex-row items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <IconTile tone="primary" size="sm">
+              <AutoAwesomeRoundedIcon sx={{ fontSize: 18 }} />
+            </IconTile>
+            <div className="min-w-0">
+              <FrameTitle>Co-piloto da consulta</FrameTitle>
+              <FrameDescription>
+                Rascunho SOAP, plano de acompanhamento e resumo com CID-10 — você revisa, edita e decide
+              </FrameDescription>
+            </div>
+          </div>
+          {planLabel && (
+            <ReuiBadge variant={plan?.isPremium ? 'primary-light' : 'outline'} size="xs">
+              {planLabel}
+            </ReuiBadge>
+          )}
+        </FrameHeader>
+
+        <FramePanel className="space-y-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {COPILOT_ACTIONS.map((a) => (
+              <button
+                key={a.kind}
+                type="button"
+                onClick={() => void generate(a.kind)}
+                disabled={busyKind !== null || !patientId}
+                aria-label={a.label}
+                className={copilotBtn}
+              >
+                {busyKind === a.kind ? <CircularProgress size={16} color="inherit" /> : a.icon}
+                <span>{busyKind === a.kind ? 'Gerando…' : a.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="text-xs leading-relaxed text-muted-foreground">
+            O SOAP e o plano usam IA sobre os dados compartilhados do paciente (contam na cota do plano; ilimitados no Pro).
+            O PES é determinístico. Os três são rascunhos: a avaliação e a conduta são suas.
+          </div>
+
+          {error && (
+            <Alert variant="destructive">
+              <ErrorOutlineRoundedIcon className="size-4" />
+              <AlertTitle className="line-clamp-none">Não foi possível gerar</AlertTitle>
+              <AlertDescription>
+                <p>{error}</p>
+              </AlertDescription>
+            </Alert>
+          )}
+
+          {draft && (
+            <div className="space-y-2.5 rounded-xl border border-border bg-card p-3" role="group" aria-label={KIND_LABEL[draft.kind]}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-sm font-semibold text-foreground">
+                  {KIND_LABEL[draft.kind]}
+                  {draft.modelUsed && <span className="ml-1.5 text-xs font-normal text-muted-foreground">· {draft.modelUsed}</span>}
+                </div>
+                <ReuiBadge variant={draft.kind === 'pes' ? 'outline' : 'warning-light'} size="xs">
+                  {KIND_NOTE[draft.kind]}
+                </ReuiBadge>
+              </div>
+
+              {draft.kind !== 'pes' && (
+                <Alert variant="warning">
+                  <InfoOutlinedIcon className="size-4" />
+                  <AlertTitle className="line-clamp-none">Rascunho de IA — revise e edite antes de usar</AlertTitle>
+                  <AlertDescription>
+                    <p>{AI_DRAFT_NOTICE}</p>
+                  </AlertDescription>
+                </Alert>
+              )}
+
+              <ReuiTextarea
+                value={draft.text}
+                onChange={(e) => setDraft((d) => (d ? { ...d, text: e.target.value } : d))}
+                rows={12}
+                aria-label={`Texto editável: ${KIND_LABEL[draft.kind]}`}
+                className="min-h-48 text-[0.85rem] leading-relaxed"
+              />
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => void copyDraft()} className={`${draftBtn} bg-primary text-primary-foreground shadow-sm hover:opacity-95`}>
+                  {copied === 'ok' ? <CheckRoundedIcon sx={{ fontSize: 16 }} /> : <ContentCopyRoundedIcon sx={{ fontSize: 16 }} />}
+                  {copied === 'ok' ? 'Copiado' : 'Copiar'}
+                </button>
+                <button type="button" onClick={saveDraft} disabled={!draft.text.trim()} className={`${draftBtn} border border-border bg-background text-foreground hover:bg-muted`}>
+                  <SaveAsOutlinedIcon sx={{ fontSize: 16 }} />
+                  Salvar na anotação
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDraft(null)}
+                  className="rounded-full px-3 py-2 text-xs font-bold text-muted-foreground transition hover:bg-muted hover:text-foreground cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-1.5"><DeleteOutlineOutlinedIcon sx={{ fontSize: 16 }} />Descartar</span>
+                </button>
+                {copied === 'fail' && <span className="text-xs text-muted-foreground">Não deu para copiar — selecione o texto e copie à mão.</span>}
+              </div>
+            </div>
+          )}
+        </FramePanel>
       </Frame>
 
       {/* Linha do Tempo Clínica (ReUI Timeline c-timeline-4) */}

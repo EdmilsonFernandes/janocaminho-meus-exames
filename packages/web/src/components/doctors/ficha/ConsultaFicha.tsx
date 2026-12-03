@@ -12,13 +12,15 @@ import ExpandMoreRoundedIcon from '@mui/icons-material/ExpandMoreRounded';
 import AddRoundedIcon from '@mui/icons-material/AddRounded';
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import FormatQuoteRoundedIcon from '@mui/icons-material/FormatQuoteRounded';
+import OpacityRoundedIcon from '@mui/icons-material/OpacityRounded';
 import { API_URL, photoUrlFor } from '../../../config';
 import { COPPER, SEM, copperText, tealText } from '../../../theme';
 import { copyText } from '../../../utils/clipboard';
 import { DoctorPatientSwitcher } from '../DoctorPatientSwitcher';
+import { ExamSourceSheet, type ExamSourceInput } from './ExamSourceSheet';
 import {
-  ago, axisOf, bmi, bpSummary, buildCopySummary, egfrCkdEpi2021, fmtDate, fmtNum, isStale,
-  linkInteractions, niceName, parseAllergy, parseConditions, type BpReading, type MarkerNow,
+  ALLERGY_UNREPORTED, ago, axisOf, bmi, bpSummary, buildCopySummary, egfrInfo, fmtDate, fmtNum, groupChanges, isImprovement, isStale,
+  linkInteractions, niceName, parseAllergy, parseConditions, type BpReading, type ChangeRow, type CreatinineInput, type MarkerNow,
 } from './fichaModel';
 
 /**
@@ -32,6 +34,16 @@ import {
  *  4. Fora da faixa agora: tabela por eixo clínico, valor + anterior + mini-gráfico + idade.
  *  5. Remédios, perguntas abertas, corpo e hábitos (PA domiciliar, peso/IMC, FC, passos).
  * Sem escore inventado, sem contagem repetida, sem conduta escrita pelo app.
+ *
+ * 03/12/26 (visão do médico, propostas #1 e #3):
+ *  - TFGe (CKD-EPI 2021) para TODA creatinina — a "normal" do laboratório em idoso já dá < 60
+ *    (âmbar, nunca vermelho); sem idade/sexo no cadastro = "não calculável", nunca número chutado;
+ *  - cada valor alterado abre o LAUDO ORIGINAL em 1 toque (ExamSourceSheet — mesma permissão do
+ *    DoctorExamDetail), com "Voltar ao Resumo";
+ *  - "Desde a sua última anotação" mostra o que PIOROU e o que MELHOROU/normalizou (vitória do
+ *    tratamento também é dado de consulta);
+ *  - alergia não informada nunca parece "sem alergia";
+ *  - mini-gráficos em 1 chamada em lote (timeseries-batch) em vez de até 8 GETs.
  */
 
 type Props = {
@@ -58,6 +70,15 @@ type Props = {
 };
 
 type Series = { name: string; unit: string | null; refLow: number | null; refHigh: number | null; points: { at: string; v: number }[] };
+/** Item alterado de /items/abnormal (o que a Ficha lê dele). */
+type Abn = {
+  id?: string; examId?: string | null; name?: string; nameCanonical?: string | null;
+  valueNumeric?: number | null; valueText?: string | null; unit?: string | null; flag?: string | null;
+  refText?: string | null; refLow?: number | null; refHigh?: number | null;
+  examTitle?: string | null; performedAt?: string | null; isCurrent?: boolean; isNormalizedInNewerExam?: boolean;
+};
+/** Creatinina mais recente vinda do /pre-visit (normal ou alterada). */
+type CreatSource = CreatinineInput & { examId?: string | null; examTitle?: string | null };
 
 const sem = (k: keyof typeof SEM) => (t: Theme) => SEM[k][t.palette.mode];
 const H = { fontFamily: 'Poppins, sans-serif' } as const;
@@ -77,6 +98,11 @@ const Section = ({ title, aside, children, id }: { title: string; aside?: ReactN
 /** Linhas com divisória interna (lista dentro de card = divisória, nunca borda própria). */
 const Rows = ({ children }: { children: ReactNode }) => (
   <Box sx={{ '& > * + *': { borderTop: '1px solid', borderColor: 'divider' } }}>{children}</Box>
+);
+
+/** Rótulo pequeno dentro de uma seção: eixo clínico ("Rim e eletrólitos") ou subgrupo ("Melhorou"). */
+const SubLabel = ({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'neutral' | 'ok' }) => (
+  <Typography component="div" sx={{ px: 2, pt: 1, pb: 0.5, fontSize: 11.5, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: tone === 'ok' ? sem('ok') : 'text.secondary', bgcolor: (t: Theme) => (t.palette.mode === 'dark' ? 'rgba(255,255,255,.03)' : '#f7f9f9'), borderTop: '1px solid', borderColor: 'divider' }}>{children}</Typography>
 );
 
 const Spark = ({ s, w = 76, h = 26 }: { s: Series; w?: number; h?: number }) => {
@@ -116,6 +142,34 @@ const Delta = ({ prev, last }: { prev: number | null | undefined; last: number |
   );
 };
 
+/** Linha "antes → agora". Tocável (≥ 44px) quando sabe de que exame veio → abre o laudo original. */
+const ChangeRowView = ({ c, onOpen }: { c: ChangeRow; onOpen?: () => void }) => {
+  const good = isImprovement(c.direction);
+  const tone = good ? sem('ok') : c.direction === 'piorou' ? sem('warn') : 'text.secondary';
+  const sx = { px: 2, py: 1.25, minHeight: 52 } as const;
+  const inner = (
+    <>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography noWrap sx={{ fontWeight: 600, fontSize: 14.5 }}>{niceName(c.name)}</Typography>
+        <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: tone }}>{c.direction === 'normalizou' ? 'normalizou' : good ? 'melhorou' : c.direction === 'piorou' ? 'piorou' : 'mudou'}</Typography>
+      </Box>
+      <Typography sx={{ fontVariantNumeric: 'tabular-nums', fontSize: 15, whiteSpace: 'nowrap' }}>
+        <Box component="span" sx={{ color: 'text.secondary' }}>{c.prev != null ? fmtNum(c.prev) : c.prevText ?? '—'}</Box>
+        <Box component="span" sx={{ color: 'text.disabled', mx: 0.75 }}>→</Box>
+        <Box component="b" sx={{ fontWeight: 800, color: c.direction === 'piorou' ? sem('warn') : good ? sem('ok') : 'text.primary' }}>{c.last != null ? fmtNum(c.last) : c.lastText}</Box>
+        {c.unit && <Box component="span" sx={{ fontSize: 12, color: 'text.secondary', ml: 0.5 }}>{c.unit}</Box>}
+      </Typography>
+      {onOpen && <ChevronRightRoundedIcon sx={{ fontSize: 18, color: 'text.secondary', flexShrink: 0 }} />}
+    </>
+  );
+  return onOpen ? (
+    <ButtonBase onClick={onOpen} aria-label={`${niceName(c.name)}: ${c.prev != null ? fmtNum(c.prev) : c.prevText ?? '—'} → ${c.last != null ? fmtNum(c.last) : c.lastText ?? '—'} — ver laudo original`}
+      sx={{ display: 'flex', width: '100%', textAlign: 'left', alignItems: 'center', gap: 1.5, ...sx }}>{inner}</ButtonBase>
+  ) : (
+    <Stack direction="row" alignItems="center" spacing={1.5} sx={sx}>{inner}</Stack>
+  );
+};
+
 /* ── componente ────────────────────────────────────────────────────────────────── */
 
 export const ConsultaFicha = (p: Props) => {
@@ -137,11 +191,12 @@ export const ConsultaFicha = (p: Props) => {
   const [condOpen, setCondOpen] = useState(false);
   const [allergyOpen, setAllergyOpen] = useState(false);
   const [added, setAdded] = useState<Record<string, boolean>>({});
+  const [source, setSource] = useState<ExamSourceInput | null>(null); // valor tocado → sheet do laudo
 
   // marcadores FORA da faixa no resultado mais recente de cada um (régua "agora")
   const current = useMemo(() => {
-    const by = new Map<string, any>();
-    for (const it of p.abnormalItems) {
+    const by = new Map<string, Abn>();
+    for (const it of p.abnormalItems as Abn[]) {
       if (it.isCurrent === false || it.isNormalizedInNewerExam) continue;
       const k = String(it.nameCanonical || it.name || '').toUpperCase();
       const prev = by.get(k);
@@ -164,28 +219,29 @@ export const ConsultaFicha = (p: Props) => {
     return () => { alive = false; };
   }, [pid, h, p.canSeeHealth]);
 
-  // séries só dos marcadores fora da faixa agora (+ creatinina p/ a TFGe) — no máx. 8 GETs
+  // séries só dos marcadores fora da faixa agora — 1 chamada em lote (eram até 8 GETs por paciente;
+  // no 4G do consultório os mini-gráficos atrasavam). Mesma permissão/pipeline do GET individual.
   const seriesKey = current.map((c) => c.nameCanonical || c.name).join('|');
   useEffect(() => {
-    if (!pid || !p.canSeeHealth || !current.length) return;
+    if (!pid || !p.canSeeHealth) return;
+    const names = [...new Set(current.map((c) => String(c.nameCanonical || c.name)).filter(Boolean))].slice(0, 8);
+    if (!names.length) return;
     let alive = true;
-    const names = [...new Set(current.map((c) => String(c.nameCanonical || c.name)))].slice(0, 8);
-    void Promise.all(names.map((n) =>
-      fetch(`${API_URL}/doctor/patients/${pid}/items/timeseries?nameCanonical=${encodeURIComponent(n)}`, { headers: h })
-        .then((r) => (r.ok ? r.json() : null)).catch(() => null)
-        .then((d) => [n, d] as const),
-    )).then((rows) => {
-      if (!alive) return;
-      const out: Record<string, Series> = {};
-      for (const [n, d] of rows) {
-        if (!d?.points) continue;
-        out[n.toUpperCase()] = {
-          name: n, unit: d.unit ?? null, refLow: d.refLow ?? null, refHigh: d.refHigh ?? null,
-          points: (d.points as any[]).filter((x) => typeof x.valueNumeric === 'number').map((x) => ({ at: x.performedAt, v: x.valueNumeric })),
-        };
-      }
-      setSeries(out);
-    });
+    const qs = names.map((n) => `names=${encodeURIComponent(n)}`).join('&');
+    void fetch(`${API_URL}/doctor/patients/${pid}/items/timeseries-batch?${qs}`, { headers: h })
+      .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+      .then((d: { series?: Record<string, { unit?: string | null; refLow?: number | null; refHigh?: number | null; points?: { performedAt?: string; valueNumeric?: number }[] }> } | null) => {
+        if (!alive || !d?.series) return;
+        const out: Record<string, Series> = {};
+        for (const [n, s] of Object.entries(d.series)) {
+          if (!s?.points?.length) continue;
+          out[n.toUpperCase()] = {
+            name: n, unit: s.unit ?? null, refLow: s.refLow ?? null, refHigh: s.refHigh ?? null,
+            points: s.points.filter((x) => typeof x.valueNumeric === 'number').map((x) => ({ at: x.performedAt ?? '', v: x.valueNumeric as number })),
+          };
+        }
+        setSeries(out);
+      });
     return () => { alive = false; };
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
   }, [pid, seriesKey, p.canSeeHealth, h]);
@@ -198,13 +254,25 @@ export const ConsultaFicha = (p: Props) => {
     const s = series[canon.toUpperCase()];
     return s && s.points.length >= 2 ? s.points[s.points.length - 2].v : null;
   };
-  const markersNow: MarkerNow[] = current.map((c) => ({ name: c.nameCanonical || c.name, value: c.valueNumeric ?? null, valueText: c.valueText, unit: c.unit, at: c.performedAt, abnormal: true, prev: prevOf(String(c.nameCanonical || c.name)) }));
+  const markersNow: MarkerNow[] = current.map((c) => ({ name: c.nameCanonical || c.name || '', value: c.valueNumeric ?? null, valueText: c.valueText, unit: c.unit, at: c.performedAt, abnormal: true, prev: prevOf(String(c.nameCanonical || c.name)) }));
   const safety = linkInteractions(p.medsInfo?.critical ?? [], markersNow);
 
-  const creat = p.abnormalItems.find((i) => /CREATININ/i.test(String(i.nameCanonical || i.name)) && i.isCurrent !== false)
-    ?? (pre?.topIssues ?? []).find((i: any) => /creatinin/i.test(i.name));
-  const creatValue: number | null = creat ? (creat.valueNumeric ?? creat.last ?? null) : null;
-  const egfr = egfrCkdEpi2021(creatValue, age, sex);
+  // Creatinina MAIS RECENTE (normal ou alterada) → TFGe para todo mundo. Vem do /pre-visit (escopo
+  // 'exams' + recorte examIds); fallback para o item alterado quando o brief falha. Idade/sexo do
+  // cadastro: sem eles a Ficha diz "não calculável" em vez de inventar.
+  const creatAbnormal: CreatSource | null = (p.abnormalItems as Abn[]).find((i) => /CREATININ/i.test(String(i.nameCanonical || i.name)) && i.isCurrent !== false) ?? null;
+  const creatTop: CreatSource | null = (pre?.topIssues ?? []).find((i: ChangeRow) => /creatinin/i.test(String(i.name))) ?? null;
+  const creatSource: CreatSource | null = pre?.creatinine ?? creatAbnormal ?? creatTop;
+  const egfr = useMemo(() => egfrInfo(creatSource, age ?? pre?.patient?.age ?? null, sex ?? pre?.patient?.gender ?? null), [creatSource, age, sex, pre?.patient?.age, pre?.patient?.gender]);
+  const creatLabel = creatSource
+    ? `creatinina ${creatSource.valueNumeric != null ? fmtNum(creatSource.valueNumeric) : '—'}${creatSource.unit ? ` ${creatSource.unit}` : ''}${creatSource.performedAt ? ` de ${fmtDate(creatSource.performedAt)}` : ''}`
+    : '';
+  const egfrStale = !!creatSource?.performedAt && isStale(creatSource.performedAt);
+  const egfrInput: ExamSourceInput | null = creatSource && egfr?.value != null ? {
+    name: 'TFGe (CKD-EPI 2021)', valueNumeric: egfr.value, unit: 'mL/min/1,73m²', detail: creatLabel,
+    performedAt: creatSource.performedAt ?? null, examId: creatSource.examId ?? null, examTitle: creatSource.examTitle ?? null,
+    ...(egfr.status === 'low' ? { badge: 'abaixo de 60', tone: 'warn' as const, refText: '≥ 60 mL/min/1,73m² (KDIGO)' } : { tone: 'neutral' as const }),
+  } : null;
 
   const bp = bpSummary(vit?.bloodPressure as BpReading[] | undefined);
   const weight: number | null = vit?.summary?.lastWeightKg ?? p.patient?.latestWeight?.value ?? null;
@@ -214,7 +282,8 @@ export const ConsultaFicha = (p: Props) => {
 
   const lastNote = [...p.notes].sort((a, b) => +new Date(b.createdAt) - +new Date(a.createdAt))[0];
   const since = pre?.lastVisit ?? lastNote?.createdAt ?? null;
-  const changes: any[] = (pre?.topIssues ?? []).filter((i: any) => i.last != null || i.lastText);
+  // dois grupos: o que pede atenção (piorou / segue alterado) e o que melhorou ou normalizou
+  const changeGroups = useMemo(() => groupChanges(pre?.topIssues, pre?.improved), [pre]);
   const pendingTests: { name: string; why: string }[] = [
     ...(pre?.investigate ?? []).map((x: any) => ({ name: x.name, why: x.ageMonths ? `último há ${x.ageMonths} meses` : 'nunca feito' })),
     ...(pre?.followUpTests ?? []).filter((n: string) => !(pre?.investigate ?? []).some((x: any) => niceName(x.name) === niceName(n))).map((n: string) => ({ name: n, why: 'rastreio de rotina' })),
@@ -229,11 +298,13 @@ export const ConsultaFicha = (p: Props) => {
     const txt = buildCopySummary({
       name, age, sex, convenio: p.patient?.convenio, allergy: allergy.has ? allergy.text : null, conditions,
       meds: activeMeds.map((m: any) => ({ name: m.name, dosage: m.dosage, frequency: m.frequency })),
-      safety, changes: changes.map((c) => ({ name: c.name, prev: c.prev, last: c.last, unit: c.unit })), changesSince: since,
-      abnormalNow: markersNow, egfr, bp, weightKg: weight, bmi: imc, weightDelta,
+      safety, changes: changeGroups.attention.map((c) => ({ name: c.name, prev: c.prev ?? null, last: c.last ?? null, unit: c.unit })),
+      improved: changeGroups.improved.map((c) => ({ name: c.name, prev: c.prev ?? null, last: c.last ?? null, unit: c.unit })),
+      changesSince: since,
+      abnormalNow: markersNow, egfr: egfr?.value ?? null, egfrAt: creatSource?.performedAt ?? null, bp, weightKg: weight, bmi: imc, weightDelta,
       pending: pendingTests.map((x) => niceName(x.name)),
     });
-    copyText(txt);
+    void copyText(txt);
     p.onNotify('Resumo copiado — cole no prontuário da clínica.', 'success');
   };
 
@@ -249,6 +320,20 @@ export const ConsultaFicha = (p: Props) => {
       p.onNotify('Não foi possível adicionar agora. Tente de novo.', 'error');
     }
   };
+
+  /** Laudo original de um marcador alterado (toque na linha). */
+  const openAbn = (c: Abn) => setSource({
+    name: niceName(String(c.nameCanonical || c.name || '')), valueNumeric: c.valueNumeric ?? null, valueText: c.valueText ?? null, unit: c.unit ?? null,
+    refText: c.refText ?? null, refLow: c.refLow ?? null, refHigh: c.refHigh ?? null, flag: c.flag ?? null, tone: 'warn',
+    performedAt: c.performedAt ?? null, examId: c.examId ?? null, examTitle: c.examTitle ?? null,
+  });
+  /** Laudo de uma linha "antes → agora" (o valor ATUAL é o do exame mais recente). */
+  const openChange = (c: ChangeRow) => setSource({
+    name: niceName(c.name), valueNumeric: c.last ?? null, valueText: c.lastText ?? null, unit: c.unit ?? null,
+    badge: c.direction === 'normalizou' ? 'normalizou' : isImprovement(c.direction) ? 'melhorou' : null, tone: isImprovement(c.direction) ? 'ok' : 'warn',
+    detail: `antes: ${c.prev != null ? fmtNum(c.prev) : c.prevText ?? '—'}${c.unit ? ` ${c.unit}` : ''}`,
+    performedAt: c.performedAt ?? null, examId: c.examId ?? null,
+  });
 
   const busy = p.loading || loadingExtra;
 
@@ -299,7 +384,8 @@ export const ConsultaFicha = (p: Props) => {
             </Typography>
           </ButtonBase>
         ) : (
-          <Chip label="Sem alergia informada" variant="outlined" sx={{ height: 28, fontSize: 12.5, fontWeight: 600, borderRadius: '8px', color: 'text.secondary' }} />
+          /* Não informado ≠ sem alergia: âmbar discreto pedindo a confirmação (nunca "sem alergia"). */
+          <Chip label={ALLERGY_UNREPORTED} variant="outlined" sx={{ height: 28, fontSize: 12.5, fontWeight: 600, borderRadius: '8px', color: sem('warn'), borderColor: alpha(SEM.warn[t.palette.mode], 0.45), bgcolor: alpha(SEM.warn[t.palette.mode], dark ? 0.1 : 0.06) }} />
         )}
         {(condOpen ? conditions : conditions.slice(0, 3)).map((c) => (
           <Chip key={c} label={c} sx={{ height: 28, maxWidth: '100%', fontSize: 12.5, fontWeight: 600, borderRadius: '8px', bgcolor: dark ? 'rgba(255,255,255,.07)' : '#eef2f2' }} />
@@ -351,30 +437,36 @@ export const ConsultaFicha = (p: Props) => {
     </Stack>
   );
 
+  const hasAttention = changeGroups.attention.length > 0;
+  const hasImproved = changeGroups.improved.length > 0;
+
   const changesBlock = p.canSeeHealth && (
     <Section title={since ? 'Desde a sua última anotação' : 'O que mudou nos últimos exames'} aside={since ? `${fmtDate(since)} · ${ago(since)}` : undefined}>
       {busy && !pre ? (
         <Box sx={{ px: 2, pb: 2 }}><Skeleton height={28} /><Skeleton height={28} /><Skeleton height={28} width="70%" /></Box>
       ) : (
         <>
-          {changes.length > 0 ? (
-            <Rows>
-              {changes.map((c) => (
-                <Stack key={c.name} direction="row" alignItems="center" spacing={1.5} sx={{ px: 2, py: 1.25, minHeight: 52 }}>
-                  <Box sx={{ flex: 1, minWidth: 0 }}>
-                    <Typography noWrap sx={{ fontWeight: 600, fontSize: 14.5 }}>{niceName(c.name)}</Typography>
-                    <Typography sx={{ fontSize: 12.5, fontWeight: 600, color: c.direction === 'piorou' ? sem('warn') : c.direction === 'melhorou' ? sem('ok') : 'text.secondary' }}>{c.direction === 'melhorou' ? 'melhorou' : c.direction === 'piorou' ? 'piorou' : 'mudou'}</Typography>
-                  </Box>
-                  <Typography sx={{ fontVariantNumeric: 'tabular-nums', fontSize: 15, whiteSpace: 'nowrap' }}>
-                    <Box component="span" sx={{ color: 'text.secondary' }}>{c.prev != null ? fmtNum(c.prev) : c.prevText ?? '—'}</Box>
-                    <Box component="span" sx={{ color: 'text.disabled', mx: 0.75 }}>→</Box>
-                    <Box component="b" sx={{ fontWeight: 800, color: c.direction === 'piorou' ? sem('warn') : c.direction === 'melhorou' ? sem('ok') : 'text.primary' }}>{c.last != null ? fmtNum(c.last) : c.lastText}</Box>
-                    {c.unit && <Box component="span" sx={{ fontSize: 12, color: 'text.secondary', ml: 0.5 }}>{c.unit}</Box>}
-                  </Typography>
-                </Stack>
-              ))}
-            </Rows>
-          ) : (
+          {hasAttention && (
+            <>
+              {hasImproved && <SubLabel>Precisa de atenção</SubLabel>}
+              <Rows>
+                {changeGroups.attention.map((c) => (
+                  <ChangeRowView key={c.name} c={c} onOpen={c.examId ? () => openChange(c) : undefined} />
+                ))}
+              </Rows>
+            </>
+          )}
+          {hasImproved && (
+            <>
+              <SubLabel tone="ok">Melhorou</SubLabel>
+              <Rows>
+                {changeGroups.improved.map((c) => (
+                  <ChangeRowView key={c.name} c={c} onOpen={c.examId ? () => openChange(c) : undefined} />
+                ))}
+              </Rows>
+            </>
+          )}
+          {!hasAttention && !hasImproved && (
             <Typography sx={{ px: 2, pb: 1.5, fontSize: 13.5, color: 'text.secondary' }}>Nenhuma mudança relevante entre os dois últimos exames.</Typography>
           )}
           {lastNote && (
@@ -407,9 +499,9 @@ export const ConsultaFicha = (p: Props) => {
 
   // fora da faixa agora, agrupado por eixo clínico
   const groups = useMemo(() => {
-    const g = new Map<string, { label: string; items: any[] }>();
+    const g = new Map<string, { label: string; items: Abn[] }>();
     for (const c of current) {
-      const a = axisOf(String(c.nameCanonical || c.name));
+      const a = axisOf(String(c.nameCanonical || c.name || ''));
       if (!g.has(a.key)) g.set(a.key, { label: a.label, items: [] });
       g.get(a.key)!.items.push(c);
     }
@@ -417,26 +509,70 @@ export const ConsultaFicha = (p: Props) => {
     return [...g.entries()].sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])).map(([k, v]) => ({ key: k, ...v }));
   }, [current]);
 
+  // TFGe < 60 entra como achado renal (creatinina "normal" do laboratório em idoso) — âmbar, nunca vermelho.
+  const egfrLow = egfrInput !== null && egfr?.status === 'low';
+  const egfrLowRow = egfrLow && creatSource && (
+    <ButtonBase onClick={() => setSource(egfrInput)} aria-label={`TFGe ${egfr?.value} mL/min/1,73m² — ver laudo original`}
+      sx={{ display: 'flex', width: '100%', textAlign: 'left', alignItems: 'center', gap: 1.25, px: 2, py: 1.1, minHeight: 56 }}>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Stack direction="row" alignItems="baseline" spacing={0.75} sx={{ minWidth: 0 }}>
+          <Typography noWrap sx={{ fontWeight: 600, fontSize: 14.5 }}>TFGe (CKD-EPI 2021)</Typography>
+          {egfrStale && <Chip label="desatualizado" size="small" sx={{ height: 20, fontSize: 11, fontWeight: 700, borderRadius: '6px', color: sem('warn'), bgcolor: alpha(SEM.warn[t.palette.mode], 0.1) }} />}
+        </Stack>
+        <Typography noWrap sx={{ fontSize: 12, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>{creatLabel}</Typography>
+      </Box>
+      <Box sx={{ textAlign: 'right', minWidth: 74 }}>
+        <Typography sx={{ fontWeight: 800, fontSize: 16, color: sem('warn'), fontVariantNumeric: 'tabular-nums', lineHeight: 1.2, whiteSpace: 'nowrap' }}>
+          {egfr?.value}
+          <Box component="span" sx={{ fontSize: 11.5, fontWeight: 600, color: 'text.secondary', ml: 0.4 }}>mL/min/1,73m²</Box>
+        </Typography>
+      </Box>
+    </ButtonBase>
+  );
+
+  // TFGe ≥ 60 ou não calculável: linha neutra no fim da seção (todo dado diz de quando é / por que não dá).
+  const egfrNote = creatSource && !egfrLow && (
+    <ButtonBase disabled={!egfrInput || !creatSource.examId} onClick={() => egfrInput && setSource(egfrInput)} aria-label={egfr?.value != null ? `TFGe ${egfr.value} mL/min/1,73m² — ver laudo original` : 'TFGe não calculável'}
+      sx={{ display: 'flex', width: '100%', textAlign: 'left', alignItems: 'center', gap: 1.25, px: 2, py: 1, minHeight: 44, borderTop: '1px solid', borderColor: 'divider', '&.Mui-disabled': { opacity: 1 } }}>
+      <OpacityRoundedIcon sx={{ fontSize: 18, color: 'text.secondary', flexShrink: 0 }} />
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography noWrap sx={{ fontSize: 13.5, fontWeight: 600, color: 'text.primary' }}>
+          {egfr?.value != null ? `TFGe ${egfr.value} mL/min/1,73m²` : 'TFGe não calculável'}
+          {egfrStale && egfr?.value != null && <Box component="span" sx={{ fontSize: 11, fontWeight: 700, color: sem('warn'), ml: 0.75 }}>desatualizado</Box>}
+        </Typography>
+        <Typography noWrap sx={{ fontSize: 12, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+          {egfr?.value != null ? `CKD-EPI 2021 · ${creatLabel}` : `${egfr?.reason ?? 'sem creatinina com valor numérico'} · ${creatLabel}`}
+        </Typography>
+      </Box>
+      {creatSource.examId && <ChevronRightRoundedIcon sx={{ fontSize: 18, color: 'text.secondary', flexShrink: 0 }} />}
+    </ButtonBase>
+  );
+
   const abnormalBlock = p.canSeeHealth && (
     <Section title="Fora da faixa agora" aside={current.length ? `${current.length} ${current.length === 1 ? 'marcador' : 'marcadores'}` : undefined}>
       {p.loading ? (
         <Box sx={{ px: 2, pb: 2 }}><Skeleton height={40} /><Skeleton height={40} /></Box>
-      ) : current.length === 0 ? (
-        <Typography sx={{ px: 2, pb: 1.75, fontSize: 13.5, color: 'text.secondary' }}>Todos os marcadores do último resultado estão na faixa de referência.</Typography>
+      ) : current.length === 0 && !egfrLow ? (
+        <Box>
+          <Typography sx={{ px: 2, pb: 1.75, fontSize: 13.5, color: 'text.secondary' }}>Todos os marcadores do último resultado estão na faixa de referência.</Typography>
+          {egfrNote}
+        </Box>
       ) : (
         <>
           {groups.map((g) => (
             <Box key={g.key}>
-              <Typography sx={{ px: 2, pt: 1, pb: 0.5, fontSize: 11.5, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'text.secondary', bgcolor: dark ? 'rgba(255,255,255,.03)' : '#f7f9f9', borderTop: '1px solid', borderColor: 'divider' }}>{g.label}</Typography>
+              <SubLabel>{g.label}</SubLabel>
               <Rows>
+                {g.key === 'renal' && egfrLowRow}
                 {g.items.map((c) => {
-                  const canon = String(c.nameCanonical || c.name);
+                  const canon = String(c.nameCanonical || c.name || '');
                   const s = series[canon.toUpperCase()];
                   const prior = s ? s.points.slice(-3, -1).map((x) => fmtNum(x.v)) : [];
                   const stale = isStale(c.performedAt);
                   const isCreat = /CREATININ/i.test(canon);
                   return (
-                    <Stack key={c.id} direction="row" alignItems="center" spacing={1.25} sx={{ px: 2, py: 1.1, minHeight: 56 }}>
+                    <ButtonBase key={c.id ?? canon} onClick={() => openAbn(c)} aria-label={`${niceName(canon)} ${c.valueNumeric != null ? fmtNum(c.valueNumeric) : c.valueText ?? ''}${c.unit ? ` ${c.unit}` : ''} — ver laudo original`}
+                      sx={{ display: 'flex', width: '100%', textAlign: 'left', alignItems: 'center', gap: 1.25, px: 2, py: 1.1, minHeight: 56 }}>
                       <Box sx={{ flex: 1, minWidth: 0 }}>
                         <Stack direction="row" alignItems="baseline" spacing={0.75} sx={{ minWidth: 0 }}>
                           <Typography noWrap sx={{ fontWeight: 600, fontSize: 14.5 }}>{niceName(canon)}</Typography>
@@ -445,8 +581,8 @@ export const ConsultaFicha = (p: Props) => {
                         <Typography noWrap sx={{ fontSize: 12, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
                           {prior.length ? `antes ${prior.join(' · ')}` : c.refText ? `ref. ${c.refText}` : ''}{prior.length || c.refText ? ' · ' : ''}{ago(c.performedAt)}
                         </Typography>
-                        {isCreat && egfr != null && (
-                          <Typography sx={{ fontSize: 12, fontWeight: 700, color: egfr < 60 ? sem('warn') : 'text.secondary' }}>TFGe {egfr} mL/min/1,73m² · CKD-EPI 2021</Typography>
+                        {isCreat && egfr?.value != null && (
+                          <Typography sx={{ fontSize: 12, fontWeight: 700, color: egfr.status === 'low' ? sem('warn') : 'text.secondary' }}>TFGe {egfr.value} mL/min/1,73m² · CKD-EPI 2021</Typography>
                         )}
                       </Box>
                       {s && <Spark s={s} />}
@@ -455,14 +591,22 @@ export const ConsultaFicha = (p: Props) => {
                           {c.valueNumeric != null ? fmtNum(c.valueNumeric) : c.valueText}
                           <Box component="span" sx={{ fontSize: 11.5, fontWeight: 600, color: 'text.secondary', ml: 0.4 }}>{c.unit}</Box>
                         </Typography>
-                        <Delta prev={s && s.points.length >= 2 ? s.points[s.points.length - 2].v : null} last={c.valueNumeric} />
+                        <Delta prev={s && s.points.length >= 2 ? s.points[s.points.length - 2].v : null} last={c.valueNumeric ?? null} />
                       </Box>
-                    </Stack>
+                    </ButtonBase>
                   );
                 })}
               </Rows>
             </Box>
           ))}
+          {/* TFGe baixa sem nenhum outro marcador renal alterado: eixo próprio (não some). */}
+          {egfrLowRow && !groups.some((g) => g.key === 'renal') && (
+            <Box>
+              <SubLabel>Rim e eletrólitos</SubLabel>
+              <Rows>{egfrLowRow}</Rows>
+            </Box>
+          )}
+          {egfrNote}
           <ButtonBase onClick={() => p.onOpenTab('alterados')} sx={{ width: '100%', minHeight: 48, justifyContent: 'center', gap: 0.5, borderTop: '1px solid', borderColor: 'divider', fontWeight: 700, fontSize: 13.5, color: tealText(t.palette.mode) }}>
             Histórico e revisão <ChevronRightRoundedIcon sx={{ fontSize: 18 }} />
           </ButtonBase>
@@ -542,7 +686,7 @@ export const ConsultaFicha = (p: Props) => {
     <Stack direction="row" spacing={0.75} alignItems="flex-start" sx={{ px: 0.5, color: 'text.secondary' }}>
       <InfoOutlinedIcon sx={{ fontSize: 15, mt: 0.2 }} />
       <Typography sx={{ fontSize: 12, lineHeight: 1.45 }}>
-        Dados compartilhados pelo paciente. Valores extraídos dos laudos — confira o original em Exames. O app organiza; a conduta é sua.
+        Dados compartilhados pelo paciente. Valores extraídos dos laudos — toque em um valor para ver o laudo original. O app organiza; a conduta é sua.
       </Typography>
     </Stack>
   );
@@ -578,7 +722,8 @@ export const ConsultaFicha = (p: Props) => {
           </Stack>
         </DialogContent>
       </Dialog>
+
+      <ExamSourceSheet open={!!source} onOpenChange={(o) => { if (!o) setSource(null); }} patientId={pid} token={p.token} item={source} />
     </Box>
   );
 };
-

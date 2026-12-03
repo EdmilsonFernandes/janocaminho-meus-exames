@@ -13,7 +13,32 @@ import { API_URL, token } from '../../config';
  *  não tem exames mostra passos concretos em vez de tiles vazios — ataca o cliff do dia 0
  *  (63% não voltam). Estado 100% REAL do server (exames / uso de IA / convite de médico),
  *  nada de localStorage — sobrevive a troca de aparelho. Renderiza SÓ no estado vazio:
- *  1º exame enviado = checklist cumpre a missão e sai de cena (a celebração W1 assume). */
+ *  1º exame enviado = checklist cumpre a missão e sai de cena (a celebração W1 assume).
+ *  Depois do 1º exame, quem continua o roteiro é o FirstStepsCard (mesma fonte de dados). */
+
+/** Progresso da ativação lido do servidor: usou a IA (lançamento ai_*) e convidou médico (shares).
+ *  null = ainda não sei (carregando ou sem rede) — nunca conta como feito nem como pendência certa. */
+export function useActivationProgress(): { aiUsed: boolean | null; doctorInvited: boolean | null } {
+  const [aiUsed, setAiUsed] = useState<boolean | null>(null);
+  const [doctorInvited, setDoctorInvited] = useState<boolean | null>(null);
+
+  // Estado server: usou IA (algum lançamento ai_*) + convidou médico (shares). Paralelo, best-effort.
+  useEffect(() => {
+    let alive = true;
+    const h = { Authorization: `Bearer ${token()}` };
+    fetch(`${API_URL}/billing/credits/history?page=1`, { headers: h })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (alive) setAiUsed((d?.items ?? []).some((t: { kind?: string }) => String(t.kind || '').startsWith('ai_'))); })
+      .catch(() => { if (alive) setAiUsed(null); });
+    fetch(`${API_URL}/doctor-shares`, { headers: h })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (alive) setDoctorInvited(Array.isArray(d) ? d.length > 0 : Array.isArray(d?.shares) ? d.shares.length > 0 : false); })
+      .catch(() => { if (alive) setDoctorInvited(null); });
+    return () => { alive = false; };
+  }, []);
+
+  return { aiUsed, doctorInvited };
+}
 
 interface Step {
   id: string;
@@ -27,21 +52,7 @@ interface Step {
 
 export const ActivationChecklist = ({ exams }: { exams: number }) => {
   const navigate = useNavigate();
-  const [aiUsed, setAiUsed] = useState<boolean | null>(null);
-  const [doctorInvited, setDoctorInvited] = useState<boolean | null>(null);
-
-  // Estado server: usou IA (algum lançamento ai_*) + convidou médico (shares). Paralelo, best-effort.
-  useEffect(() => {
-    const h = { Authorization: `Bearer ${token()}` };
-    fetch(`${API_URL}/billing/credits/history?page=1`, { headers: h })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setAiUsed((d?.items ?? []).some((t: any) => String(t.kind || '').startsWith('ai_'))))
-      .catch(() => setAiUsed(null));
-    fetch(`${API_URL}/doctor-shares`, { headers: h })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => setDoctorInvited(Array.isArray(d) ? d.length > 0 : Array.isArray(d?.shares) ? d.shares.length > 0 : false))
-      .catch(() => setDoctorInvited(null));
-  }, []);
+  const { aiUsed, doctorInvited } = useActivationProgress();
 
   const steps: Step[] = [
     {

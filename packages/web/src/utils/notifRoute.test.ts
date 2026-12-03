@@ -48,6 +48,7 @@ describe('03/12/26 — cada notificação abre a tela de que ela fala', () => {
 
   it('notificações da central vêm com tipo na raiz: mesmo destino', () => {
     expect(notifRoute({ type: 'achievement', data: { badgeId: 'b1' } })).toBe('/conquistas');
+    expect(notifRoute({ type: 'monthly_digest', data: { month: '2026-11' } })).toBe('/relatorio');
     expect(notifRoute({ type: 'bonus' })).toBe('/');
     expect(notifRoute({ type: 'exam_ready', data: { examId: 'e9' } })).toBe('/exams/e9/show');
   });

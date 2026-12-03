@@ -5,8 +5,13 @@
 // valores) carrega on-demand ao expandir. Fetch próprio + poll 30s enquanto
 // aberto (paciente pode compartilhar DURANTE a chamada). v2 design-critic:
 // tokens dark AA, floor 12px, retry, Material icons, chip com ellipsis.
+// 03/12/26 (visão do médico #7): o brief era mais antigo que a Ficha da Consulta —
+// ganhou TFGe (CKD-EPI 2021) p/ toda creatinina, PA domiciliar e "Copiar resumo",
+// com as MESMAS regras puras da Ficha (fichaModel). O miolo NÃO foi trocado pela
+// ConsultaFicha de propósito: a sala mostra este brief também para o PACIENTE
+// (Teleconsulta.tsx: "Ver meus exames"), e a Ficha exige as props do portal do médico.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Button, Card, CardContent, Chip, Collapse, Stack, Typography, useTheme } from '@mui/material';
+import { Box, Button, Card, CardContent, Chip, Collapse, IconButton, Stack, Tooltip, Typography, useTheme } from '@mui/material';
 import { Avatar } from '@mui/material';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -17,11 +22,17 @@ import FitnessCenterIcon from '@mui/icons-material/FitnessCenter';
 import BedtimeIcon from '@mui/icons-material/Bedtime';
 import DirectionsWalkIcon from '@mui/icons-material/DirectionsWalk';
 import MonitorWeightIcon from '@mui/icons-material/MonitorWeight';
+import SpeedIcon from '@mui/icons-material/Speed';
+import OpacityRoundedIcon from '@mui/icons-material/OpacityRounded';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import MedicationIcon from '@mui/icons-material/Medication';
+import ContentCopyRoundedIcon from '@mui/icons-material/ContentCopyRounded';
+import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import { API_URL, photoUrlFor } from '../../config';
 import { tealText } from '../../theme';
 import { fmtSleep, fmtSteps } from '../../utils/activityStats';
+import { copyText } from '../../utils/clipboard';
+import { bpSummary, buildCopySummary, egfrInfo, fmtNum, parseAllergy, type ChangeRow, type CreatinineInput } from '../doctors/ficha/fichaModel';
 
 export interface BriefItem {
   name: string;
@@ -70,6 +81,15 @@ interface VitalsBrief {
   };
   lastSyncAt: string | null;
   bodyComposition?: { latest: BodyCompBrief; previous: BodyCompBrief | null } | null;
+  /** PA aferida pelo paciente (value = sistólica, valueSecondary = diastólica) + altura p/ o IMC. */
+  bloodPressure?: { systolic: number; diastolic: number; at: string }[];
+  heightCm?: number | null;
+}
+/** Do /pre-visit (03/12/26): creatinina mais recente (normal ou alterada) + idade/sexo → TFGe; mudanças. */
+interface PreVisitBrief {
+  creatinine?: (CreatinineInput & { examId?: string | null; examTitle?: string | null }) | null;
+  patient?: { age: number | null; gender: string | null } | null;
+  topIssues?: ChangeRow[]; improved?: ChangeRow[];
 }
 interface BodyCompBrief {
   measuredAt: string; source: string; deviceBrand: string | null; deviceModel: string | null;
@@ -156,9 +176,12 @@ export const BriefClinico = ({ patientId, authToken, patientName, reason }: { pa
   const [detail, setDetail] = useState<Record<string, BriefItem[]>>({});
   const [vitals, setVitals] = useState<VitalsBrief | null>(null);
   const [ctx, setCtx] = useState<ContextBrief | null>(null);
+  const [pre, setPre] = useState<PreVisitBrief | null>(null);
+  const [copied, setCopied] = useState(false);
   const reqId = useRef(0);
   const vitalsReqId = useRef(0);
   const ctxReqId = useRef(0);
+  const preReqId = useRef(0);
 
   const load = useCallback(() => {
     const id = ++reqId.current;
@@ -195,16 +218,27 @@ export const BriefClinico = ({ patientId, authToken, patientName, reason }: { pa
       .catch(() => { if (id === ctxReqId.current) setCtx(null); });
   }, [patientId, authToken]);
 
+  // Pré-consulta (03/12/26): creatinina mais recente + idade/sexo p/ a TFGe, e as mudanças recentes.
+  // Mesmo padrão discreto do vitals/context — extra que nunca compete com o brief de exames.
+  const loadPre = useCallback(() => {
+    const id = ++preReqId.current;
+    fetch(`${API_URL}/doctor/patients/${patientId}/pre-visit`, { headers: { Authorization: `Bearer ${authToken}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: PreVisitBrief | null) => { if (id === preReqId.current) setPre(d); })
+      .catch(() => { if (id === preReqId.current) setPre(null); });
+  }, [patientId, authToken]);
+
   useEffect(() => {
-    setExams(null); setDetail({}); setOpenId(null); setVitals(null); setCtx(null);
+    setExams(null); setDetail({}); setOpenId(null); setVitals(null); setCtx(null); setPre(null);
     load();
     loadVitals();
     loadContext();
+    loadPre();
     // fix critic #7: poll 30s enquanto aberto — o paciente pode compartilhar
     // DURANTE a chamada e o brief precisa aparecer sem fechar/abrir.
-    const iv = setInterval(() => { load(); loadVitals(); loadContext(); }, 30_000);
+    const iv = setInterval(() => { load(); loadVitals(); loadContext(); loadPre(); }, 30_000);
     return () => clearInterval(iv);
-  }, [load, loadVitals, loadContext]);
+  }, [load, loadVitals, loadContext, loadPre]);
 
   const toggle = useCallback(async (id: string) => {
     setOpenId((cur) => (cur === id ? null : id));
@@ -217,6 +251,33 @@ export const BriefClinico = ({ patientId, authToken, patientName, reason }: { pa
   }, [authToken, detail, patientId]);
 
   const totalAbnormal = (exams ?? []).reduce((n, e) => n + (e.items?.length ?? 0), 0);
+
+  /* ── TFGe + PA domiciliar + Copiar resumo (03/12/26) — regras puras da Ficha da Consulta ── */
+  const isDark = theme.palette.mode === 'dark';
+  // TFGe para TODA creatinina (a "normal" do laboratório em idoso já dá < 60). Sem idade/sexo no
+  // cadastro → "não calculável" com o motivo; nunca número inventado.
+  const creat = pre?.creatinine ?? null;
+  const sex: 'male' | 'female' | null = pre?.patient?.gender === 'male' || pre?.patient?.gender === 'female' ? pre.patient.gender : null;
+  const egfr = egfrInfo(creat, pre?.patient?.age ?? null, sex);
+  const creatLabel = creat
+    ? `creatinina ${creat.valueNumeric != null ? fmtNum(creat.valueNumeric) : '—'}${creat.unit ? ` ${creat.unit}` : ''}${creat.performedAt ? ` de ${fmtDate(creat.performedAt)}` : ''}`
+    : '';
+  const bp = bpSummary(vitals?.bloodPressure);
+  const allergy = parseAllergy(ctx?.allergies);
+  const copySummary = async () => {
+    const row = (c: ChangeRow) => ({ name: c.name, prev: c.prev ?? null, last: c.last ?? null, unit: c.unit });
+    const txt = buildCopySummary({
+      name: patientName || 'Paciente', age: pre?.patient?.age ?? null, sex,
+      allergy: allergy.has ? allergy.text : null,
+      meds: (ctx?.medications ?? []).map((m) => ({ name: m.name, dosage: m.dosage, frequency: m.frequency })),
+      changes: (pre?.topIssues ?? []).map(row), improved: (pre?.improved ?? []).map(row),
+      abnormalNow: (exams ?? []).flatMap((e) => (e.items ?? []).map((it) => ({ name: it.name, value: null, valueText: it.valueText, unit: it.unit ?? null, at: e.performedAt ?? null, abnormal: true }))).slice(0, 14),
+      egfr: egfr?.value ?? null, egfrAt: creat?.performedAt ?? null, bp, weightKg: vitals?.summary?.lastWeightKg ?? null,
+    });
+    const ok = await copyText(txt);
+    setCopied(ok);
+    if (ok) setTimeout(() => setCopied(false), 1800);
+  };
 
   return (
     <Box sx={{ p: 2, pb: 3, maxWidth: 560, mx: 'auto' }}>
@@ -231,6 +292,14 @@ export const BriefClinico = ({ patientId, authToken, patientName, reason }: { pa
         {exams && exams.length > 0 && (
           <Chip size="small" label={`${totalAbnormal} alterados`} sx={{ height: 24, fontSize: 12, fontWeight: 800, bgcolor: theme.palette.mode === 'dark' ? 'rgba(248,113,113,.14)' : 'rgba(239,68,68,.10)', color: theme.palette.mode === 'dark' ? '#f87171' : '#b91c1c', borderRadius: '8px' }} />
         )}
+        {/* Copiar resumo (03/12/26) — mesmo texto determinístico da Ficha, pronto para o prontuário da clínica. */}
+        <Tooltip title={copied ? 'Resumo copiado' : 'Copiar resumo para o prontuário'}>
+          <span>
+            <IconButton onClick={() => void copySummary()} aria-label="Copiar resumo para o prontuário" sx={{ width: 44, height: 44, flexShrink: 0, color: (t) => tealText(t.palette.mode) }}>
+              {copied ? <CheckRoundedIcon sx={{ fontSize: 20 }} /> : <ContentCopyRoundedIcon sx={{ fontSize: 20 }} />}
+            </IconButton>
+          </span>
+        </Tooltip>
       </Stack>
       <Typography sx={{ fontSize: 12.5, color: 'text.secondary', mb: 1.5 }}>
         {patientName ? `${patientName} · ` : ''}exames compartilhados — em destaque o que saiu da referência.
@@ -318,6 +387,39 @@ export const BriefClinico = ({ patientId, authToken, patientName, reason }: { pa
                     Declarado pelo paciente no app — exames acompanham; não tornam o uso seguro.
                   </Typography>
                 </>
+              )}
+            </CardContent>
+          </Card>
+        );
+      })()}
+
+      {/* TFGe (03/12/26) — mesma regra da Ficha da Consulta: TODA creatinina (a "normal" do
+          laboratório em idoso já dá < 60), sempre com a data; < 60 em âmbar, sem vermelho. Sem
+          idade/sexo no cadastro = "não calculável" com o motivo, nunca número inventado. */}
+      {creat && (() => {
+        const low = egfr?.status === 'low';
+        const amber = isDark ? '#fbbf24' : '#b45309';
+        return (
+          <Card sx={{ borderRadius: '16px', mb: 1.5, border: '1px solid', borderColor: low ? 'rgba(245,158,11,.45)' : 'divider' }}>
+            <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+              <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
+                <OpacityRoundedIcon sx={{ fontSize: 18, color: low ? amber : 'text.secondary' }} />
+                <Typography sx={{ fontWeight: 800, fontSize: 14, color: 'text.primary', flex: 1 }}>Função renal — TFGe</Typography>
+              </Stack>
+              {egfr?.value != null ? (
+                <Typography sx={{ fontSize: 20, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: low ? amber : 'text.primary', lineHeight: 1.25 }}>
+                  {egfr.value}<Box component="span" sx={{ fontSize: 12.5, fontWeight: 600, color: 'text.secondary', ml: 0.75 }}>mL/min/1,73m² · CKD-EPI 2021</Box>
+                </Typography>
+              ) : (
+                <Typography sx={{ fontSize: 14.5, fontWeight: 700, color: 'text.primary' }}>TFGe não calculável</Typography>
+              )}
+              <Typography sx={{ fontSize: 12.5, color: 'text.secondary', mt: 0.25, fontVariantNumeric: 'tabular-nums' }}>
+                {egfr?.value != null ? creatLabel : `${egfr?.reason ? `${egfr.reason} · ` : ''}${creatLabel}`}
+              </Typography>
+              {low && (
+                <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.5 }}>
+                  Abaixo de 60 mL/min/1,73m² — estimativa por fórmula; confirmar com repetição e avaliação clínica.
+                </Typography>
               )}
             </CardContent>
           </Card>
@@ -434,6 +536,31 @@ export const BriefClinico = ({ patientId, authToken, patientName, reason }: { pa
           })}
         </Stack>
       )}
+
+      {/* Pressão aferida EM CASA (03/12/26) — média das últimas 7 medidas, mesma régua da Ficha
+          (≥135/85 = acima da meta domiciliar). Só aparece se o paciente registrou PA no app. */}
+      {bp && (() => {
+        const amber = isDark ? '#fbbf24' : '#b45309';
+        return (
+          <Card sx={{ borderRadius: '16px', mt: 2 }}>
+            <CardContent sx={{ p: 2, '&:last-child': { pb: 2 } }}>
+              <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+                <SpeedIcon sx={{ fontSize: 18, color: (t) => tealText(t.palette.mode) }} />
+                <Typography sx={{ fontWeight: 800, fontSize: 14, color: 'text.primary', flex: 1 }}>Pressão em casa</Typography>
+              </Stack>
+              <Typography sx={{ fontSize: 20, fontWeight: 800, fontVariantNumeric: 'tabular-nums', color: bp.elevated ? amber : 'text.primary', lineHeight: 1.25 }}>
+                {bp.systolic}/{bp.diastolic}<Box component="span" sx={{ fontSize: 12.5, fontWeight: 600, color: 'text.secondary', ml: 0.75 }}>mmHg</Box>
+              </Typography>
+              <Typography sx={{ fontSize: 12.5, color: 'text.secondary', mt: 0.25 }}>
+                média de {bp.n} {bp.n === 1 ? 'medida' : 'medidas'} · {bp.above ? `${bp.above} ≥135/85` : 'todas <135/85'}
+              </Typography>
+              <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 0.75 }}>
+                Aferida pelo paciente no app{bp.lastAt ? ` · última ${relStamp(bp.lastAt)}` : ''}{bp.elevated ? ' · acima da meta domiciliar (135×85)' : ''}
+              </Typography>
+            </CardContent>
+          </Card>
+        );
+      })()}
 
       {/* Composição corporal (bioimpedância) — última avaliação do paciente, com o aparelho e a
           data (aparelhos diferentes não se comparam; dado velho não pode parecer atual). */}
