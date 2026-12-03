@@ -16,7 +16,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useNotify } from 'react-admin';
 import {
-  Activity, BellPlus, CalendarDays, ChevronDown, CircleHelp, ClipboardList, Copy, FlaskConical, Gauge, Info, Plus, Printer, Sparkles, TrendingDown, TrendingUp, TriangleAlert, Trash2, Waves,
+  Activity, BellPlus, CalendarDays, ChevronDown, ChevronRight, ClipboardList, Copy, FlaskConical, Gauge, Info, Lightbulb, Plus, Printer, Sparkles, Syringe, TrendingDown, TrendingUp, TriangleAlert, Waves,
 } from 'lucide-react';
 import { cn } from 'cn';
 import { API_URL, token } from '../config';
@@ -30,23 +30,22 @@ import { Frame, FrameDescription, FrameFooter, FrameHeader, FramePanel, FrameTit
 import { Badge } from '@/components/reui/badge';
 import { IconTile } from '@/components/reui/icon-tile';
 import { Alert, AlertDescription, AlertTitle } from '@/components/reui/alert';
+import { CircleCheckboxRow } from '@/components/reui/form-controls';
 import { useReuiThemeSync } from '@/components/reui/use-reui-theme';
 import { CountUp } from '../components/motion/CountUp';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Slider } from '@/components/ui/slider';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { CompoundExplainDialog } from '@/components/radar/compound-explain';
-import { CompoundIcon, CompoundPicker } from '@/components/radar/compound-picker';
 import { DoseLog, type HormoneDose } from '@/components/radar/dose-log';
 import { MarkerSpark } from '@/components/radar/marker-spark';
 import { ProtocolItem } from '@/components/radar/protocol-item';
 import { RadarChart, radarDash } from '@/components/radar/radar-chart';
-import { TodayBoard } from '@/components/radar/today-board';
 import {
-  RADAR_FAMILIES, RADAR_FREQUENCIES, calibrationRange, compoundById, computeRadarSeries, computeRadarStats, doctorQuestions, doseBoard, doseBoardRows, examAlerts, familyTotal, findMarker, getDoseMg,
-  markersForProtocol, nextComparableDraws, positionInSwing, staleMarkers, type EvolutionRow, type LoggedDose, type RadarProtocolItem,
+  RADAR_FAMILIES, RADAR_FREQUENCIES, calendarDayDiff, calibrationRange, compoundById, computeRadarSeries, computeRadarStats, doctorQuestions, doseBoard, doseBoardRows, estimateReleaseFromDoses, examAlerts, familyTotal, findMarker, getDoseMg,
+  lastDoseLabel, markersForProtocol, nextComparableDraws, nextDoseLabel, positionInSwing, staleMarkers, type EvolutionRow, type LoggedDose, type RadarProtocolItem,
 } from '@/utils/hormoneRadar';
 
 const WEEK_OPTIONS = [8, 12, 16, 24];
@@ -141,6 +140,12 @@ export default function RadarHormonal() {
   const [dosesLoading, setDosesLoading] = useState(true);
   const [dosesFailed, setDosesFailed] = useState(false);
   const [dosesTick, setDosesTick] = useState(0);
+  /** Abas segmentadas ReUI (03/12/26): elimina o scroll infinito mantendo 100% dos dados. */
+  const [activeTab, setActiveTab] = useState<'curve' | 'exams' | 'consult'>('curve');
+  /** Gaveta (Sheet) unificada para registrar aplicação e ver histórico completo. */
+  const [doseSheetOpen, setDoseSheetOpen] = useState(false);
+  /** Perguntas marcadas como "já perguntei" na aba Consulta. */
+  const [askedQuestions, setAskedQuestions] = useState<Record<string, boolean>>({});
   /** "Ajustar meu protocolo": recolhido só para quem JÁ tem protocolo salvo; na 1ª vez abre (senão não dá para saber de onde vêm os números). */
   const [configOpen, setConfigOpen] = useState(() => !loadSaved(pid));
 
@@ -472,9 +477,17 @@ export default function RadarHormonal() {
   );
   const boardLastName = boardMulti && board.lastIndex >= 0 ? compoundById(boardItems[board.lastIndex].compoundId).short : null;
   const boardNextName = boardMulti && board.nextIndex >= 0 ? compoundById(boardItems[board.nextIndex].compoundId).short : null;
-  // Estimativa de HOJE: o mesmo ponto da linha "hoje" do gráfico. Sem data de início não existe "hoje" na curva.
+  // Estimativa de HOJE: usa o ponto da curva quando hoje cai dentro da janela; se hoje já passou
+  // das `weeks` semanas do gráfico (ou sem data de início) MAS há aplicações registradas, calcula
+  // direto pelas doses reais (corrige o bug "— hoje está fora do período do gráfico" mesmo com dose ontem).
   const todayInPeriod = todayDay != null && todayDay >= 0 && todayDay <= totalDays;
-  const estimateToday = todayInPeriod && todayDay != null ? series.total[Math.round(todayDay * series.stepsPerDay)] ?? null : null;
+  const protocolCompoundIds = useMemo(() => new Set(protocol.map((p) => p.compoundId)), [protocol]);
+  const estimateFromDoses = estimateReleaseFromDoses(doses, boardNow, variationPct, protocolCompoundIds);
+  const estimateToday = todayInPeriod && todayDay != null
+    ? (series.total[Math.round(todayDay * series.stepsPerDay)] ?? estimateFromDoses)
+    : estimateFromDoses;
+  const boardNextIn = board.next != null ? calendarDayDiff(board.next, boardNow) : null;
+  const boardLate = boardNextIn != null && boardNextIn < 0;
   const activePreset =
     protocol.length === 1 && protocol[0].compoundId === 'test_cyp' && protocol[0].freqDays === 7
       ? 'trt1'
@@ -497,6 +510,7 @@ export default function RadarHormonal() {
   const settleWeek = Math.ceil(stats.settleDay / 7);
   const testoInProtocol = !!testoValues;
   const withExam = found.filter((f) => f.row).length;
+  const examCountLabel = withExam > 0 ? withExam : markers.length;
   // Primeiro os exames que a pessoa já tem; os que faltam ficam atrás de "ver mais".
   const restMarkers = rows == null ? [] : found.filter((f) => !f.row);
   const shownMarkers = rows == null || showAllMarkers || withExam === 0 ? found : found.filter((f) => f.row);
@@ -553,208 +567,290 @@ export default function RadarHormonal() {
           </Frame>
         ) : null}
 
-        {/* ───────── Placar de hoje: três números antes de qualquer texto ───────── */}
-        <Frame>
-          <TodayBoard
-            now={boardNow}
-            loading={dosesLoading}
-            last={board.last} lastName={boardLastName}
-            next={board.next} nextName={boardNextName}
-            estimateMg={estimateToday} avgMg={stats.avgDailyMg}
-            estimateState={!startDate ? 'sem-inicio' : estimateToday == null ? 'fora-do-periodo' : 'ok'}
-            summed={series.seriesPerItem.length > 1}
-            perCompound={boardRows}
-            onInformStart={informStart}
-          />
-        </Frame>
+        {/* ───────── Navegação em 3 abas ReUI (fim da tripa vertical no mobile) ───────── */}
+        <div
+          role="tablist"
+          aria-label="Seções do Radar Hormonal"
+          className="grid w-full grid-cols-3 gap-1 rounded-xl bg-muted p-1"
+          data-testid="radar-tabs"
+        >
+          {([
+            { id: 'curve', label: 'Curva & Dose', count: null },
+            { id: 'exams', label: 'Exames', count: examCountLabel },
+            { id: 'consult', label: 'Consulta', count: questions.length },
+          ] as const).map((t) => {
+            const on = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => setActiveTab(t.id)}
+                className={cn(
+                  'flex min-h-11 cursor-pointer touch-manipulation items-center justify-center gap-1 rounded-lg border-0 px-2 font-[inherit] text-xs font-bold whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 select-none sm:text-sm',
+                  on ? 'bg-card text-foreground shadow-sm' : 'bg-transparent text-muted-foreground hover:text-foreground',
+                )}
+              >
+                <span>{t.label}</span>
+                {t.count != null && t.count > 0 ? (
+                  <span className={cn('rounded-full px-1.5 py-px text-[11px] tabular-nums', on ? 'bg-primary/15 text-primary' : 'bg-muted-foreground/10')}>
+                    {t.count}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
 
-        {/* ───────── Suas aplicações (diário): a ação de toda semana, logo abaixo do placar ───────── */}
-        <DoseLog
-          pid={pid} protocol={protocol} doses={doses} loading={dosesLoading} failed={dosesFailed} hasStartDate={!!startDate}
-          onReload={() => setDosesTick((n) => n + 1)} onChange={setDoses}
-        />
-
-        {/* ───────── Curva ───────── */}
-        <Frame>
-          <FrameHeader className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
-              <IconTile variant="soft" size="sm" className="text-primary" aria-hidden="true"><Waves aria-hidden="true" /></IconTile>
-              <div className="flex min-w-0 flex-col gap-px">
-                <FrameTitle role="heading" aria-level={2}>Seu hormônio ao longo das semanas</FrameTitle>
-                <FrameDescription>Quanto hormônio o depósito da injeção libera por dia (mg/dia). É uma simulação, não é o nível no sangue.</FrameDescription>
-              </div>
-            </div>
-            <ToggleGroup value={[String(weeks)]} onValueChange={(next) => { if (next[0]) setWeeks(Number(next[0])); }} variant="outline" size="lg" spacing={0} aria-label="Período mostrado" className="w-full sm:w-fit">
-              {WEEK_OPTIONS.map((w) => <ToggleGroupItem key={w} value={String(w)} className="h-11 min-w-11 flex-1 px-3 sm:flex-none">{w} sem</ToggleGroupItem>)}
-            </ToggleGroup>
-          </FrameHeader>
-          <FramePanel className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {series.seriesPerItem.map((s, index) => {
-                const off = hidden.has(s.item.uid);
-                const dashed = series.seriesPerItem.length > 1 ? radarDash(index) : '';
-                return (
+        {/* ═══════════════ ABA 1 · CURVA & DOSE ═══════════════ */}
+        {activeTab === 'curve' ? (
+          <>
+            {/* Card unificado de protocolo & ação (elimina blocos repetidos + botão duplicado) */}
+            <Frame>
+              <FramePanel className="flex flex-col gap-3" data-testid="radar-protocol-card">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-muted-foreground">Seu dia · {weekdayDate(new Date(boardNow))}</span>
                   <button
-                    key={s.item.uid}
                     type="button"
-                    aria-pressed={!off}
-                    title={off ? 'Mostrar no gráfico' : 'Esconder do gráfico'}
-                    onClick={() => setHidden((prev) => { const next = new Set(prev); if (off) next.delete(s.item.uid); else next.add(s.item.uid); return next; })}
-                    className={cn('flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-transparent px-3.5 text-xs text-foreground transition-colors hover:bg-muted', off && 'text-muted-foreground line-through')}
+                    onClick={() => setDoseSheetOpen(true)}
+                    className="-my-1.5 inline-flex min-h-11 shrink-0 cursor-pointer touch-manipulation items-center gap-0.5 rounded-lg border-0 bg-transparent px-2 font-[inherit] text-xs font-bold text-primary transition-colors hover:bg-primary/8"
                   >
-                    <svg aria-hidden="true" width="20" height="6" viewBox="0 0 20 6" className={cn('shrink-0', off && 'opacity-30')}>
-                      <line x1="1" x2="19" y1="3" y2="3" stroke={s.comp.color} strokeWidth="2.5" strokeLinecap="round" strokeDasharray={dashed ? dashed.split(' ').map((n) => Number(n) / 2.2).join(' ') : undefined} />
-                    </svg>
-                    {s.comp.short}
+                    Histórico ({doses.length})
+                    <ChevronRight className="size-3.5" aria-hidden="true" />
                   </button>
-                );
-              })}
-              {series.seriesPerItem.length > 1 ? (
-                <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><span aria-hidden="true" className="h-0.5 w-4 rounded-full bg-foreground" />Total dos compostos</span>
-              ) : null}
-              <span className="flex items-center gap-1.5 text-xs text-muted-foreground"><span aria-hidden="true" className="h-0 w-4 border-t border-dotted border-foreground/60" />Média por dia</span>
-              {canSplit ? (
-                <button
-                  type="button"
-                  aria-pressed={compare2x}
-                  onClick={() => setCompare2x((v) => !v)}
-                  className={cn('ms-auto flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-transparent px-3.5 text-xs text-foreground transition-colors hover:bg-muted', compare2x && 'border-warning/50 bg-warning/10')}
-                >
-                  <span aria-hidden="true" className="h-0 w-4 border-t-2 border-dashed border-warning" />
-                  Ver 2x por semana
-                </button>
-              ) : null}
-            </div>
-            <RadarChart series={series} compare={compare} stats={stats} weeks={weeks} examDay={testoInProtocol && testoRow ? examDay : null} hidden={hidden} dayLabel={dayLabel} todayDay={todayDay} />
-            <p className="m-0 flex items-start gap-1.5 rounded-lg bg-muted/60 px-3 py-2 text-xs text-foreground">
-              <Info aria-hidden="true" className="mt-px size-3.5 shrink-0 text-muted-foreground" />
-              <span><strong className="font-semibold">Este gráfico é uma simulação.</strong> Depois de cada aplicação a estimativa sobe e depois diminui. Ela vem de médias de estudos, e o seu organismo pode responder de forma diferente. O resultado do exame de sangue é medido separadamente e tem outra unidade.</span>
-            </p>
-            {compareStats ? (
-              <div className="flex flex-col gap-2 rounded-lg border border-warning/40 bg-warning/5 px-3 py-2.5 text-xs">
-                <strong className="text-sm font-semibold text-foreground">Mesma dose na semana, dividida em 2 aplicações</strong>
-                <div className="grid grid-cols-[auto_1fr_1fr] items-baseline gap-x-4 gap-y-1 tabular-nums">
-                  <span />
-                  <span className="text-muted-foreground">Como está</span>
-                  <span className="text-muted-foreground">Dividido em 2x</span>
-                  <span className="text-muted-foreground">Pico</span><span>{n1(stats.peakMg)} mg/dia</span><span>{n1(compareStats.peakMg)} mg/dia</span>
-                  <span className="text-muted-foreground">Vale</span><span>{n1(stats.troughMg)} mg/dia</span><span>{n1(compareStats.troughMg)} mg/dia</span>
-                  <span className="text-muted-foreground">Sobe e desce</span><span>{n0(stats.swingPct)}%</span><span className="font-semibold text-foreground">{n0(compareStats.swingPct)}%</span>
-                  <span className="text-muted-foreground">Média</span><span>{n1(stats.avgDailyMg)} mg/dia</span><span>{n1(compareStats.avgDailyMg)} mg/dia</span>
                 </div>
-                <span className="text-muted-foreground">A quantidade total não muda, só a divisão. É uma simulação: converse com o seu médico antes de mudar a forma de aplicar.</span>
-              </div>
-            ) : null}
-            <details className="group rounded-lg border border-border">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
-                Como ler este gráfico
-                <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-open:rotate-180 motion-reduce:transition-none" />
-              </summary>
-            <ul className="m-0 grid list-none gap-x-5 gap-y-1.5 px-3 pt-1 pb-3 text-xs text-muted-foreground sm:grid-cols-2">
-              <li className="flex items-start gap-2">
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" className="mt-0.5 shrink-0 text-foreground"><path d="M7,2L12.5,12H1.5Z" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" /></svg>
-                <span><strong className="font-medium text-foreground">Aplicação prevista:</strong> cada triângulo vazado embaixo do gráfico, na cor do composto. É a data calculada pelo intervalo que você cadastrou.{start ? ' A primeira depois de hoje vem marcada como "próxima".' : ''}</span>
-              </li>
-              {usingLog ? (
-                <li className="flex items-start gap-2">
-                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" className="mt-0.5 shrink-0 text-foreground"><circle cx="7" cy="7" r="5.5" fill="currentColor" /></svg>
-                  <span><strong className="font-medium text-foreground">Aplicação registrada:</strong> a bolinha cheia em cima da curva, no dia que você anotou no diário.</span>
-                </li>
-              ) : null}
-              <li className="flex items-start gap-2"><span aria-hidden="true" className="mt-0.5 size-3 shrink-0 rounded-full border-2 border-foreground" /><span><strong className="font-medium text-foreground">Pico:</strong> ponto mais alto estimado depois da aplicação. <strong className="font-medium text-foreground">Vale:</strong> ponto mais baixo estimado antes da próxima.</span></li>
-              <li className="flex items-start gap-2"><span aria-hidden="true" className="mt-0.5 size-3 shrink-0 rounded-sm bg-muted-foreground/25" /><span><strong className="font-medium text-foreground">Período usado no cálculo:</strong> a faixa cinza, de onde saem o pico, o vale e a média mostrados acima.</span></li>
-              {testoInProtocol && testoRow ? (
-                <li className="flex items-start gap-2"><span aria-hidden="true" className="mt-0.5 size-2.5 shrink-0 rotate-45 bg-destructive" /><span><strong className="font-medium text-foreground">Dia do exame:</strong> a linha vermelha marca só a data da coleta de testosterona, não o resultado.</span></li>
-              ) : null}
-              {series.seriesPerItem.length > 1 ? (
-                <li className="flex items-start gap-2 sm:col-span-2"><span aria-hidden="true" className="mt-1.5 h-0.5 w-3 shrink-0 rounded-full bg-foreground" /><span><strong className="font-medium text-foreground">Soma dos compostos:</strong> {mixedFamilies ? 'soma de substâncias diferentes, em mg por dia. Serve para ver o volume total, mas não corresponde a nenhum exame.' : 'soma, em mg por dia, do que cada aplicação ainda está liberando.'}</span></li>
-              ) : null}
-              <li className="flex items-start gap-2 sm:col-span-2"><span aria-hidden="true" className="mt-0.5 size-3 shrink-0" /><span><strong className="font-medium text-foreground">Primeiras semanas:</strong> a curva sobe porque cada aplicação se soma ao que sobrou da anterior. Quando o que entra e o que sai se equilibram, o desenho passa a se repetir.</span></li>
-            </ul>
-            </details>
-          </FramePanel>
-        </Frame>
 
-        {/* ───────── Leitura da curva: o que uso → como se comporta → o que fazer → ligação com o exame ───────── */}
-        <Frame>
-          <FramePanel className="flex flex-col gap-4">
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-muted-foreground">Seu protocolo</span>
-              <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                {protoSummary.map((s) => (
-                  <li key={s.id} className="flex flex-wrap items-baseline gap-x-2 text-sm text-foreground">
-                    <span className="font-semibold">💉 {s.name}</span>
-                    <span className="text-muted-foreground">{s.detail}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+                {/* 3 métricas compactas lado a lado (com estimativa real de hoje corrigida) */}
+                <dl className="m-0 grid grid-cols-3 gap-x-2">
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <dt className="text-[11px] font-medium text-muted-foreground">Última</dt>
+                    <dd className="m-0 truncate text-base font-bold text-foreground tabular-nums">
+                      {dosesLoading ? '…' : lastDoseLabel(board.last, boardNow)}
+                    </dd>
+                    <dd className="m-0 truncate text-[11px] text-muted-foreground">
+                      {board.last != null ? `${shortDate(new Date(board.last))}${boardLastName ? ` · ${boardLastName}` : ''}` : 'sem registro'}
+                    </dd>
+                  </div>
 
-            <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-background/60 p-3.5">
-              <span className="text-xs font-medium text-muted-foreground">Como isso se comporta no seu corpo</span>
-              <p className="m-0 text-base leading-snug font-semibold tracking-tight text-foreground sm:text-lg">
-                {verdict.head}<span className="font-normal">{verdict.rest}</span>
-              </p>
-              <div aria-hidden="true" className="mt-1 flex h-2 w-full items-center gap-0.5">
-                {Array.from({ length: 10 }).map((_, idx) => (
-                  <span key={idx} className={cn('h-2 flex-1 rounded-full', idx < meterOn ? meterTone : 'bg-foreground/10')} />
-                ))}
-              </div>
-              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                <span>Estável</span>
-                <span className="font-semibold text-foreground tabular-nums">{stab.label} · {n0(stats.swingPct)}%</span>
-                <span>Montanha-russa</span>
-              </div>
-              <p className="m-0 text-sm text-foreground tabular-nums">
-                Pico <strong className="font-semibold">{n0(stats.peakMg)} mg/dia</strong> · Vale <strong className="font-semibold">{n0(stats.troughMg)} mg/dia</strong> · Média <strong className="font-semibold">{n1(stats.avgDailyMg)} mg/dia</strong>
-              </p>
-              <p className="m-0 text-xs text-muted-foreground">
-                Pico é o ponto mais alto, logo depois de aplicar. Vale é o mais baixo, antes da próxima aplicação. É o que o depósito da injeção libera, não o resultado do exame de sangue.
-              </p>
-            </div>
+                  <div className="flex min-w-0 flex-col gap-0.5 border-0 border-s border-solid border-border ps-2">
+                    <dt className="text-[11px] font-medium text-muted-foreground">Próxima</dt>
+                    <dd className={cn('m-0 truncate text-base font-bold tabular-nums', boardNextIn === 0 ? 'text-primary' : boardLate ? 'text-warning-foreground dark:text-warning' : 'text-foreground')}>
+                      {dosesLoading ? '…' : nextDoseLabel(board.next, boardNow)}
+                    </dd>
+                    <dd className="m-0 truncate text-[11px] text-muted-foreground">
+                      {board.next != null ? `${weekdayDate(new Date(board.next))}${boardNextName ? ` · ${boardNextName}` : ''}` : 'após 1º registro'}
+                    </dd>
+                  </div>
 
-            {splitHelps && splitStats ? (
-              <div className="flex flex-col gap-2 rounded-xl border border-primary/30 bg-primary/8 p-3.5">
-                <strong className="text-sm font-semibold text-foreground">💡 O que fazer: dividir em 2 aplicações por semana</strong>
-                <div className="flex items-baseline gap-2 tabular-nums">
-                  <span className="text-xs text-muted-foreground">Oscilação</span>
-                  <span className="text-xl font-semibold text-destructive">{n0(stats.swingPct)}%</span>
-                  <span aria-hidden="true" className="text-muted-foreground">→</span>
-                  <span className="text-xl font-semibold text-success">≈{n0(splitStats.swingPct)}%</span>
+                  <div className="flex min-w-0 flex-col gap-0.5 border-0 border-s border-solid border-border ps-2">
+                    <dt className="text-[11px] font-medium text-muted-foreground">Hoje (est.)</dt>
+                    <dd className="m-0 flex flex-wrap items-baseline gap-x-1">
+                      {estimateToday != null ? (
+                        <>
+                          <CountUp value={estimateToday} format={n1} className="text-base font-bold text-foreground tabular-nums" />
+                          <span className="text-[11px] text-muted-foreground">mg/d</span>
+                        </>
+                      ) : (
+                        <span className="text-base font-bold text-foreground">—</span>
+                      )}
+                    </dd>
+                    <dd className="m-0 truncate text-[11px] text-muted-foreground">
+                      {estimateToday != null ? (series.seriesPerItem.length > 1 ? 'soma estimada' : 'simulação') : 'registre 1 dose'}
+                    </dd>
+                  </div>
+                </dl>
+
+                {/* Pílulas clicáveis dos compostos ativos (toque abre edição do protocolo) */}
+                <div className="flex flex-wrap gap-2">
+                  {protocol.map((pr) => {
+                    const comp = compoundById(pr.compoundId);
+                    return (
+                      <button
+                        key={pr.uid}
+                        type="button"
+                        onClick={() => { setConfigOpen(true); setEditingUid(pr.uid); }}
+                        className="inline-flex min-h-11 cursor-pointer touch-manipulation items-center gap-1.5 rounded-full border border-border bg-muted/40 px-3 text-xs font-semibold text-foreground transition-colors hover:border-primary/50 hover:bg-primary/5"
+                      >
+                        <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: comp.color }} />
+                        <span>{comp.short}</span>
+                        <span className="text-muted-foreground tabular-nums">{n0(getDoseMg(pr))} mg</span>
+                      </button>
+                    );
+                  })}
                 </div>
-                <p className="m-0 text-xs text-muted-foreground">Mesma dose total na semana, picos menores e vales menos fundos. Converse com o seu médico antes de mudar.</p>
-                <Button variant="outline" size="lg" className="h-11 self-start px-3" onClick={() => setCompare2x((v) => !v)}>
-                  {compare2x ? 'Esconder 2x/semana no gráfico' : 'Ver 2x/semana no gráfico'}
+
+                {/* CTA único primário (abre a gaveta para registrar hoje / outra data / ver histórico) */}
+                <Button size="lg" className="h-11 w-full" onClick={() => setDoseSheetOpen(true)}>
+                  <Syringe aria-hidden="true" />
+                  + Registrar aplicação
                 </Button>
-              </div>
-            ) : null}
+              </FramePanel>
+            </Frame>
 
-            {showExamLink ? (
-              <Alert variant="info">
-                <Info aria-hidden="true" />
-                <AlertTitle>Ligando com o seu exame de testosterona</AlertTitle>
-                <AlertDescription>
-                  <p className="m-0">
-                    Foi colhido {daysAfterShot === 0 ? 'no dia da aplicação' : `${daysAfterShot} dia(s) depois da aplicação`}, {examPoint}. {examHint} Para comparar exames, colha sempre no mesmo ponto do ciclo.
-                  </p>
-                </AlertDescription>
-              </Alert>
-            ) : null}
+            {/* ───────── Curva interativa com switch 1x/sem vs 2x/sem no cabeçalho ───────── */}
+            <Frame>
+              <FrameHeader className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                <div className="flex min-w-0 flex-1 basis-48 items-center gap-3">
+                  <IconTile variant="soft" size="sm" className="text-primary" aria-hidden="true"><Waves aria-hidden="true" /></IconTile>
+                  <div className="flex min-w-0 flex-col gap-px">
+                    <FrameTitle role="heading" aria-level={2}>Liberação diária · mg/dia</FrameTitle>
+                    <FrameDescription>Simulação do depósito da injeção — não é o exame de sangue.</FrameDescription>
+                  </div>
+                </div>
+                {canSplit && splitStats ? (
+                  <div role="group" aria-label="Comparar frequência no gráfico" className="grid w-full grid-cols-2 gap-1 rounded-xl bg-muted p-1 sm:w-auto">
+                    <button
+                      type="button"
+                      aria-pressed={!compare2x}
+                      onClick={() => setCompare2x(false)}
+                      className={cn(
+                        'min-h-10 cursor-pointer touch-manipulation rounded-lg border-0 px-2.5 font-[inherit] text-xs font-bold whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 select-none',
+                        !compare2x ? 'bg-card text-foreground shadow-sm' : 'bg-transparent text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      Atual ({n0(stats.swingPct)}%)
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={compare2x}
+                      onClick={() => setCompare2x(true)}
+                      className={cn(
+                        'min-h-10 cursor-pointer touch-manipulation rounded-lg border-0 px-2.5 font-[inherit] text-xs font-bold whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 select-none',
+                        compare2x ? 'bg-card text-primary shadow-sm' : 'bg-transparent text-muted-foreground hover:text-foreground',
+                      )}
+                    >
+                      2x/sem (≈{n0(splitStats.swingPct)}%)
+                    </button>
+                  </div>
+                ) : null}
+              </FrameHeader>
+              <FramePanel className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {series.seriesPerItem.map((s, index) => {
+                      const off = hidden.has(s.item.uid);
+                      const dashed = series.seriesPerItem.length > 1 ? radarDash(index) : '';
+                      return (
+                        <button
+                          key={s.item.uid}
+                          type="button"
+                          aria-pressed={!off}
+                          title={off ? 'Mostrar no gráfico' : 'Esconder do gráfico'}
+                          onClick={() => setHidden((prev) => { const next = new Set(prev); if (off) next.delete(s.item.uid); else next.add(s.item.uid); return next; })}
+                          className={cn('flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-transparent px-3 text-xs text-foreground transition-colors hover:bg-muted', off && 'text-muted-foreground line-through')}
+                        >
+                          <svg aria-hidden="true" width="18" height="6" viewBox="0 0 20 6" className={cn('shrink-0', off && 'opacity-30')}>
+                            <line x1="1" x2="19" y1="3" y2="3" stroke={s.comp.color} strokeWidth="2.5" strokeLinecap="round" strokeDasharray={dashed ? dashed.split(' ').map((n) => Number(n) / 2.2).join(' ') : undefined} />
+                          </svg>
+                          {s.comp.short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <ToggleGroup value={[String(weeks)]} onValueChange={(next) => { if (next[0]) setWeeks(Number(next[0])); }} variant="outline" size="sm" spacing={0} aria-label="Período mostrado" className="w-fit">
+                    {WEEK_OPTIONS.map((w) => <ToggleGroupItem key={w} value={String(w)} className="h-9 min-w-10 px-2 text-xs">{w}s</ToggleGroupItem>)}
+                  </ToggleGroup>
+                </div>
 
-            {!stats.settled ? (
-              <Alert variant="info">
-                <Info aria-hidden="true" />
-                <AlertTitle>O nível ainda está subindo neste período</AlertTitle>
-                <AlertDescription>
-                  <p className="m-0">Cada aplicação soma com o que sobrou da anterior. Com estes compostos, isso só estabiliza por volta da semana {settleWeek}; os números acima são do último trecho mostrado.</p>
-                </AlertDescription>
-              </Alert>
-            ) : null}
-          </FramePanel>
-        </Frame>
+                <RadarChart series={series} compare={compare} stats={stats} weeks={weeks} examDay={testoInProtocol && testoRow ? examDay : null} hidden={hidden} dayLabel={dayLabel} todayDay={todayDay} />
 
-        {/* ───────── Ajustar meu protocolo: configuração (feita uma vez), por isso recolhida para quem já tem protocolo ───────── */}
-        <Frame>
+                {/* Faixa compacta de insight (atualiza ao vivo no switch Atual vs 2x/sem) */}
+                <div className={cn(
+                  'flex items-start gap-2 rounded-xl border px-3 py-2.5 text-xs',
+                  compare2x && compareStats
+                    ? 'border-primary/40 bg-primary/8 text-foreground'
+                    : stats.stability === 'alto'
+                      ? 'border-warning/50 bg-warning/10 text-foreground'
+                      : 'border-border bg-muted/50 text-foreground',
+                )}>
+                  <Lightbulb aria-hidden="true" className={cn('mt-0.5 size-4 shrink-0', compare2x ? 'text-primary' : 'text-warning-foreground dark:text-warning')} />
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    {compare2x && compareStats ? (
+                      <>
+                        <strong className="font-semibold tabular-nums">
+                          Simulação 2x/sem: oscilação ≈{n0(compareStats.swingPct)}% (antes {n0(stats.swingPct)}%)
+                        </strong>
+                        <span className="text-muted-foreground tabular-nums">
+                          Pico {n1(compareStats.peakMg)} · Vale {n1(compareStats.troughMg)} · Média {n1(compareStats.avgDailyMg)} mg/dia. Mesma dose semanal — converse com seu médico antes de mudar.
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <strong className="font-semibold tabular-nums">
+                          Oscilação {n0(stats.swingPct)}% ({stats.stability === 'alto' ? 'Montanha-russa' : stab.label})
+                          {splitHelps && splitStats ? ` · Dividir 2x/sem reduz para ≈${n0(splitStats.swingPct)}%` : ''}
+                        </strong>
+                        <span className="text-muted-foreground tabular-nums">
+                          Pico {n0(stats.peakMg)} · Vale {n0(stats.troughMg)} · Média {n1(stats.avgDailyMg)} mg/dia (simulação).
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {showExamLink ? (
+                  <Alert variant="info">
+                    <Info aria-hidden="true" />
+                    <AlertTitle>Ligando com o seu exame de testosterona</AlertTitle>
+                    <AlertDescription>
+                      <p className="m-0">
+                        Foi colhido {daysAfterShot === 0 ? 'no dia da aplicação' : `${daysAfterShot} dia(s) depois da aplicação`}, {examPoint}. {examHint}
+                      </p>
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+
+                {!stats.settled ? (
+                  <Alert variant="info">
+                    <Info aria-hidden="true" />
+                    <AlertTitle>O nível ainda está subindo neste período</AlertTitle>
+                    <AlertDescription>
+                      <p className="m-0">Estabiliza por volta da semana {settleWeek}; os números acima são do último trecho mostrado.</p>
+                    </AlertDescription>
+                  </Alert>
+                ) : null}
+
+                <details className="group rounded-lg border border-border">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm font-medium text-foreground [&::-webkit-details-marker]:hidden">
+                    Como ler este gráfico e barra de estabilidade
+                    <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] group-open:rotate-180 motion-reduce:transition-none" />
+                  </summary>
+                  <div className="flex flex-col gap-3 border-t border-border px-3 py-3">
+                    <div className="flex flex-col gap-1.5">
+                      <p className="m-0 text-xs font-medium text-foreground">{verdict.head}<span className="font-normal text-muted-foreground">{verdict.rest}</span></p>
+                      <div aria-hidden="true" className="flex h-2 w-full items-center gap-0.5">
+                        {Array.from({ length: 10 }).map((_, idx) => (
+                          <span key={idx} className={cn('h-2 flex-1 rounded-full', idx < meterOn ? meterTone : 'bg-foreground/10')} />
+                        ))}
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span>Estável</span>
+                        <span className="font-semibold text-foreground tabular-nums">{stab.label} · {n0(stats.swingPct)}%</span>
+                        <span>Montanha-russa</span>
+                      </div>
+                    </div>
+                    <ul className="m-0 grid list-none gap-x-5 gap-y-1.5 p-0 text-xs text-muted-foreground sm:grid-cols-2">
+                      <li className="flex items-start gap-2">
+                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" className="mt-0.5 shrink-0 text-foreground"><path d="M7,2L12.5,12H1.5Z" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" /></svg>
+                        <span><strong className="font-medium text-foreground">Aplicação prevista:</strong> triângulo vazado na base.</span>
+                      </li>
+                      {usingLog ? (
+                        <li className="flex items-start gap-2">
+                          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" className="mt-0.5 shrink-0 text-foreground"><circle cx="7" cy="7" r="5.5" fill="currentColor" /></svg>
+                          <span><strong className="font-medium text-foreground">Aplicação registrada:</strong> bolinha cheia no dia anotado.</span>
+                        </li>
+                      ) : null}
+                      <li className="flex items-start gap-2"><span aria-hidden="true" className="mt-0.5 size-3 shrink-0 rounded-full border-2 border-foreground" /><span><strong className="font-medium text-foreground">Pico e vale:</strong> pontos mais alto e mais baixo estimados.</span></li>
+                      <li className="flex items-start gap-2"><span aria-hidden="true" className="mt-0.5 size-3 shrink-0 rounded-sm bg-muted-foreground/25" /><span><strong className="font-medium text-foreground">Faixa cinza:</strong> ciclo completo usado no cálculo.</span></li>
+                    </ul>
+                  </div>
+                </details>
+              </FramePanel>
+            </Frame>
+
+            {/* ───────── Ajustar meu protocolo: configuração (feita uma vez), recolhida para quem já tem protocolo ───────── */}
+            <Frame>
           <FrameHeader className="relative min-h-14 flex-row items-center gap-3">
             <IconTile variant="soft" size="sm" className="text-info" aria-hidden="true"><FlaskConical aria-hidden="true" /></IconTile>
             <div className="flex min-w-0 flex-1 flex-col gap-px">
@@ -844,8 +940,11 @@ export default function RadarHormonal() {
             </>
           ) : null}
         </Frame>
+          </>
+        ) : null}
 
-        {/* ───────── Seus exames × este protocolo ───────── */}
+        {/* ═══════════════ ABA 2 · EXAMES ═══════════════ */}
+        {activeTab === 'exams' ? (
         <Frame>
           <FrameHeader className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
@@ -936,26 +1035,35 @@ export default function RadarHormonal() {
               </Alert>
             ) : null}
             {alerts.length ? (
-              <div className="flex flex-col gap-2.5 border-b border-border px-4 py-3">
-                <h3 className="m-0 text-sm font-semibold text-foreground">Pontos de atenção</h3>
-                <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
-                  {alerts.map((a) => (
-                    <li key={a.key} className="flex items-start gap-2.5">
-                      {a.level === 'atencao'
-                        ? <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-                        : <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
-                      <span className="flex min-w-0 flex-col gap-0.5">
-                        <strong className="text-sm font-medium text-foreground">{a.title}</strong>
-                        <span className="text-xs text-muted-foreground">{a.text}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                  <Button variant="outline" size="lg" className="h-11" disabled={reminding} onClick={() => void remindExams()}><BellPlus aria-hidden="true" />Lembrar de fazer os exames</Button>
-                  <span className="text-xs text-muted-foreground">Avisos pela faixa do seu laudo e pela evolução. Quem avalia é o médico.</span>
+              <details className="group border-b border-border" open={alerts.length <= 2}>
+                <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 text-sm font-semibold text-foreground [&::-webkit-details-marker]:hidden">
+                  <span className="flex items-center gap-2">
+                    <TriangleAlert aria-hidden="true" className="size-4 text-warning" />
+                    Pontos de atenção
+                    <Badge variant="warning-light" size="sm">{alerts.length}</Badge>
+                  </span>
+                  <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180" />
+                </summary>
+                <div className="flex flex-col gap-2.5 px-4 pb-3.5">
+                  <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+                    {alerts.map((a) => (
+                      <li key={a.key} className="flex items-start gap-2.5">
+                        {a.level === 'atencao'
+                          ? <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+                          : <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
+                        <span className="flex min-w-0 flex-col gap-0.5">
+                          <strong className="text-sm font-medium text-foreground">{a.title}</strong>
+                          <span className="text-xs text-muted-foreground">{a.text}</span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                    <Button variant="outline" size="lg" className="h-11" disabled={reminding} onClick={() => void remindExams()}><BellPlus aria-hidden="true" />Lembrar de fazer os exames</Button>
+                    <span className="text-xs text-muted-foreground">Avisos pela faixa do seu laudo e pela evolução. Quem avalia é o médico.</span>
+                  </div>
                 </div>
-              </div>
+              </details>
             ) : null}
             {stale.length ? (
               <p className="m-0 border-b border-border px-4 py-3 text-xs text-muted-foreground">
@@ -1029,62 +1137,98 @@ export default function RadarHormonal() {
             </div>
           </FrameFooter>
         </Frame>
-
-        {/* ───────── Para levar à consulta ───────── */}
-        {questions.length ? (
-          <Frame>
-            <FrameHeader className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-2">
-              <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
-                <IconTile variant="soft" size="sm" className="text-copper-600" aria-hidden="true"><ClipboardList aria-hidden="true" /></IconTile>
-                <div className="flex min-w-0 flex-col gap-px">
-                  <FrameTitle role="heading" aria-level={2}>Para levar à consulta</FrameTitle>
-                  <FrameDescription>Perguntas montadas a partir dos seus dados</FrameDescription>
-                </div>
-              </div>
-            </FrameHeader>
-            <FramePanel className="p-0!">
-              <ol className="m-0 flex list-none flex-col divide-y divide-border p-0">
-                {questions.map((q, i) => (
-                  <li key={q} className="flex gap-3 px-4 py-3 text-sm leading-relaxed">
-                    <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums">{i + 1}</span>
-                    {q}
-                  </li>
-                ))}
-              </ol>
-            </FramePanel>
-            <FrameFooter className="flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="m-0 text-xs text-muted-foreground">O resumo junta o que você usa, seus exames e estas perguntas numa página. Quem decide é o médico.</p>
-              <div className="flex shrink-0 flex-wrap gap-2">
-                <Button variant="outline" size="lg" className="h-11 px-3" onClick={() => void copyQuestions()}><Copy aria-hidden="true" />Copiar perguntas</Button>
-                <Button size="lg" className="h-11 px-3" onClick={printSummary}><Printer aria-hidden="true" />Resumo para a consulta</Button>
-              </div>
-            </FrameFooter>
-          </Frame>
         ) : null}
 
-        {/* ───────── Como calculamos ───────── */}
-        <Frame>
-          <FramePanel className="p-0!">
-            <details className="group">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
-                Como o Radar chega nesses números
-                <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180" />
-              </summary>
-              <ol className="m-0 grid list-none gap-4 border-t border-border p-4 sm:grid-cols-2">
-                <li className="flex flex-col gap-1"><strong className="text-sm font-medium">1. Tira o peso do éster</strong><span className="text-xs text-muted-foreground">O frasco traz o hormônio preso a um éster, que é o que faz durar. Ex.: 250 mg de enantato têm 180 mg de testosterona de verdade.</span></li>
-                <li className="flex flex-col gap-1"><strong className="text-sm font-medium">2. Desenha a curva de cada aplicação</strong><span className="text-xs text-muted-foreground">Sobe até o pico e depois cai pela metade a cada meia-vida. Durateston é calculado como os 4 ésteres que ele realmente tem.</span></li>
-                <li className="flex flex-col gap-1"><strong className="text-sm font-medium">3. Soma as aplicações</strong><span className="text-xs text-muted-foreground">Antes de uma dose acabar, vem a próxima; o que sobrou soma com a nova até estabilizar (cerca de 5 meias-vidas).</span></li>
-                <li className="flex flex-col gap-1"><strong className="text-sm font-medium">4. Mede o trecho estável</strong><span className="text-xs text-muted-foreground">Pico, vale e "sobe e desce" (pico − vale, dividido pela média) saem do último ciclo completo de aplicações, a faixa cinza do gráfico.</span></li>
-              </ol>
-            </details>
-          </FramePanel>
-          <FrameFooter>
-            <p className="m-0 text-xs text-muted-foreground">
-              O Radar é educativo. Usa médias de estudos (meia-vida, tempo até o pico) que variam de pessoa para pessoa, e mostra o que entra no corpo, não o nível no sangue — isso só o exame mede. Não substitui prescrição nem acompanhamento médico, e não sugere doses. {Object.values(RADAR_FAMILIES).length} hormônios cobertos.
-            </p>
-          </FrameFooter>
-        </Frame>
+        {/* ═══════════════ ABA 3 · CONSULTA ═══════════════ */}
+        {activeTab === 'consult' ? (
+          <>
+            {questions.length ? (
+              <Frame>
+                <FrameHeader className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                  <div className="flex min-w-0 flex-1 basis-56 items-center gap-3">
+                    <IconTile variant="soft" size="sm" className="text-copper-600" aria-hidden="true"><ClipboardList aria-hidden="true" /></IconTile>
+                    <div className="flex min-w-0 flex-col gap-px">
+                      <FrameTitle role="heading" aria-level={2}>Para levar à consulta</FrameTitle>
+                      <FrameDescription>Toque nas perguntas para marcar o que já conversou com seu médico</FrameDescription>
+                    </div>
+                  </div>
+                </FrameHeader>
+                <div className="flex flex-col gap-2">
+                  {questions.map((q, i) => (
+                    <div
+                      key={q}
+                      className="cursor-pointer"
+                      onClick={(e) => { if (!(e.target as HTMLElement).closest('[data-slot="checkbox"]')) setAskedQuestions((prev) => ({ ...prev, [q]: !prev[q] })); }}
+                    >
+                      <CircleCheckboxRow
+                        checked={!!askedQuestions[q]}
+                        onCheckedChange={() => setAskedQuestions((prev) => ({ ...prev, [q]: !prev[q] }))}
+                        title={`${i + 1}. ${q}`}
+                      />
+                    </div>
+                  ))}
+                </div>
+                <FrameFooter className="flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="m-0 text-xs text-muted-foreground">O resumo junta o que você usa, seus exames e estas perguntas numa página. Quem decide é o médico.</p>
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    <Button variant="outline" size="lg" className="h-11 px-3" onClick={() => void copyQuestions()}><Copy aria-hidden="true" />Copiar perguntas</Button>
+                    <Button size="lg" className="h-11 px-3" onClick={printSummary}><Printer aria-hidden="true" />Resumo para a consulta</Button>
+                  </div>
+                </FrameFooter>
+              </Frame>
+            ) : (
+              <Frame>
+                <FramePanel className="flex flex-col gap-2">
+                  <p className="m-0 text-sm text-muted-foreground">Envie seus exames para montar perguntas personalizadas para levar ao médico.</p>
+                  <Button variant="outline" size="lg" className="h-11 self-start px-3" onClick={() => navigate('/exams/create')}>Enviar exame</Button>
+                </FramePanel>
+              </Frame>
+            )}
+
+            {/* ───────── Como calculamos ───────── */}
+            <Frame>
+              <FramePanel className="p-0!">
+                <details className="group">
+                  <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+                    Como o Radar chega nesses números
+                    <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-open:rotate-180" />
+                  </summary>
+                  <ol className="m-0 grid list-none gap-4 border-t border-border p-4 sm:grid-cols-2">
+                    <li className="flex flex-col gap-1"><strong className="text-sm font-medium">1. Tira o peso do éster</strong><span className="text-xs text-muted-foreground">O frasco traz o hormônio preso a um éster, que é o que faz durar. Ex.: 250 mg de enantato têm 180 mg de testosterona de verdade.</span></li>
+                    <li className="flex flex-col gap-1"><strong className="text-sm font-medium">2. Desenha a curva de cada aplicação</strong><span className="text-xs text-muted-foreground">Sobe até o pico e depois cai pela metade a cada meia-vida. Durateston é calculado como os 4 ésteres que ele realmente tem.</span></li>
+                    <li className="flex flex-col gap-1"><strong className="text-sm font-medium">3. Soma as aplicações</strong><span className="text-xs text-muted-foreground">Antes de uma dose acabar, vem a próxima; o que sobrou soma com a nova até estabilizar (cerca de 5 meias-vidas).</span></li>
+                    <li className="flex flex-col gap-1"><strong className="text-sm font-medium">4. Mede o trecho estável</strong><span className="text-xs text-muted-foreground">Pico, vale e "sobe e desce" (pico − vale, dividido pela média) saem do último ciclo completo de aplicações, a faixa cinza do gráfico.</span></li>
+                  </ol>
+                </details>
+              </FramePanel>
+              <FrameFooter>
+                <p className="m-0 text-xs text-muted-foreground">
+                  O Radar é educativo. Usa médias de estudos (meia-vida, tempo até o pico) que variam de pessoa para pessoa, e mostra o que entra no corpo, não o nível no sangue — isso só o exame mede. Não substitui prescrição nem acompanhamento médico, e não sugere doses. {Object.values(RADAR_FAMILIES).length} hormônios cobertos.
+                </p>
+              </FrameFooter>
+            </Frame>
+          </>
+        ) : null}
       </div>
+
+      {/* ───────── Gaveta (Sheet) de Aplicações e Histórico completo ───────── */}
+      <Sheet open={doseSheetOpen} onOpenChange={setDoseSheetOpen} swipeDirection="down">
+        <SheetContent side="bottom" className="max-h-[86vh] overflow-y-auto rounded-t-2xl p-4 pb-8">
+          <SheetHeader className="p-0 pb-2 text-left">
+            <SheetTitle className="text-base font-bold text-foreground">Registrar aplicação e histórico</SheetTitle>
+          </SheetHeader>
+          <DoseLog
+            pid={pid}
+            protocol={protocol}
+            doses={doses}
+            loading={dosesLoading}
+            failed={dosesFailed}
+            hasStartDate={!!startDate}
+            onReload={() => setDosesTick((n) => n + 1)}
+            onChange={setDoses}
+          />
+        </SheetContent>
+      </Sheet>
 
       <CompoundExplainDialog compoundId={explainId} onClose={() => setExplainId(null)} />
     </PageContainer>

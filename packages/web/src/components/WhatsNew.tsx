@@ -2,14 +2,16 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Dialog, DialogTitle, DialogContent, DialogActions, Button, Typography, Box } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import { token } from '../config';
-import { claimColdDialog } from '../utils/coldDialog';
+import { resetColdDialogIfStale } from '../utils/coldDialog';
+import { autoModalQueue } from '../utils/autoModalQueue';
 import { tealText } from '../theme';
 import { fetchWhatsNew, markWhatsNewSeen, shouldShowWhatsNew, type WhatsNewItem, type WhatsNewPayload } from '../utils/whatsNew';
 import { useNudgeQueue } from '../hooks/useNudgeQueue';
 
-/** Deixa o boot assentar e dá ao MOTD (broadcast do admin, prioridade 80, delay 2,6 s) a vez de
- *  reclamar o slot de cold-dialog antes das novidades — a ordem de prioridade da fila vale. */
-export const WHATS_NEW_BOOT_DELAY_MS = 3000;
+/** Deixa o boot assentar (alerta de saúde / MOTD decidem primeiro) enquanto o `announce('celebration')`
+ *  segura modais de cadastro (ex.: bio-offer em 1,5 s no Android, que antes roubava a vaga). */
+export const WHATS_NEW_BOOT_DELAY_MS = 1800;
+const QUEUE_ID = 'whatsnew';
 
 /** localStorage pode lançar (modo privado restrito): devolve um storage vazio em vez de quebrar. */
 const safeLocal = (): Storage => {
@@ -19,10 +21,10 @@ const safeLocal = (): Storage => {
 /**
  * "✨ Novidades do Dr. Exame" — conteúdo servido pelo SERVIDOR (03/12/26; antes mapa fixo por
  * versionCode parado no build 444). Gatilho = onboarded + não viu ESTE id (`whatsnew_seen_id`) +
- * slot de cold-dialog (máx 1 modal de 1º load por sessão). Mostra 1× por id; o admin troca o id
- * quando edita o conteúdo, sem novo AAB.
- * FILA DE NUDGES (05/10): a abertura passa pela useNudgeQueue (prioridade 60 — abaixo do MOTD,
- * acima de nudges de produto); o close libera a fila.
+ * fila única de modais automáticos (`autoModalQueue`, prioridade `celebration`: abaixo de alerta
+ * de saúde, acima de biometria/cadastro — resolve o bug em que `bio-offer` a 1,5 s roubava o slot
+ * no app Android e o sessionStorage do WebView bloqueava novidades por dias).
+ * Mostra 1× por id; o admin troca o id quando edita o conteúdo, sem novo AAB.
  * Sem alvo de toque menor que 44px: "Ver agora" e "Legal!" são botões de verdade, não link fino.
  */
 export const WhatsNew = () => {
@@ -31,22 +33,73 @@ export const WhatsNew = () => {
   const [show, setShow] = useState(false);
   const [payload, setPayload] = useState<WhatsNewPayload | null>(null);
   const closeQueueRef = useRef<(() => void) | null>(null);
+  const openedRef = useRef(false);
 
   useEffect(() => {
     if (!token()) return; // só quem tem conta
     let cancelled = false;
-    const t = setTimeout(() => {
-      void fetchWhatsNew().then((p) => {
-        if (cancelled) return;
-        if (!shouldShowWhatsNew(p, safeLocal(), () => claimColdDialog('whatsnew'))) return;
-        setPayload(p);
-        enqueue('whatsnew', 60, () => new Promise<void>((resolve) => {
-          closeQueueRef.current = resolve;
-          setShow(true);
-        }));
-      });
-    }, WHATS_NEW_BOOT_DELAY_MS);
-    return () => { cancelled = true; clearTimeout(t); };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const runCheck = (delayMs: number, forceFetch = false) => {
+      if (cancelled || openedRef.current) return;
+      if ((window as any).__dxBioLocked) return; // espera a biometria destravar no app nativo
+      if (timer) clearTimeout(timer);
+      autoModalQueue.announce(QUEUE_ID, 'celebration');
+      timer = setTimeout(() => {
+        if (cancelled || openedRef.current || (window as any).__dxBioLocked) {
+          autoModalQueue.withdraw(QUEUE_ID);
+          return;
+        }
+        void fetchWhatsNew({ force: forceFetch }).then((p) => {
+          if (cancelled || openedRef.current) { autoModalQueue.withdraw(QUEUE_ID); return; }
+          if (!shouldShowWhatsNew(p, safeLocal(), () => true)) {
+            autoModalQueue.withdraw(QUEUE_ID);
+            return;
+          }
+          autoModalQueue.request(
+            QUEUE_ID,
+            'celebration',
+            () => {
+              if (cancelled || openedRef.current) return;
+              openedRef.current = true;
+              setPayload(p);
+              enqueue('whatsnew', 60, () => new Promise<void>((resolve) => {
+                closeQueueRef.current = resolve;
+                setShow(true);
+              }));
+            },
+            () => { /* perdeu a vez (ex.: alerta de saúde) — tenta de novo no próximo retorno */ },
+          );
+        });
+      }, delayMs);
+    };
+
+    // Boot inicial: anuncia já no mount (mesmo com biometria travada) para segurar bio-offer (1,5 s) e cadastros.
+    autoModalQueue.announce(QUEUE_ID, 'celebration');
+    if (!(window as any).__dxBioLocked) runCheck(WHATS_NEW_BOOT_DELAY_MS, false);
+
+    // No app nativo: ao destravar a biometria ou voltar de background após nova sessão (≥ 30 min / novo dia),
+    // reavalia para que o popup de novidades não fique preso no sessionStorage do WebView.
+    const onUnlocked = () => {
+      if (resetColdDialogIfStale()) autoModalQueue.resetSession();
+      runCheck(600, false);
+    };
+    const onVisible = () => {
+      if (document.hidden) return;
+      const refreshed = resetColdDialogIfStale();
+      if (refreshed) autoModalQueue.resetSession();
+      runCheck(600, refreshed);
+    };
+    window.addEventListener('dx:biometric-unlocked', onUnlocked);
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      autoModalQueue.withdraw(QUEUE_ID);
+      window.removeEventListener('dx:biometric-unlocked', onUnlocked);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [enqueue]);
 
   const close = useCallback(() => {

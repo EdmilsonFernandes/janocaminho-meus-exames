@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
-  RADAR_COMPOUNDS, batemanReleasePerDay, compoundById, computeRadarSeries, computeRadarStats, familyTotal, findMarker,
+  RADAR_COMPOUNDS, batemanReleasePerDay, compoundById, computeRadarSeries, computeRadarStats, estimateReleaseFromDoses, familyTotal, findMarker,
   calibrationRange, doctorQuestions, doseStatus, examAlerts, markersForProtocol, nextComparableDraws, positionInSwing, RADAR_MARKERS, staleMarkers, type EvolutionRow, type RadarProtocolItem,
 } from './hormoneRadar';
 
@@ -276,5 +276,22 @@ describe('pontos de atenção e calibração', () => {
     expect(cal.hi).toBeCloseTo(36, 5);
     expect(calibrationRange(pts.slice(0, 1), testo, 4, START, 16 * 7)).toBeNull();
     expect(calibrationRange(pts, testo, 4, null, 16 * 7)).toBeNull();
+  });
+
+  it('estimateReleaseFromDoses calcula liberação de hoje mesmo fora da janela de semanas do gráfico', () => {
+    const now = new Date('2026-12-03T12:00:00Z').getTime();
+    const yesterday = new Date(now - 86_400_000).toISOString();
+    const est = estimateReleaseFromDoses(
+      [
+        { compoundId: 'sustanon', doseMg: 250, takenAt: yesterday },
+        { compoundId: 'mast_enan', doseMg: 100, takenAt: yesterday },
+      ],
+      now,
+      0,
+      new Set(['sustanon', 'mast_enan']),
+    );
+    expect(est).not.toBeNull();
+    expect(est!).toBeGreaterThan(10);
+    expect(estimateReleaseFromDoses([], now)).toBeNull();
   });
 });

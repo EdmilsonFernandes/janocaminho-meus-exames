@@ -32,7 +32,11 @@ export const BiometricGate = ({ children }: { children: React.ReactNode }) => {
     setBusy(true);
     try {
       const ok = await BiometricService.verify();
-      if (ok) setLocked(false);
+      if (ok) {
+        setLocked(false);
+        (window as any).__dxBioLocked = false;
+        window.dispatchEvent(new Event('dx:biometric-unlocked'));
+      }
       // se !ok (cancelou/falhou): mantém travado, mas o botão fica clicável pra retry.
     } catch {
       /* verify rejectou — não trava: finally reseta o busy */
@@ -50,6 +54,7 @@ export const BiometricGate = ({ children }: { children: React.ReactNode }) => {
 
   useEffect(() => {
     if (!active) return;
+    (window as any).__dxBioLocked = true;
     setLocked(true);
     void prompt();
     let remove: (() => void) | undefined;
@@ -64,13 +69,14 @@ export const BiometricGate = ({ children }: { children: React.ReactNode }) => {
             // continua valendo em qualquer outro retorno do background.
             const w = window as any;
             if (w.__dxNativeIntent) { w.__dxNativeIntent = false; return; }
+            w.__dxBioLocked = true;
             setLocked(true); void prompt();
           }
         });
         remove = () => { h.remove(); };
       } catch { /* web */ }
     })();
-    return () => { remove?.(); };
+    return () => { (window as any).__dxBioLocked = false; remove?.(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

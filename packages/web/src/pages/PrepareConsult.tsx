@@ -11,8 +11,8 @@ import CloseIcon from '@mui/icons-material/Close';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import { useNavigate } from 'react-router-dom';
 import {
-  ClipboardList, Copy, FileText, FlaskConical, HeartPulse, Info, MessageCircle, Pill, Scale, Stethoscope,
-  TrendingDown, TrendingUp, TriangleAlert, Users, type LucideIcon,
+  ClipboardList, Copy, FileText, FlaskConical, HeartPulse, Info, MessageCircle, Pill, Plus, QrCode, RefreshCw, Scale, Sparkles, Stethoscope,
+  Syringe, TrendingDown, TrendingUp, TriangleAlert, Users, type LucideIcon,
 } from 'lucide-react';
 import { cn } from 'cn';
 import { API_URL, token } from '../config';
@@ -34,7 +34,7 @@ import { ListEmpty } from '@/components/reui/list-empty';
 import {
   ALLERGY_UNREPORTED, COPY_CTA, DOCTOR_PAGE_CTA, EMPTY_BODY, EMPTY_CTA, EMPTY_TITLE, PAGE_TITLE, PREPARE_FOOTER,
   PREPARE_NOTICE, SECTION, SHARE_CTA, TIMEFRAME_LABEL, VISIT_REASONS,
-  buildSummaryText, emptyPrepareData, fmtDay, fmtHours, hasAnyData, hasBodyData, hasExamChanges, headline,
+  buildSummaryText, dossierBanner, emptyPrepareData, fmtDay, fmtHours, hasAnyData, hasBodyData, hasExamChanges, headline,
   loadPrepareConsult, pickQuestions, weightPhrase,
   type ActiveMed, type BpSummary, type CollectionItem, type HabitAverage, type MarkerChange, type PrepareData,
   type SuggestedQuestion, type VisitReason, type WeightSummary,
@@ -112,9 +112,9 @@ const markerFact = (m: MarkerChange, tone: FactTone, Arrow: LucideIcon) => (
     key={m.key}
     icon={<Arrow aria-hidden="true" />}
     tone={tone}
-    label={m.name}
+    label={<span className="flex flex-wrap items-center gap-1.5">{m.name}{m.contextBadge ? <Badge variant="warning-light" size="xs">{m.contextBadge}</Badge> : null}</span>}
     value={m.value}
-    sub={`em ${fmtDay(m.performedAt) || 'data não informada'}${m.priorValue ? ` · antes ${m.priorValue}${m.priorAt ? ` (${fmtDay(m.priorAt)})` : ''}` : ''}`}
+    sub={`em ${fmtDay(m.performedAt) || 'data não informada'}${m.priorValue ? ` · antes ${m.priorValue}${m.priorAt ? ` (${fmtDay(m.priorAt)})` : ''}` : ''}${m.deltaPct != null ? ` · ${m.deltaPct >= 0 ? '+' : ''}${m.deltaPct.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}%` : ''}`}
   />
 );
 
@@ -128,6 +128,24 @@ const Group = ({ caption, items, tone, Arrow }: { caption: string; items: Marker
 );
 
 const kg = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+
+/** Ícone de cada motivo de consulta (cards visuais com foco clínico). */
+const REASON_ICON: Record<VisitReason, LucideIcon> = {
+  checkup: Stethoscope,
+  alterado: TriangleAlert,
+  emagrecimento: Syringe,
+  retorno: RefreshCw,
+  outro: ClipboardList,
+};
+
+/** Abas de "O que mudou nos exames" (Todos por padrão + filtro rápido por grupo). */
+type ExamTab = 'all' | 'worse' | 'better' | 'attention';
+const EXAM_TABS: Array<{ key: ExamTab; label: string }> = [
+  { key: 'all', label: 'Todos' },
+  { key: 'worse', label: 'Pioraram' },
+  { key: 'better', label: 'Melhoraram' },
+  { key: 'attention', label: 'Atenção' },
+];
 
 /** Peso em tom neutro: "subiu/caiu X kg" — sem seta colorida, sem emoji (subir não é alerta, cair não é sucesso). */
 const WeightFact = ({ w }: { w: WeightSummary }) => (
@@ -201,6 +219,9 @@ export interface PrepareConsultViewProps {
   /** Perguntas que a pessoa já fez na consulta (marcadas com o checkbox circular). */
   asked: Readonly<Record<string, boolean>>;
   onToggleAsked: (key: string) => void;
+  /** Dúvidas que a própria pessoa digitou (entram no resumo copiado). */
+  customQuestions?: string[];
+  onAddQuestion?: (text: string) => void;
   onCopy: () => void;
   onOpenDoctorPage: () => void;
   docBusy?: boolean;
@@ -214,8 +235,17 @@ export interface PrepareConsultViewProps {
  * ("Copiar resumo") no final, ladeada pelas duas secundárias.
  */
 export function PrepareConsultView(props: PrepareConsultViewProps) {
-  const { data, reason, onReason, asked, onToggleAsked, onCopy, onOpenDoctorPage, docBusy = false, onShare, onNavigate } = props;
+  const { data, reason, onReason, asked, onToggleAsked, customQuestions = [], onAddQuestion, onCopy, onOpenDoctorPage, docBusy = false, onShare, onNavigate } = props;
   const questions = useMemo(() => pickQuestions(data.questions, reason), [data.questions, reason]);
+  const [examTab, setExamTab] = useState<ExamTab>('all');
+  const [draft, setDraft] = useState('');
+  const dossier = useMemo(() => dossierBanner(data, reason), [data, reason]);
+  const examTabCount: Record<ExamTab, number> = {
+    all: data.worsened.length + data.improved.length + data.attention.length,
+    worse: data.worsened.length,
+    better: data.improved.length,
+    attention: data.attention.length,
+  };
 
   if (!hasAnyData(data)) {
     return (
@@ -237,12 +267,13 @@ export function PrepareConsultView(props: PrepareConsultViewProps) {
 
   return (
     <div className="flex flex-col gap-4" data-testid="prepare-view">
-      {/* POR QUE VOCÊ VAI? — opcional; só reordena as perguntas (não é diagnóstico nem vai para o servidor) */}
+      {/* POR QUE VOCÊ VAI? — opcional; cards visuais com ícone e foco clínico. Só reordena perguntas (não é diagnóstico nem vai para o servidor) */}
       <Section icon={<Stethoscope />} title={SECTION.reason} testId="prepare-reason">
         <FramePanel>
-          <div role="radiogroup" aria-label={SECTION.reason} className="flex flex-wrap gap-2">
+          <div role="radiogroup" aria-label={SECTION.reason} className="grid grid-cols-2 gap-2.5">
             {VISIT_REASONS.map((r) => {
               const on = reason === r.key;
+              const Icon = REASON_ICON[r.key];
               return (
                 <button
                   key={r.key}
@@ -251,25 +282,45 @@ export function PrepareConsultView(props: PrepareConsultViewProps) {
                   aria-checked={on}
                   data-reason={r.key}
                   onClick={() => onReason(on ? null : r.key)}
-                  className={`inline-flex min-h-11 touch-manipulation select-none items-center gap-1 rounded-full border px-3.5 text-sm font-medium transition-colors active:scale-[0.97] ${
-                    on
-                      ? 'border-teal-600 bg-teal-50 text-teal-800 dark:border-teal-400 dark:bg-teal-400/15 dark:text-teal-100'
-                      : 'border-border bg-card text-foreground/80'
-                  }`}
+                  className={cn(
+                    'flex min-h-11 cursor-pointer touch-manipulation items-start gap-2.5 rounded-2xl border border-solid bg-card p-3 text-left font-[inherit] transition-[border-color,background-color,box-shadow,transform] duration-150 select-none active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+                    on ? 'border-primary bg-primary/6 shadow-[0_0_0_1px_var(--primary)]' : 'border-border hover:border-primary/50 hover:bg-muted/40',
+                  )}
                 >
-                  {on && <span aria-hidden="true" className="text-xs">✓</span>}
-                  {r.label}
+                  <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-xl', on ? 'bg-primary text-primary-foreground' : 'bg-primary/12 text-primary')}>
+                    <Icon className="size-4.5" aria-hidden="true" />
+                  </span>
+                  <span className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-sm leading-tight font-semibold text-foreground">{r.label}</span>
+                    <span className="text-xs leading-snug text-muted-foreground">{r.subtitle}</span>
+                  </span>
                 </button>
               );
             })}
           </div>
           <Typography component="p" sx={{ m: 0, mt: 1.5, fontSize: 12, color: 'text.secondary' }}>
-            Opcional. A escolha só muda a ordem das perguntas sugeridas abaixo — não é diagnóstico e não fica salva.
+            Opcional. A escolha muda o foco do resumo e a ordem das perguntas — não é diagnóstico e não fica salva.
           </Typography>
         </FramePanel>
       </Section>
 
-      {/* O QUE MUDOU NOS EXAMES — o mesmo resumo de saúde que a Home usa, com as datas */}
+      {/* DOSSIÊ DINÂMICO — reage na hora ao motivo escolhido (título + pílulas com os dados reais) */}
+      {dossier && (
+        <div className="rounded-2xl border border-primary/25 bg-card p-3.5" data-testid="prepare-dossier">
+          <div className="flex items-center gap-2">
+            <Sparkles className="size-4 text-primary" aria-hidden="true" />
+            <Typography component="p" sx={{ m: 0, fontSize: 14.5, fontWeight: 800, color: 'text.primary' }}>{dossier.title}</Typography>
+          </div>
+          <Typography component="p" sx={{ m: 0, mt: 0.5, fontSize: 12.5, color: 'text.secondary' }}>{dossier.subtitle}</Typography>
+          {dossier.pills.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {dossier.pills.map((p) => <Badge key={p} variant="primary-light" size="sm">{p}</Badge>)}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* O QUE MUDOU NOS EXAMES — abas Pioraram | Melhoraram | Atenção; o mesmo resumo de saúde que a Home usa */}
       {hasExamChanges(data) && (
         <Section
           icon={<TrendingUp />}
@@ -278,15 +329,43 @@ export function PrepareConsultView(props: PrepareConsultViewProps) {
           aside={<TextAction label="Ver análise completa" onClick={() => onNavigate('/relatorio')} />}
         >
           <FramePanel>
-            <div className="mb-1 flex flex-wrap gap-1.5">
+            <div className="mb-2 flex flex-wrap gap-1.5">
               {data.worsened.length > 0 && <Badge variant="destructive-light" size="sm">{data.worsened.length} {data.worsened.length === 1 ? 'piorou' : 'pioraram'}</Badge>}
               {data.improved.length > 0 && <Badge variant="success-light" size="sm">{data.improved.length} {data.improved.length === 1 ? 'melhorou' : 'melhoraram'}</Badge>}
               {data.attention.length > 0 && <Badge variant="warning-light" size="sm">{data.attention.length} {data.attention.length === 1 ? 'pede atenção' : 'pedem atenção'}</Badge>}
             </div>
+            <div role="tablist" aria-label="Grupo de marcadores" className="mb-1 flex gap-1 overflow-x-auto rounded-xl bg-muted p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {EXAM_TABS.filter((t) => t.key === 'all' || examTabCount[t.key] > 0).map((t) => {
+                const n = examTabCount[t.key];
+                const on = examTab === t.key;
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    onClick={() => setExamTab(t.key)}
+                    className={cn(
+                      'flex min-h-10 shrink-0 cursor-pointer touch-manipulation items-center gap-1 rounded-lg border-0 px-2.5 font-[inherit] text-xs font-bold whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 select-none',
+                      on ? 'bg-card text-foreground shadow-sm' : 'bg-transparent text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {t.label}
+                    <span className={cn('rounded-full px-1.5 text-[11px] tabular-nums', on ? 'bg-primary/15 text-primary' : 'bg-muted-foreground/10')}>{n}</span>
+                  </button>
+                );
+              })}
+            </div>
             <FactList>
-              <Group caption="Pioraram" items={data.worsened.slice(0, MARKERS_SHOWN)} tone="destructive" Arrow={TrendingUp} />
-              <Group caption="Melhoraram" items={data.improved.slice(0, MARKERS_SHOWN)} tone="success" Arrow={TrendingDown} />
-              <Group caption="Pedem atenção no último exame" items={data.attention.slice(0, 3)} tone="warning" Arrow={TriangleAlert} />
+              {(examTab === 'all' || examTab === 'worse') && (
+                <Group caption="Pioraram" items={data.worsened.slice(0, examTab === 'worse' ? 8 : MARKERS_SHOWN)} tone="destructive" Arrow={TrendingUp} />
+              )}
+              {(examTab === 'all' || examTab === 'better') && (
+                <Group caption="Melhoraram" items={data.improved.slice(0, examTab === 'better' ? 8 : MARKERS_SHOWN)} tone="success" Arrow={TrendingDown} />
+              )}
+              {(examTab === 'all' || examTab === 'attention') && (
+                <Group caption="Pedem atenção no último exame" items={data.attention.slice(0, examTab === 'attention' ? 8 : 3)} tone="warning" Arrow={TriangleAlert} />
+              )}
             </FactList>
             {data.lastExamAt && (
               <Typography component="p" sx={{ m: 0, mt: 1, fontSize: 12, color: 'text.secondary' }}>Último exame lido: {fmtDay(data.lastExamAt)}.</Typography>
@@ -362,7 +441,68 @@ export function PrepareConsultView(props: PrepareConsultViewProps) {
                 />
               </div>
             ))}
+            {customQuestions.map((q, i) => (
+              <div
+                key={`custom-${i}-${q}`}
+                data-question-key={`custom|${q}`}
+                className="cursor-pointer"
+                onClick={(e) => { if (!(e.target as HTMLElement).closest('[data-slot="checkbox"]')) onToggleAsked(`custom|${q}`); }}
+              >
+                <CircleCheckboxRow
+                  checked={!!asked[`custom|${q}`]}
+                  onCheckedChange={() => onToggleAsked(`custom|${q}`)}
+                  title={`${questions.length + i + 1}. ${q}`}
+                  subtitle="Sua dúvida"
+                />
+              </div>
+            ))}
           </div>
+          {/* + Adicionar minha dúvida — a pergunta que só quem está na consulta sabe fazer */}
+          {onAddQuestion && (
+            <form
+              className="mt-1 flex items-center gap-2"
+              data-testid="prepare-add-question"
+              onSubmit={(e) => { e.preventDefault(); const v = draft.trim(); if (!v) return; onAddQuestion(v); setDraft(''); }}
+            >
+              <TextField
+                size="small"
+                fullWidth
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                placeholder="+ Adicionar minha dúvida"
+                aria-label="Adicionar minha dúvida"
+                slotProps={{ htmlInput: { maxLength: 240 }, input: { sx: { fontSize: 14 } } }}
+                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '12px', minHeight: 44, bgcolor: 'background.paper' } }}
+              />
+              <IconButton type="submit" aria-label="Adicionar dúvida" disabled={!draft.trim()} sx={{ width: 44, height: 44, borderRadius: '12px', bgcolor: 'primary.main', color: 'primary.contrastText', '&:hover': { bgcolor: 'primary.dark' }, '&.Mui-disabled': { bgcolor: 'action.disabledBackground', color: 'text.disabled' } }}>
+                <Plus />
+              </IconButton>
+            </form>
+          )}
+        </Section>
+      )}
+
+      {onAddQuestion && questions.length === 0 && customQuestions.length === 0 && (
+        <Section icon={<MessageCircle />} title={SECTION.questions} testId="prepare-questions">
+          <form
+            className="flex items-center gap-2"
+            data-testid="prepare-add-question"
+            onSubmit={(e) => { e.preventDefault(); const v = draft.trim(); if (!v) return; onAddQuestion(v); setDraft(''); }}
+          >
+            <TextField
+              size="small"
+              fullWidth
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              placeholder="+ Adicionar minha dúvida"
+              aria-label="Adicionar minha dúvida"
+              slotProps={{ htmlInput: { maxLength: 240 }, input: { sx: { fontSize: 14 } } }}
+              sx={{ '& .MuiOutlinedInput-root': { borderRadius: '12px', minHeight: 44, bgcolor: 'background.paper' } }}
+            />
+            <IconButton type="submit" aria-label="Adicionar dúvida" disabled={!draft.trim()} sx={{ width: 44, height: 44, borderRadius: '12px', bgcolor: 'primary.main', color: 'primary.contrastText', '&:hover': { bgcolor: 'primary.dark' }, '&.Mui-disabled': { bgcolor: 'action.disabledBackground', color: 'text.disabled' } }}>
+              <Plus />
+            </IconButton>
+          </form>
         </Section>
       )}
 
@@ -377,17 +517,22 @@ export function PrepareConsultView(props: PrepareConsultViewProps) {
         </Section>
       )}
 
-      {/* AÇÕES — ≥ 44px; no celular em largura total, no desktop à direita; uma ação primária por tela */}
-      <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:justify-end" data-testid="prepare-actions">
-        <Button variant="contained" startIcon={<Copy />} onClick={onCopy} sx={buttonSx({ fontSize: 15 })}>
-          {COPY_CTA}
-        </Button>
-        <Button variant="outlined" startIcon={<FileText />} onClick={onOpenDoctorPage} disabled={!data.lastExam || docBusy} sx={buttonSx()}>
-          {docBusy ? 'Gerando página…' : DOCTOR_PAGE_CTA}
-        </Button>
-        <Button variant="outlined" startIcon={<Users />} onClick={onShare} sx={buttonSx()}>
-          {SHARE_CTA}
-        </Button>
+      {/* AÇÕES — ≥ 44px; UMA ação primária (Copiar resumo) + secundárias (Página do médico, QR + PIN, Compartilhar) */}
+      <div className="sticky bottom-[calc(var(--me-bottom-nav-h,76px)+10px)] z-20 -mx-1 rounded-2xl border border-border/70 bg-card/95 p-1.5 shadow-[0_8px_30px_rgba(15,23,42,0.14)] backdrop-blur-md sm:static sm:mx-0 sm:flex sm:flex-wrap sm:justify-end sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none" data-testid="prepare-actions">
+        <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap sm:justify-end">
+          <Button variant="contained" startIcon={<Copy />} onClick={onCopy} sx={buttonSx({ fontSize: 15 })}>
+            {COPY_CTA}
+          </Button>
+          <Button variant="outlined" startIcon={<FileText />} onClick={onOpenDoctorPage} disabled={!data.lastExam || docBusy} sx={buttonSx()}>
+            {docBusy ? 'Gerando página…' : DOCTOR_PAGE_CTA}
+          </Button>
+          <Button variant="outlined" startIcon={<QrCode />} onClick={() => onNavigate('/mostrar-na-consulta')} sx={buttonSx()}>
+            Mostrar na consulta
+          </Button>
+          <Button variant="outlined" startIcon={<Users />} onClick={onShare} sx={buttonSx()}>
+            {SHARE_CTA}
+          </Button>
+        </div>
       </div>
 
       <Typography component="p" sx={{ m: 0, textAlign: 'center', fontSize: 12, lineHeight: 1.5, color: 'text.secondary' }}>
@@ -433,6 +578,7 @@ export const PrepareConsultPage = () => {
   const [data, setData] = useState<PrepareData | null>(null);
   const [reason, setReason] = useState<VisitReason | null>(null);
   const [asked, setAsked] = useState<Record<string, boolean>>({});
+  const [customQuestions, setCustomQuestions] = useState<string[]>([]);
   const [docHtml, setDocHtml] = useState('');
   const [docOpen, setDocOpen] = useState(false);
   const [docBusy, setDocBusy] = useState(false);
@@ -442,6 +588,7 @@ export const PrepareConsultPage = () => {
     let alive = true;
     setData(null); // paciente trocou: não mostra o resumo de outra pessoa enquanto carrega
     setAsked({});
+    setCustomQuestions([]);
     loadPrepareConsult({ patientId: pid })
       .then((d) => { if (alive) setData(d); })
       .catch(() => { if (alive) setData(emptyPrepareData()); });
@@ -449,10 +596,11 @@ export const PrepareConsultPage = () => {
   }, [pid]);
 
   const toggleAsked = useCallback((key: string) => setAsked((a) => ({ ...a, [key]: !a[key] })), []);
+  const addQuestion = useCallback((text: string) => setCustomQuestions((prev) => (prev.includes(text) ? prev : [...prev, text])), []);
 
   const copy = async () => {
     if (!data) return;
-    const text = buildSummaryText(data, { reason });
+    const text = buildSummaryText(data, { reason, customQuestions });
     if (await copyText(text)) snackbar({ message: 'Resumo copiado — cole no WhatsApp ou imprima.', severity: 'success' });
     else setManualText(text);
   };
@@ -484,6 +632,8 @@ export const PrepareConsultPage = () => {
           onReason={setReason}
           asked={asked}
           onToggleAsked={toggleAsked}
+          customQuestions={customQuestions}
+          onAddQuestion={addQuestion}
           onCopy={copy}
           onOpenDoctorPage={openDoctorPage}
           docBusy={docBusy}

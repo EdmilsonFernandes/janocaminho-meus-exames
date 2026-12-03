@@ -184,7 +184,7 @@ export const MeasurementsPage = () => {
   const hasWeight = weights.length > 0;
 
   return (
-    <PageContainer width="content" sx={{ pb: { xs: 10, sm: 5 } }}>
+    <PageContainer width="content" sx={{ pb: { xs: 14, sm: 5 } }}>
       <PageHeader icon={<PulseIcon className="size-6" />} title={translate('page.measurements')} />
 
       {/* SEÇÃO 1: PESO (se tiver dados, aparece em destaque) */}
@@ -284,15 +284,15 @@ export const MeasurementsPage = () => {
                             type="button"
                             onClick={() => navigate(`/medicoes/historico/${t.v}`)}
                             aria-label={`${t.l} de ${dayLabel(row)}: ${f.value} ${f.unit}. Abrir histórico.`}
-                            className="flex min-h-16 w-full min-w-0 cursor-pointer appearance-none flex-col items-start gap-1 rounded-lg border border-border bg-muted/40 px-2.5 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                            className="flex min-h-16 w-full min-w-0 cursor-pointer appearance-none flex-col items-start gap-1 rounded-xl border border-border bg-muted/40 px-2 py-2 text-left transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                           >
                             <span aria-hidden="true" className="inline-flex" style={{ color: t.color }}>{t.icon}</span>
-                            <span className="flex min-w-0 max-w-full flex-wrap items-baseline gap-x-1 gap-y-0.5">
-                              <span className="text-sm leading-none font-semibold whitespace-nowrap text-foreground tabular-nums">{f.value}</span>
-                              <span className="shrink-0 text-xs text-muted-foreground">{f.unit}</span>
+                            <span className="flex min-w-0 max-w-full flex-col">
+                              <span className="text-sm leading-tight font-bold whitespace-nowrap text-foreground tabular-nums">{f.value}</span>
+                              <span className="text-[11px] leading-tight text-muted-foreground">{f.unit}</span>
                             </span>
-                            {/* Sem truncate (03/12): em 320–360px "Calorias"/"Distância" viravam "Calori…". Quebra em 2 linhas. */}
-                            <span className="max-w-full text-xs leading-tight text-muted-foreground break-words">{t.l}</span>
+                            {/* 11px + tracking-tight + whitespace-nowrap (03/12): Calorias/Distância/Exercício nunca quebram a última letra em 375–390px */}
+                            <span className="max-w-full whitespace-nowrap text-[11px] leading-tight tracking-tight text-muted-foreground">{t.l}</span>
                           </button>
                         </li>
                       );
@@ -391,71 +391,49 @@ export const MeasurementsPage = () => {
           <span>➕</span> Adicionar outras medições
         </Typography>
 
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' }, gap: 1.25 }}>
-          {/* Se Peso estiver sem dados, entra aqui como tile compacto */}
+        <div className="dx-island grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {/* Se Peso estiver sem dados, entra aqui com a mesma simetria 2×2 */}
           {!hasWeight && (
-            <Card
-              variant="outlined"
+            <button
+              type="button"
               onClick={() => openForm('WEIGHT')}
-              sx={{
-                p: 1.5,
-                borderRadius: '12px',
-                borderStyle: 'dashed',
-                borderColor: 'divider',
-                bgcolor: (t) => t.palette.mode === 'dark' ? 'rgba(255,255,255,0.02)' : '#f8fafc',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                minHeight: 85,
-                transition: `background-color 160ms cubic-bezier(0.22,1,0.36,1), border-color 160ms cubic-bezier(0.22,1,0.36,1)`,
-                '&:hover': { bgcolor: 'action.hover', borderColor: '#0d9488' },
-              }}
+              className="flex min-h-[112px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-dashed border-border bg-card p-3.5 text-left font-[inherit] transition-colors hover:border-primary/60 hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-                <Stack direction="row" spacing={0.5} alignItems="center">
-                  <MonitorWeightIcon sx={{ fontSize: 16, color: (t) => tealText(t.palette.mode) }} />
-                  <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'text.primary' }}>Peso</Typography>
-                </Stack>
-                <Chip size="small" label="+ Adicionar" sx={{ height: 24, flexShrink: 0, fontSize: 12, fontWeight: 700, bgcolor: 'background.paper', color: '#0f766e', border: '1px solid rgba(15,118,110,0.3)' }} />
-              </Stack>
-              <Typography variant="caption" sx={{ color: 'text.disabled' }}>Último: não informado</Typography>
-            </Card>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <MonitorWeightIcon sx={{ fontSize: 16, color: (t) => tealText(t.palette.mode), flexShrink: 0 }} />
+                  <span className="truncate text-sm font-semibold text-foreground">Peso</span>
+                </div>
+                <p className="m-0 mt-1 text-xs text-muted-foreground">Último: não informado</p>
+              </div>
+              <span className="mt-3 inline-flex h-8 items-center self-start rounded-full border border-primary/40 bg-background px-3 text-xs font-semibold text-primary">
+                + Adicionar
+              </span>
+            </button>
           )}
 
           {emptyTypes.map((t) => (
-            <Card
+            <button
               key={t.v}
-              variant="outlined"
+              type="button"
               onClick={() => openForm(t.v)}
-              sx={{
-                p: 1.5,
-                borderRadius: '12px',
-                borderStyle: 'dashed',
-                borderColor: 'divider',
-                bgcolor: (tTheme) => tTheme.palette.mode === 'dark' ? 'rgba(255,255,255,0.02)' : '#f8fafc',
-                cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                minHeight: 85,
-                transition: `background-color 160ms cubic-bezier(0.22,1,0.36,1), border-color 160ms cubic-bezier(0.22,1,0.36,1)`,
-                '&:hover': { bgcolor: 'action.hover', borderColor: '#0d9488' },
-              }}
+              className="flex min-h-[112px] min-w-0 cursor-pointer flex-col justify-between rounded-2xl border border-dashed border-border bg-card p-3.5 text-left font-[inherit] transition-colors hover:border-primary/60 hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             >
-              <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-                <Stack direction="row" spacing={0.5} alignItems="center">
-                  <Box sx={{ color: t.color, display: 'inline-flex' }}>{t.icon}</Box>
-                  <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: 'text.primary' }}>{t.l}</Typography>
-                </Stack>
-                <Chip size="small" label={t.synced ? '+ Conectar' : '+ Adicionar'} sx={{ height: 24, flexShrink: 0, fontSize: 12, fontWeight: 700, bgcolor: 'background.paper', color: '#0f766e', border: '1px solid rgba(15,118,110,0.3)' }} />
-              </Stack>
-              <Typography variant="caption" sx={{ color: 'text.disabled' }}>
-                {t.synced ? 'Via Health Connect' : 'Último: não informado'}
-              </Typography>
-            </Card>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span aria-hidden="true" className="inline-flex shrink-0" style={{ color: t.color }}>{t.icon}</span>
+                  <span className="truncate text-sm font-semibold text-foreground">{t.l}</span>
+                </div>
+                <p className="m-0 mt-1 text-xs text-muted-foreground">
+                  {t.synced ? 'Via Health Connect' : 'Último: não informado'}
+                </p>
+              </div>
+              <span className="mt-3 inline-flex h-8 items-center self-start rounded-full border border-primary/40 bg-background px-3 text-xs font-semibold text-primary">
+                {t.synced ? '+ Conectar' : '+ Adicionar'}
+              </span>
+            </button>
           ))}
-        </Box>
+        </div>
       </Box>
 
       {/* COMPOSIÇÃO CORPORAL — entrada da bioimpedância (tela própria em /composicao). */}

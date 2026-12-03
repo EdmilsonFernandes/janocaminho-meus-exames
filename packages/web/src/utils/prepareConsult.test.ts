@@ -186,6 +186,37 @@ describe('exames: o que mudou', () => {
     expect(a.value).toBe('17,1 g/dL');
     expect(b.value).toBe('2,4 mUI/L');
   });
+
+  it('unidade mista (nmol/L vs pg/mL) nunca concatena duas unidades e sai de Pioraram para Atenção', () => {
+    const testo = {
+      nameCanonical: 'TESTOSTERONA_LIVRE', name: 'Testosterona Livre', unit: 'pg/mL',
+      latest: { examId: 'e1', valueNumeric: 0.8513, valueText: '0,8513 nmol/L', performedAt: EXAM },
+      prior: { valueNumeric: 56.7, valueText: '56,7', performedAt: PRIOR, unit: 'pg/mL' },
+      deltaPct: -98.5, priority: 'moderada', trend: 'piorou',
+    };
+    const b12 = {
+      nameCanonical: 'VITAMINA_B12', name: 'Vitamina B12', unit: 'pg/mL',
+      latest: { examId: 'e1', valueNumeric: 1077, valueText: '1077', performedAt: EXAM },
+      prior: { valueNumeric: 401, valueText: '401', performedAt: PRIOR, unit: 'pg/mL' },
+      deltaPct: 168.6, priority: 'moderada', trend: 'piorou',
+    };
+    const groups = dedupeMarkers(parseMarkers([testo, b12]), [], []);
+    expect(groups.worsened).toHaveLength(0);
+    expect(groups.attention).toHaveLength(2);
+    const tOut = groups.attention.find((m) => m.name === 'Testosterona Livre')!;
+    expect(tOut.value).toBe('0,8513 nmol/L');
+    expect(tOut.value).not.toContain('pg/mL');
+    expect(tOut.unitChanged).toBe(true);
+    expect(tOut.deltaPct).toBeNull();
+    expect(tOut.contextBadge).toBe('Unidade mudou');
+    const bOut = groups.attention.find((m) => m.name === 'Vitamina B12')!;
+    expect(bOut.contextBadge).toBe('Verificar reposição');
+  });
+
+  it('dúvidas personalizadas entram no resumo copiado', () => {
+    const text = buildSummaryText(full(), { reason: 'emagrecimento', customQuestions: ['Posso tomar o remédio à noite?'] });
+    expect(text).toContain('Posso tomar o remédio à noite?');
+  });
 });
 
 describe('perguntas para levar — a escolha do motivo só reordena', () => {

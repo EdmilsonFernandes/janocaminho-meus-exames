@@ -245,6 +245,38 @@ export function computeRadarSeries(items: RadarProtocolItem[], totalDays: number
   return { stepsPerDay, totalSteps, totalDays, seriesPerItem, total };
 }
 
+/**
+ * Liberação estimada (mg/dia) em `nowMs` a partir das aplicações REAIS registradas, independente
+ * da janela do gráfico (`weeks`). Resolve o caso em que o protocolo começou há mais semanas que o
+ * período mostrado no gráfico ("hoje está fora do período do gráfico") ou ainda sem data de início.
+ */
+export function estimateReleaseFromDoses(
+  doses: Array<{ compoundId: string; doseMg: number; takenAt: string | number }>,
+  nowMs: number,
+  variationPct = 0,
+  allowedCompounds?: ReadonlySet<string>,
+): number | null {
+  if (!doses.length) return null;
+  const speed = Math.max(0.5, 1 + variationPct / 100);
+  const DAY = 86_400_000;
+  let total = 0;
+  let counted = 0;
+  for (const d of doses) {
+    if (allowedCompounds && !allowedCompounds.has(d.compoundId)) continue;
+    const takenMs = typeof d.takenAt === 'number' ? d.takenAt : new Date(d.takenAt).getTime();
+    if (!Number.isFinite(takenMs) || d.doseMg <= 0) continue;
+    const dt = (nowMs - takenMs) / DAY;
+    if (dt < 0 || dt > 240) continue;
+    counted++;
+    const comp = compoundById(d.compoundId);
+    for (const e of comp.esters) {
+      const activeMg = d.doseMg * e.share * e.esterRatio;
+      total += batemanReleasePerDay(dt, activeMg, e.halfLife / speed, e.tmax / speed);
+    }
+  }
+  return counted > 0 ? Math.max(0, total) : null;
+}
+
 /** Soma só as séries de uma família (ex.: testosterona, para comparar com o exame). */
 export function familyTotal(series: RadarSeriesResult, family: RadarFamily): number[] | null {
   const picked = series.seriesPerItem.filter((s) => s.comp.family === family);

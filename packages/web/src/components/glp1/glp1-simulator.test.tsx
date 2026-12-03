@@ -24,10 +24,14 @@ describe('Canetas & Doses — receptores em cada cartão', () => {
     expect(RECEPTOR_BADGE.semaglutida).toBe('GLP-1');
   });
 
-  it('nos modos de frasco, os 3 cartões trazem a pílula e o grupo tem nome e o ⓘ de explicação', () => {
+  it('nos modos de frasco, os 3 cartões trazem a pílula, os 3 formatos ilustrados e o ⓘ de explicação', () => {
     for (const mode of ['pronta', 'po'] as const) {
       const html = htmlOf({ mode });
-      expect(html).toContain('Qual medicamento?');
+      expect(html).toContain('1 · Formato');
+      expect(html).toContain('Ampola pronta');
+      expect(html).toContain('Pó + água');
+      expect(html).toContain('Caneta');
+      expect(html).toContain('2 · Qual medicamento?');
       expect(html).toContain(`aria-label="${RECEPTOR_HELP_TITLE}"`);
       for (const badge of Object.values(RECEPTOR_BADGE)) expect(html).toContain(badge);
     }

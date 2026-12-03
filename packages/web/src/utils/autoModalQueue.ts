@@ -61,6 +61,8 @@ export interface AutoModalQueue {
   canOpen: () => boolean;
   /** Quem levou a vaga nesta sessão (null = ninguém por esta fila). */
   winner: () => string | null;
+  /** Reinicia o vencedor em memória quando o WebView volta de background após nova sessão. */
+  resetSession: () => void;
 }
 
 export function createAutoModalQueue(deps: AutoModalDeps): AutoModalQueue {
@@ -131,6 +133,7 @@ export function createAutoModalQueue(deps: AutoModalDeps): AutoModalQueue {
     withdraw,
     canOpen: () => !taken() && deps.isHome(),
     winner: () => winner,
+    resetSession: () => { winner = null; },
   };
 }
 

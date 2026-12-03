@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
 import { BookOpen, Check, ChevronDown, CircleHelp, Droplets, Info, Minus, MoveHorizontal, Plus, Ruler, Sparkles, Syringe, TriangleAlert } from 'lucide-react';
-import { InjectorPenIcon, VialLiquidIcon, VialPowderIcon } from './icons';
+import { InjectorPenIcon, PenArt, PowderWaterArt, VialLiquidIcon, VialPowderIcon, VialReadyArt } from './icons';
 import { cn } from 'cn';
 import { Badge } from '@/components/reui/badge';
 import { Alert, AlertDescription } from '@/components/reui/alert';
@@ -231,9 +231,14 @@ function PickCard({ on, title, sub, badge, icon: Icon, onClick }: { on: boolean;
   return (
     <button type="button" aria-pressed={on} onClick={onClick}
       className={cn(
-        'flex min-h-[4.25rem] min-w-0 cursor-pointer touch-manipulation flex-col items-start gap-1 rounded-xl border border-solid p-2.5 font-[inherit] text-left transition-[background-color,border-color,box-shadow,transform] duration-150 select-none active:scale-[0.98]',
+        'relative flex min-h-[4.25rem] min-w-0 cursor-pointer touch-manipulation flex-col items-start gap-1 rounded-xl border border-solid p-2.5 font-[inherit] text-left transition-[background-color,border-color,box-shadow,transform] duration-150 select-none active:scale-[0.98]',
         on ? 'border-primary bg-primary/8 ring-1 ring-primary' : 'border-border bg-card hover:bg-muted/60',
       )}>
+      {on ? (
+        <span aria-hidden="true" className="absolute top-2 right-2 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
+          <Check className="size-2.5" strokeWidth={3} />
+        </span>
+      ) : null}
       <Icon className={cn('size-5', on ? 'text-primary' : 'text-muted-foreground')} aria-hidden="true" />
       <span className="w-full text-[0.8125rem] leading-tight font-semibold text-balance text-foreground">{title}</span>
       <span className="w-full truncate text-[0.6875rem] leading-none text-muted-foreground">{sub}</span>
@@ -377,10 +382,10 @@ function Steps({ steps }: { steps: string[] }) {
   );
 }
 
-const TABS: Array<{ id: SimMode; label: string; icon: IconType }> = [
-  { id: 'pronta', label: 'Ampola pronta', icon: VialLiquidIcon },
-  { id: 'po', label: 'Pó + água', icon: VialPowderIcon },
-  { id: 'caneta', label: 'Caneta', icon: InjectorPenIcon },
+const TABS: Array<{ id: SimMode; label: string; icon: IconType; art: ComponentType<{ className?: string }> }> = [
+  { id: 'pronta', label: 'Ampola pronta', icon: VialLiquidIcon, art: VialReadyArt },
+  { id: 'po', label: 'Pó + água', icon: VialPowderIcon, art: PowderWaterArt },
+  { id: 'caneta', label: 'Caneta', icon: InjectorPenIcon, art: PenArt },
 ];
 
 // ───────────────────────── simulador ─────────────────────────
@@ -438,25 +443,40 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
 
   return (
     <div className="flex flex-col gap-3">
-      {/* 3 apresentações: cada uma mostra só os campos dela */}
-      <div role="tablist" aria-label="O que você tem em mãos" className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
-        {TABS.map((t) => {
-          const on = s.mode === t.id; const Icon = t.icon;
-          return (
-            <button key={t.id} type="button" role="tab" aria-selected={on} onClick={() => set({ mode: t.id })}
-              className={cn(
-                'flex h-11 cursor-pointer touch-manipulation items-center justify-center gap-1.5 rounded-lg border-0 px-1 font-[inherit] text-[0.8125rem] font-semibold whitespace-nowrap transition-[background-color,color,box-shadow] duration-200 select-none',
-                on ? 'bg-card text-foreground shadow-sm' : 'bg-transparent text-muted-foreground hover:text-foreground',
-              )}>
-              <Icon className={cn('size-4 shrink-0', on && 'text-primary')} aria-hidden="true" />{t.label}
-            </button>
-          );
-        })}
+      {/* Passo 1 — Formato (cartões ilustrados: Ampola pronta · Pó + água · Caneta) */}
+      <div className="flex flex-col gap-2">
+        <span className="inline-flex w-fit items-center rounded-full border border-border bg-card px-2.5 py-0.5 text-xs font-semibold text-foreground">
+          1 · Formato
+        </span>
+        <div role="tablist" aria-label="O que você tem em mãos" className="grid grid-cols-3 gap-2">
+          {TABS.map((t) => {
+            const on = s.mode === t.id;
+            const Art = t.art;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => set({ mode: t.id })}
+                className={cn(
+                  'flex min-h-[5.5rem] min-w-0 cursor-pointer touch-manipulation flex-col items-center justify-center gap-1.5 rounded-xl border border-solid px-1.5 py-2.5 font-[inherit] text-center transition-[background-color,border-color,box-shadow,transform] duration-150 select-none active:scale-[0.98]',
+                  on ? 'border-primary bg-primary/6 text-foreground ring-1 ring-primary' : 'border-border bg-card text-muted-foreground hover:bg-muted/60 hover:text-foreground',
+                )}
+              >
+                <Art />
+                <span className="text-xs leading-tight font-bold text-foreground">{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
-      {/* remédio (ou marca da caneta) — cada cartão diz quais receptores o medicamento ativa; o ⓘ explica */}
+      {/* Passo 2 — Medicamento (ou caneta): cada cartão diz quais receptores ativa; o ⓘ explica */}
       <div className="flex items-center justify-between">
-        <Label>{s.mode === 'caneta' ? 'Qual caneta?' : 'Qual medicamento?'}</Label>
+        <span className="inline-flex items-center rounded-full border border-border bg-card px-2.5 py-0.5 text-xs font-semibold text-foreground">
+          {s.mode === 'caneta' ? '2 · Qual caneta?' : '2 · Qual medicamento?'}
+        </span>
         <ReceptorHelp />
       </div>
       <div className="grid grid-cols-3 gap-2">

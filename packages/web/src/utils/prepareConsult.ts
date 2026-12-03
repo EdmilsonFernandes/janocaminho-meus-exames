@@ -49,12 +49,12 @@ export const SECTION = {
 
 export type VisitReason = 'checkup' | 'retorno' | 'alterado' | 'emagrecimento' | 'outro';
 
-export const VISIT_REASONS: ReadonlyArray<{ key: VisitReason; label: string }> = [
-  { key: 'checkup', label: 'Check-up de rotina' },
-  { key: 'retorno', label: 'Retorno' },
-  { key: 'alterado', label: 'Resultado alterado' },
-  { key: 'emagrecimento', label: 'Emagrecimento/caneta' },
-  { key: 'outro', label: 'Outro' },
+export const VISIT_REASONS: ReadonlyArray<{ key: VisitReason; label: string; subtitle: string }> = [
+  { key: 'checkup', label: 'Check-up de rotina', subtitle: 'Visão geral e prevenção' },
+  { key: 'alterado', label: 'Resultado alterado', subtitle: 'Foco nos fora da faixa' },
+  { key: 'emagrecimento', label: 'Emagrecimento / Caneta', subtitle: 'GLP-1, peso e metabolismo' },
+  { key: 'retorno', label: 'Retorno médico', subtitle: 'Comparativo e evolução' },
+  { key: 'outro', label: 'Outro', subtitle: 'Resumo completo' },
 ];
 
 export function isVisitReason(v: unknown): v is VisitReason {
@@ -114,23 +114,52 @@ export interface MarkerChange {
   priorAt: string | null;
   priority: string | null;
   examId: string | null;
+  /** true quando o laboratório mudou a unidade entre as duas coletas (ex.: pg/mL → nmol/L). */
+  unitChanged?: boolean;
+  /** Selo educativo curto quando há contexto importante (ex.: "Unidade mudou", "Verificar reposição"). */
+  contextBadge?: string;
 }
 
 type MarkerLike = {
   nameCanonical?: string | null; name?: string | null; unit?: string | null; deltaPct?: number | null; priority?: string | null;
-  latest?: { valueNumeric?: number | null; valueText?: string | null; performedAt?: string | null; examId?: string | null } | null;
+  latest?: { valueNumeric?: number | null; valueText?: string | null; performedAt?: string | null; examId?: string | null; unit?: string | null } | null;
   prior?: { valueNumeric?: number | null; valueText?: string | null; performedAt?: string | null; unit?: string | null } | null;
   // formato reduzido de `health.attention` (dashboard-summary)
   valueText?: string | null; valueNumeric?: number | null; performedAt?: string | null; examId?: string | null;
 };
 
-const valueOf = (v: { valueText?: string | null; valueNumeric?: number | null } | null | undefined, unit: string | null): string | null => {
-  if (!v) return null;
+/** Extrai a unidade embutida num valueText ("0,8513 nmol/L" → "nmol/L"), se houver. */
+const EMBEDDED_UNIT_RE = /[0-9]\s+([a-zA-Zµμ%][a-zA-Z0-9/³²µμ.%^*-]{0,18})$/;
+export function extractEmbeddedUnit(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const m = EMBEDDED_UNIT_RE.exec(text.trim());
+  return m ? m[1] : null;
+}
+
+const normUnit = (u: string | null | undefined): string =>
+  (u ?? '').trim().toLowerCase().replace(/μ/g, 'µ').replace(/\s+/g, '');
+
+const valueOf = (v: { valueText?: string | null; valueNumeric?: number | null } | null | undefined, unit: string | null): { text: string | null; unit: string | null } => {
+  if (!v) return { text: null, unit: null };
   const text = fmtVal(v);
-  if (text === '—') return null;
+  if (text === '—') return { text: null, unit: null };
+  // Se o texto já carrega UMA unidade (ex.: "0,8513 nmol/L"), nunca grudar outra unidade diferente
+  // no fim (corrigia "0,8513 nmol/L pg/mL" quando dois laboratórios usavam unidades distintas).
+  const embedded = extractEmbeddedUnit(text) ?? extractEmbeddedUnit(v.valueText);
+  if (embedded) return { text, unit: embedded };
   const suffix = unitSuffix({ valueText: v.valueText, unit });
-  return suffix ? `${text} ${suffix}` : text;
+  return { text: suffix ? `${text} ${suffix}` : text, unit: suffix || unit || null };
 };
+
+/** Suplementos clássicos cuja subida acima da referência costuma ser reposição, não "piora" em vermelho. */
+const SUPPLEMENT_RISE_RE = /\b(VITAMINA\s*B12|B12|COBALAMINA|ACIDO\s*FOLICO|FOLATO|VITAMINA\s*D|25\s*OH\s*D)\b/;
+
+function isLikelySupplementRise(m: MarkerChange, latestNum: number | null, priorNum: number | null): boolean {
+  if (!SUPPLEMENT_RISE_RE.test(m.key)) return false;
+  if (m.priority === 'importante') return false; // faixa tóxica/crítica segue como alerta real
+  if (m.deltaPct != null && m.deltaPct > 0) return true;
+  return latestNum != null && priorNum != null && latestNum > priorNum;
+}
 
 /** Chave de dedup: canônico (ou nome) sem acento, em caixa alta, separadores viram espaço — "COLESTEROL_LDL" = "Colesterol LDL". */
 export const markerKey = (canonical: string | null | undefined, name: string): string =>
@@ -146,29 +175,102 @@ export function parseMarkers(raw: unknown): MarkerChange[] {
     const name = typeof m.name === 'string' ? m.name.trim() : '';
     if (!name) continue;
     const unit = typeof m.unit === 'string' ? m.unit : null;
-    const latest = m.latest ?? (m.valueText != null || m.valueNumeric != null ? { valueText: m.valueText, valueNumeric: m.valueNumeric, performedAt: m.performedAt, examId: m.examId } : null);
-    const value = valueOf(latest, unit);
-    if (!value) continue;
-    out.push({
+    const latest = m.latest ?? (m.valueText != null || m.valueNumeric != null ? { valueText: m.valueText, valueNumeric: m.valueNumeric, performedAt: m.performedAt, examId: m.examId, unit } : null);
+    const cur = valueOf(latest, latest?.unit ?? unit);
+    if (!cur.text) continue;
+    const prev = m.prior ? valueOf(m.prior, m.prior.unit ?? unit) : { text: null, unit: null };
+    const unitChanged = !!(cur.unit && prev.unit && normUnit(cur.unit) !== normUnit(prev.unit));
+    const item: MarkerChange = {
       key: markerKey(m.nameCanonical, name),
       name,
-      value,
-      priorValue: m.prior ? valueOf(m.prior, m.prior.unit ?? unit) : null,
-      deltaPct: typeof m.deltaPct === 'number' && Number.isFinite(m.deltaPct) ? m.deltaPct : null,
+      value: cur.text,
+      priorValue: prev.text,
+      deltaPct: !unitChanged && typeof m.deltaPct === 'number' && Number.isFinite(m.deltaPct) ? m.deltaPct : null,
       performedAt: validDate(latest?.performedAt) ? latest?.performedAt ?? null : null,
       priorAt: validDate(m.prior?.performedAt) ? m.prior?.performedAt ?? null : null,
       priority: typeof m.priority === 'string' ? m.priority : null,
       examId: typeof latest?.examId === 'string' ? latest.examId : null,
-    });
+      ...(unitChanged ? { unitChanged: true, contextBadge: 'Unidade mudou' } : {}),
+    };
+    const latestNum = typeof latest?.valueNumeric === 'number' ? latest.valueNumeric : null;
+    const priorNum = typeof m.prior?.valueNumeric === 'number' ? m.prior.valueNumeric : null;
+    if (!item.contextBadge && isLikelySupplementRise(item, latestNum, priorNum)) {
+      item.contextBadge = 'Verificar reposição';
+    }
+    out.push(item);
   }
   return out;
 }
 
-/** Tira de cada grupo o marcador que já apareceu num grupo de cima (a Home faz o mesmo: piorou vence melhorou). */
+/**
+ * Tira de cada grupo o marcador que já apareceu num grupo de cima (a Home faz o mesmo: piorou vence melhorou).
+ * Também protege contra falsos "Pioraram" em vermelho: mudança de unidade entre laboratórios (ex.: pg/mL vs nmol/L)
+ * e subida de vitamina/suplemento (ex.: B12 401 → 1.077) descem para "Pedem atenção" com selo de contexto.
+ */
 export function dedupeMarkers(worsened: MarkerChange[], improved: MarkerChange[], attention: MarkerChange[]) {
+  const realWorsened: MarkerChange[] = [];
+  const demotedToAttention: MarkerChange[] = [];
+  for (const m of worsened) {
+    if (m.unitChanged || m.contextBadge === 'Verificar reposição') demotedToAttention.push(m);
+    else realWorsened.push(m);
+  }
   const seen = new Set<string>();
   const keep = (list: MarkerChange[]) => list.filter((m) => { if (seen.has(m.key)) return false; seen.add(m.key); return true; });
-  return { worsened: keep(worsened), improved: keep(improved), attention: keep(attention) };
+  return {
+    worsened: keep(realWorsened),
+    improved: keep(improved),
+    attention: keep([...demotedToAttention, ...attention]),
+  };
+}
+
+/** Resumo dinâmico do cabeçalho do dossiê conforme o objetivo escolhido. PURA. */
+export function dossierBanner(d: PrepareData, reason: VisitReason | null): { title: string; subtitle: string; pills: string[] } | null {
+  if (!reason) return null;
+  const pills: string[] = [];
+  const glpMed = d.meds.find((m) => /tirzepatid|mounjaro|semaglutid|ozempic|wegovy|retatrutid/i.test(m.name));
+  if (reason === 'emagrecimento') {
+    if (d.weight?.change) pills.push(`Peso ${weightPhrase(d.weight.change)}`);
+    else if (d.weight) pills.push(`Peso ${kg(d.weight.latestKg)} kg`);
+    if (glpMed) pills.push([glpMed.name, glpMed.dosage].filter(Boolean).join(' '));
+    const met = [...d.worsened, ...d.attention, ...d.improved].find((m) => /HOMA|GLIC|HB.?A1C|TRIGLIC|INSULIN|LDL/i.test(m.key));
+    if (met?.value) pills.push(`${met.name}: ${met.value}`);
+    return {
+      title: 'Dossiê Metabólico & Caneta',
+      subtitle: 'Foco em peso, glicemia, lipídios e acompanhamento do tratamento.',
+      pills,
+    };
+  }
+  if (reason === 'alterado') {
+    if (d.worsened.length) pills.push(`${d.worsened.length} ${d.worsened.length === 1 ? 'piorou' : 'pioraram'}`);
+    if (d.attention.length) pills.push(`${d.attention.length} em atenção`);
+    if (d.questions.length) pills.push(`${Math.min(3, d.questions.length)} perguntas prontas`);
+    return {
+      title: 'Dossiê de Valores Alterados',
+      subtitle: 'Destaca primeiro o que saiu da faixa para revisar na consulta.',
+      pills,
+    };
+  }
+  if (reason === 'retorno') {
+    if (d.improved.length) pills.push(`${d.improved.length} ${d.improved.length === 1 ? 'melhorou' : 'melhoraram'}`);
+    if (d.worsened.length) pills.push(`${d.worsened.length} ${d.worsened.length === 1 ? 'piorou' : 'pioraram'}`);
+    if (d.meds.length) pills.push(`${d.meds.length} ${d.meds.length === 1 ? 'remédio ativo' : 'remédios ativos'}`);
+    return {
+      title: 'Dossiê de Retorno',
+      subtitle: 'Mostra o que mudou desde o exame anterior e os remédios em uso.',
+      pills,
+    };
+  }
+  if (reason === 'checkup') {
+    if (d.lastExamAt) pills.push(`Último exame: ${fmtDay(d.lastExamAt)}`);
+    if (d.bp) pills.push(`PA ${d.bp.systolic}/${d.bp.diastolic}`);
+    if (d.collections.length) pills.push(`${d.collections.length} para coletar`);
+    return {
+      title: 'Dossiê de Check-up',
+      subtitle: 'Panorama geral de prevenção, exames, sinais e perguntas.',
+      pills,
+    };
+  }
+  return null;
 }
 
 /** "148 mg/dL em 13/11/2026 (antes 121 mg/dL em 05/08/2026)" — sempre com data. */
@@ -516,7 +618,7 @@ export function collectionLines(list: CollectionItem[]): string[] {
  * Texto pronto para WhatsApp/impressão. Só fatos, cada um com a data; seção vazia não entra;
  * nenhum verbo de causa; peso em tom neutro. PURA — coberta por prepareConsult.test.ts.
  */
-export function buildSummaryText(d: PrepareData, opts: { reason?: VisitReason | null } = {}): string {
+export function buildSummaryText(d: PrepareData, opts: { reason?: VisitReason | null; customQuestions?: string[] } = {}): string {
   const L: string[] = [headline(d)];
   if (d.patientName) L.push(`Paciente: ${d.patientName}`);
   if (opts.reason) L.push(`Motivo da consulta: ${reasonLabel(opts.reason)}`);
@@ -529,8 +631,10 @@ export function buildSummaryText(d: PrepareData, opts: { reason?: VisitReason | 
 
   L.push('', SECTION.meds, ...medLines(d));
 
-  const qs = pickQuestions(d.questions, opts.reason);
-  if (qs.length) L.push('', SECTION.questions, ...qs.map((q, i) => `${i + 1}. ${q.question}`));
+  const qs = pickQuestions(d.questions, opts.reason).map((q) => q.question);
+  const extra = (opts.customQuestions ?? []).map((x) => x.trim()).filter(Boolean);
+  const allQs = [...qs, ...extra];
+  if (allQs.length) L.push('', SECTION.questions, ...allQs.map((q, i) => `${i + 1}. ${q}`));
 
   const col = collectionLines(d.collections);
   if (col.length) L.push('', SECTION.collections, ...col);

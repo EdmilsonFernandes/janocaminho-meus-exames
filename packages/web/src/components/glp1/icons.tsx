@@ -60,3 +60,66 @@ export function InsulinSyringeIcon({ size = 24, className, ...props }: DoseIconP
     </svg>
   );
 }
+
+/* ── Ilustrações detalhadas dos 3 formatos (Ampola pronta · Pó + água · Caneta) — 03/12/26 ── */
+
+/** Frasco-ampola com líquido transparente pronto para uso. */
+export function VialReadyArt({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 56" fill="none" className={cn('h-12 w-14 shrink-0', className)} aria-hidden="true">
+      {/* Tampa / lacre */}
+      <rect x="23" y="4" width="18" height="5" rx="2" className="fill-muted stroke-foreground/60" strokeWidth="1.5" />
+      <rect x="25" y="9" width="14" height="5" rx="1" className="fill-primary/15 stroke-foreground/60" strokeWidth="1.4" />
+      {/* Corpo do frasco de vidro */}
+      <path d="M25 14 L21 19 C20 20.3 19.5 21.8 19.5 23.5 V46 C19.5 48.8 21.7 51 24.5 51 H39.5 C42.3 51 44.5 48.8 44.5 46 V23.5 C44.5 21.8 44 20.3 43 19 L39 14 Z" className="fill-card stroke-foreground/70" strokeWidth="1.6" strokeLinejoin="round" />
+      {/* Líquido */}
+      <path d="M20.8 28 H43.2 V45.5 C43.2 47.8 41.4 49.6 39.2 49.6 H24.8 C22.6 49.6 20.8 47.8 20.8 45.5 Z" className="fill-primary/22" />
+      <path d="M21 28 C25 29.4 39 29.4 43 28" className="stroke-primary/60" strokeWidth="1.3" />
+      {/* Brilho sutil do vidro */}
+      <path d="M23.5 23 V44" className="stroke-card/90" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** Frasco de pó liofilizado + ampola de água bacteriostática lado a lado. */
+export function PowderWaterArt({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 56" fill="none" className={cn('h-12 w-14 shrink-0', className)} aria-hidden="true">
+      {/* Frasco de pó (esquerda) */}
+      <rect x="12" y="13" width="16" height="4.5" rx="1.5" className="fill-muted stroke-foreground/60" strokeWidth="1.4" />
+      <rect x="14" y="17.5" width="12" height="3.5" className="fill-primary/15 stroke-foreground/60" strokeWidth="1.3" />
+      <path d="M14 21 L10.5 25 V46.5 C10.5 49 12.5 51 15 51 H25 C27.5 51 29.5 49 29.5 46.5 V25 L26 21 Z" className="fill-card stroke-foreground/70" strokeWidth="1.5" strokeLinejoin="round" />
+      {/* Pó no fundo */}
+      <path d="M11.8 39 C15 37 25 37 28.2 39 V46.2 C28.2 48.1 26.7 49.6 24.8 49.6 H15.2 C13.3 49.6 11.8 48.1 11.8 46.2 Z" className="fill-muted-foreground/20" />
+      <circle cx="16.5" cy="43.5" r="1" className="fill-muted-foreground/60" />
+      <circle cx="20.5" cy="45.5" r="1" className="fill-muted-foreground/60" />
+      <circle cx="24" cy="43" r="1" className="fill-muted-foreground/60" />
+      {/* Ampola de água (direita) */}
+      <path d="M43 6 L47 6 L46.5 14 L49.5 21 C50.5 23 51 24.5 51 27 V46.5 C51 49 49 51 46.5 51 H43.5 C41 51 39 49 39 46.5 V27 C39 24.5 39.5 23 40.5 21 L43.5 14 Z" className="fill-card stroke-foreground/70" strokeWidth="1.5" strokeLinejoin="round" />
+      <path d="M40.3 29 H49.7 V46.2 C49.7 48.1 48.2 49.6 46.3 49.6 H43.7 C41.8 49.6 40.3 48.1 40.3 46.2 Z" className="fill-info/30" />
+      <path d="M42.5 14 H47.5" className="stroke-primary/70" strokeWidth="1.4" />
+    </svg>
+  );
+}
+
+/** Caneta aplicadora em diagonal com janela de dose e botão seletor. */
+export function PenArt({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 64 56" fill="none" className={cn('h-12 w-14 shrink-0', className)} aria-hidden="true">
+      <g transform="rotate(-40 32 28)">
+        {/* Ponta fina */}
+        <path d="M8 26.5 L15 24.5 V31.5 L8 29.5 Z" className="fill-muted stroke-foreground/65" strokeWidth="1.4" strokeLinejoin="round" />
+        {/* Corpo da caneta */}
+        <rect x="15" y="22.5" width="33" height="11" rx="3" className="fill-card stroke-foreground/70" strokeWidth="1.6" />
+        {/* Reservatório translúcido */}
+        <rect x="17" y="24.5" width="11" height="7" rx="1.5" className="fill-primary/22" />
+        {/* Janela da dose */}
+        <rect x="33" y="25.5" width="8" height="5" rx="1" className="fill-muted stroke-foreground/50" strokeWidth="1.1" />
+        <line x1="35.5" y1="28" x2="38.5" y2="28" className="stroke-primary" strokeWidth="1.5" strokeLinecap="round" />
+        {/* Botão / seletor de cliques */}
+        <rect x="48" y="23.5" width="7" height="9" rx="2" className="fill-primary/25 stroke-foreground/70" strokeWidth="1.5" />
+        <line x1="51.5" y1="25" x2="51.5" y2="31" className="stroke-foreground/50" strokeWidth="1.2" />
+      </g>
+    </svg>
+  );
+}
