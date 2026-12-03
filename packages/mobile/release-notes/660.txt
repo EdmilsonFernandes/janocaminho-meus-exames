@@ -1,0 +1,5 @@
+• Notificações corrigidas: tocar em qualquer aviso ou push abre direto o exame ou a tela certa.
+• Novo: Canetas & Doses (Mounjaro, Ozempic, Wegovy): acompanhe doses, frasco e peso juntos.
+• Aviso de socorro no chat para sintomas graves (SAMU 192, CVV 188).
+• Adicione consultas e lembretes ao calendário do celular.
+• Receba exames por "Compartilhar", direto do WhatsApp ou galeria.
