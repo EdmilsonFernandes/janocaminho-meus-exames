@@ -159,11 +159,14 @@ export function ForYouCards({ pid, abnormal, hasExams }: { pid: string | null; a
                     </Box>
                   ) : null}
                 </Box>
-                <ChevronRightRoundedIcon sx={{ color: 'text.secondary', flex: 'none' }} />
+                <ChevronRightRoundedIcon sx={{ color: 'text.secondary', flex: 'none', mt: 1.5 }} />
               </ButtonBase>
-              <IconButton aria-label={`Dispensar: ${c.title}`} onClick={() => dismiss(c.id)} size="small" sx={{ position: 'absolute', top: 2, right: 2, width: 44, height: 44, color: 'text.disabled' }}>
-                <CloseRoundedIcon sx={{ fontSize: 16 }} />
-              </IconButton>
+              {/* O X fica num Box absoluto: o tema fixa position:relative nos botões e o sx do próprio botão não vencia. */}
+              <Box sx={{ position: 'absolute', top: 0, right: 0 }}>
+                <IconButton aria-label={`Dispensar: ${c.title}`} onClick={() => dismiss(c.id)} size="small" sx={{ width: 44, height: 44, color: 'text.disabled' }}>
+                  <CloseRoundedIcon sx={{ fontSize: 16 }} />
+                </IconButton>
+              </Box>
             </Box>
           );
         })}
