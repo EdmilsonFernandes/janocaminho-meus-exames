@@ -1650,6 +1650,10 @@ const DashboardV2Inner = () => {
         {d.processing && d.processing.count > 0 && (
           <ProcessingStrip count={d.processing.count} oldestAt={d.processing.oldestAt} onClick={() => navigate('/exams')} />
         )}
+        {/* Quem chegou pela calculadora tem tratamento ativo e nenhum exame: o cartão da dose vem
+            ANTES do convite de enviar exame (é o motivo de a pessoa estar aqui). Sem tratamento,
+            este bloco não desenha nada. */}
+        <ForYouCards pid={pid} abnormal={0} hasExams={false} />
         <FirstExamExperience
           firstName={firstName}
           onGoCreate={() => navigate('/exams/create')}
