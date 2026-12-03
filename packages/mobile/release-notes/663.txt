@@ -1,0 +1,4 @@
+• Health Connect corrigido: distância e passos sem duplicação (dedup oficial do Android) e rótulo "Total" no card da Home.
+• Canetas & Doses 2.0: evidência clínica (NEJM), menu Editar/Trocar/Cancelar, dose flexível e mapa corporal anatômico.
+• Home personalizada: fixe até 4 atalhos favoritos e veja "Para você" pelo seu momento.
+• Cruzamentos de saúde, "Preparar consulta", "Mostrar na consulta" (QR + PIN) e check-in de treino.
