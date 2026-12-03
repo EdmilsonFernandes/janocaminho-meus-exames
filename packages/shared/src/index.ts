@@ -5,9 +5,11 @@ export * from './schemas/items';
 export * from './schemas/goals';
 export * from './emergency';
 export * from './notificationRoute';
+export * from './screenCatalog';
 export * from './idealRanges';
 export * from './mental-health';
 export * from './panorama';
+export * from './healthScore';
 
 // ── Tendência por distância à banda de referência (lógica pura, sem Zod) ──
 // "Subir" não é bom nem ruim por si só (HDL subindo é bom; glicose subindo é ruim).

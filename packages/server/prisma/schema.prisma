@@ -76,6 +76,7 @@ model User {
   acceptedInvites PatientInvite[]
   apiKeys      ApiKey[]
   apiAccessRequests ApiAccessRequest[]
+  uiPreference UserUiPreference?
 
   @@map("users")
 }
@@ -329,6 +330,7 @@ model Patient {
   reviews       DoctorReview[]
   examRequests  ExamRequest[]
   checklistItems CollectionChecklistItem[]
+  consultLinks  ConsultLink[]
 
   @@index([ownerId])
   @@map("patients")
@@ -677,6 +679,10 @@ model Exam {
   /// Quando a pessoa cuidou do desvio (criou lembretes/remédios ou dispensou): SOME da lista de exames
   /// do dono. O registro continua (auditoria e admin); o arquivo não é apagado.
   detourHandledAt  DateTime?
+  /// Contexto de treino antes da coleta (03/12/26): 'yes' | 'no' | 'dont_know' — resposta da
+  /// pessoa a "treinou pesado nas 48h antes?". É CONTEXTO educativo (CK/TGO/creatinina sobem
+  /// com exercício intenso): nunca esconde alerta nem normaliza valor alterado. Null = não perguntado.
+  collectionTraining String?
 
   items            ExamItem[]
   analyses         AiAnalysis[]
@@ -1049,6 +1055,10 @@ model Measurement {
   unit            String
   measuredAt      DateTime
   note            String?
+  // ── Check-in de treino (03/12/26): dado estruturado de uma medição — ex.: em EXERCISE_MINUTES
+  //    { kind: 'forca'|'cardio'|..., effort: 'leve'|'moderado'|'pesado'|'limite', signals: {...} }.
+  //    Null nas medições de sempre (balança, Health Connect). Nunca é exibido cru.
+  meta            Json?
   createdAt       DateTime @default(now())
 
   @@index([patientId, type, measuredAt])
@@ -1167,6 +1177,10 @@ model Notification {
   body      String
   data      Json?    // ex.: { examId, nameCanonical } p/ deep link
   read      Boolean  @default(false)
+  // ── Origem do retorno (03/12/26): quando a pessoa ABRIU o aviso (toque no push/sino/faixa).
+  //    `read` também é marcado em massa ("marcar todas como lidas") — openedAt separa quem
+  //    voltou por causa de um aviso de quem só limpou a lista. Null = nunca aberto.
+  openedAt DateTime?
   createdAt DateTime @default(now())
 
   @@index([userId, read])
@@ -1263,6 +1277,10 @@ payoutPixKeyType String? // 'cpf' | 'cnpj' | 'email' | 'phone' | 'random'
   verifiedAt         DateTime?
   verifiedBy         String?   // 'auto' | id do admin
   verifications      DoctorVerification[]
+  // ── QR permanente do médico (03/12/26): código curto e estável para o cartaz da recepção,
+  //    assinatura do WhatsApp e rodapé da receita. O paciente escaneia, se cadastra e ESCOLHE
+  //    o que compartilhar (consentimento explícito) — o código sozinho não libera nada.
+  inviteCode        String?   @unique
 
   @@map("doctors")
 }
@@ -2182,4 +2200,44 @@ model HormoneProtocol {
   updatedAt DateTime @default(now()) @updatedAt
 
   @@map("hormone_protocols")
+}
+
+// ── PREFERÊNCIAS DE INTERFACE (03/12/26, plano de evolução): o que a pessoa escolheu para a
+// Home e para a rotina — atalhos fixados, cartões dispensados, ordem da Home, meta de treino.
+// Uma linha por usuário; AUSÊNCIA da linha = padrões (adaptive, nada fixado). Toda leitura
+// tolera a tabela ainda não criada em produção (P2021) — nunca derruba a Home.
+model UserUiPreference {
+  id                   String    @id @default(cuid())
+  userId               String    @unique
+  user                 User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  pinned               Json      @default("[]") // string[] — rotas fixadas como favoritas (máx 4 no celular)
+  hiddenCards          Json      @default("[]") // string[] — chaves dos cartões dispensados na Home
+  homeMode             String    @default("adaptive") // 'adaptive' | 'classic' (ordem padrão)
+  workoutGoal          Int?      // 2–5 treinos por semana; null = não acompanha treino
+  workoutPausedUntil   DateTime? // "semana de pausa": sem cobrança de treino até esta data
+  checklistDismissedAt DateTime? // "Seus primeiros passos" dispensado à mão
+  updatedAt            DateTime  @updatedAt
+
+  @@map("user_ui_prefs")
+}
+
+// ── "MOSTRAR NA CONSULTA" (03/12/26): link temporário e revogável que abre a ficha de consulta
+// SOMENTE LEITURA no navegador do consultório, sem o médico criar conta. O banco guarda só o
+// SHA-256 do token (o link original não é recuperável) e o hash do PIN. Expiração curta por
+// padrão (24h), revogação em 1 toque e cada abertura vira AuditLog (LGPD: registro de acesso).
+model ConsultLink {
+  id           String    @id @default(cuid())
+  patientId    String
+  patient      Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  ownerId      String
+  tokenHash    String    @unique
+  pinHash      String?   // bcrypt do PIN de 4 dígitos (opcional)
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  accessCount  Int       @default(0)
+  lastAccessAt DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([patientId, createdAt])
+  @@map("consult_links")
 }

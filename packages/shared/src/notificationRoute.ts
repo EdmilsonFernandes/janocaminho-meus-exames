@@ -134,6 +134,8 @@ export function resolveNotificationRoute(n: NotificationLike | null | undefined)
   if (type === 'referral' || type === 'indication') return NOTIFICATION_ROUTES.invite;
   if (type === 'bonus') return NOTIFICATION_ROUTES.home;
   if (type === 'cross_insight' || d.crossInsight || d.insight_id) return NOTIFICATION_ROUTES.notifications;
+  // "Seu mês em saúde" (plano de evolução, 03/12/26): a lente "Mês" mora no Panorama.
+  if (type === 'monthly_digest') return '/relatorio';
 
   // Tipo desconhecido, mas com um exame identificável: o exame é o lugar certo.
   if (id(d.examId)) return examRoute(d, NOTIFICATION_ROUTES.exams);
