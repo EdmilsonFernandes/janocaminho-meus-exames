@@ -1,3 +1,4 @@
+import { celebrate } from '../hooks/useCelebrate';
 import { useEffect, useRef, useState } from 'react';
 import { Box, Card, CardContent, Typography, Button, Alert, Stack, Portal } from '@mui/material';
 import CheckIcon from '@mui/icons-material/CheckCircle';
@@ -133,7 +134,8 @@ export const PlansPage = () => {
   useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
 
   useEffect(() => {
-    if (params.get('status') === 'success') notify('Pagamento aprovado! Plano ativo. 🎉', { type: 'success' });
+    // Volta do checkout externo: mesma comemoração do PIX e do cartão (antes era só um aviso de texto).
+    if (params.get('status') === 'success') { notify('Pagamento aprovado! Plano ativo. 🎉', { type: 'success' }); celebrate('premium_activated'); }
     if (params.get('status') === 'failure') notify('Pagamento não concluído.', { type: 'error' });
   }, [params, notify]);
 

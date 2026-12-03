@@ -57,6 +57,7 @@ import { MascotPulse } from './components/MascotPulse';
 import { dataProvider } from './dataProvider';
 import { API_URL, token, photoUrlFor } from './config';
 import { trackScreen } from './utils/screenTracker';
+import { PatientSwitchFx } from './components/PatientSwitchFx';
 import { authProvider } from './authProvider';
 import { useUpcomingTeleconsulta } from './hooks/useUpcomingTeleconsulta';
 import { openTelemedicinaRoom } from './utils/telemedicina';
@@ -1672,6 +1673,7 @@ const AppLayout = (props: any) => {
             {/* Toda troca de tela começa no topo (dono, 26/11/26): antes a tela nova herdava a rolagem da anterior. */}
             <ScrollToTopOnNavigate />
             <ScreenTracker />
+            <PatientSwitchFx />
             {/* gap reduzido + espaço pra não cobrir conteúdo com o menu rodapé (mobile) */}
             <Layout {...props} menu={AppMenu} appBar={CustomAppBar} error={AppCrashPage}
               sx={{
