@@ -86,6 +86,20 @@ Quem recebia o PDF no WhatsApp tinha que baixar, abrir o app e achar o arquivo e
   (`utils/examHandoff.ts`). Nada é enviado sozinho: a pessoa revisa e toca em enviar; o aviso
   pré-envio (foto, primeiro PDF, nome de pedido/receita) passa a valer também para esse caminho.
 
+## 6. Chat da tela do exame passa a cobrar (autorizado pelo dono em 02/12)
+
+**Problema.** O chat embutido da tela do exame (`POST /analyses/:id/chat`) mostrava "2 por pergunta",
+mas a rota nunca debitou crédito: o chat saía de graça por ali e custava 2 pela tela do chat.
+
+**Decisão.** Mesma regra do chat da tela inicial (`routes/chat.routes.ts`):
+
+- débito atômico **antes** da chamada à IA (N perguntas paralelas não passam no mesmo saldo);
+- IA com falha ou fora do ar → reembolso, com as linhas `ai_chat` e `ai_chat_refund` no extrato;
+- sem saldo → `402 insufficient_credits`, e a tela já sabia tratar (sugere comprar créditos);
+- emergência nunca é bloqueada: sem crédito sai o aviso fixo, sem débito.
+
+Não há cache de resposta nesse chat (cada pergunta é nova), então toda pergunta cobrada é respondida.
+
 ## Limitações
 
 - Os itens 4 e 5 são nativos: só dão para conferir em aparelho Android.
@@ -96,7 +110,8 @@ Quem recebia o PDF no WhatsApp tinha que baixar, abrir o app e achar o arquivo e
 ## Testes
 
 - Servidor: `src/analysis/emergency.test.ts`, `test/chat-emergency.test.ts`,
-  `test/chat-emergency-stream.test.ts`, `test/admin-retention.test.ts`.
+  `test/chat-emergency-stream.test.ts`, `test/admin-retention.test.ts`,
+  `test/chat-resumo-creditos.test.ts`.
 - Web: `utils/chatEmergency.test.ts`, `utils/addToCalendar.test.ts`, `utils/shareTarget.test.ts`,
   `components/chat/EmergencyAlert.test.tsx`.
 - Conferência no navegador: `packages/web/e2e/qa-rede-emergencia.mjs`.

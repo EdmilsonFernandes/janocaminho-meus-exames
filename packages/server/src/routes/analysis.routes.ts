@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import { prisma } from '../prisma';
 import { requireAuth, requirePlan, AuthedRequest, userPatientIds } from '../middleware/auth';
 import { generateHealthSummary, generateConsolidatedSummary, loadExamContext } from '../analysis/health-summary';
-import { streamChat } from '../analysis/chat';
+import { streamChat, streamEmergencyOnly } from '../analysis/chat';
 import { parseListParams, setListHeaders } from '../utils/list';
 import { chargeCredits, refundCredits, logCredit, CREDIT_COSTS, isPremium } from '../utils/credits';
 import { logAiUsage } from '../utils/aiUsage';
@@ -314,10 +314,50 @@ router.post('/:id/chat', async (req: AuthedRequest, res, next) => {
 
     // REDE DE EMERGÊNCIA (02/12/26): o chat embutido da tela do exame é a outra porta de texto livre — mesma proteção.
     const emergencyKinds = detectEmergency(message)?.kinds;
-    const { text, model, sources = [] } = await streamChat({
-      res, contextText, history, message, guidelineTopics, baseSources: guidelineSources,
-      ...(emergencyKinds ? { emergency: { kinds: emergencyKinds } } : {}),
-    });
+
+    // CRÉDITO (02/12/26, autorizado pelo dono): a tela do exame já mostrava "2 por pergunta", mas esta
+    // rota nunca debitou — o chat saía de graça por aqui e custava 2 pela tela do chat. Agora vale a
+    // MESMA regra de lá: débito atômico ANTES da IA (N perguntas paralelas não passam no mesmo saldo);
+    // IA fora do ar ou com falha → reembolso; emergência nunca é bloqueada por falta de crédito.
+    const charged = await chargeCredits(req.userId!, CREDIT_COSTS.chat, 'ai_chat', 'Chat com a IA');
+    if (!charged) {
+      if (emergencyKinds) {
+        // Socorro não espera pagamento: sai o aviso fixo (sem IA, sem débito) e o turno fica gravado
+        // com a marca de emergência.
+        const texto = streamEmergencyOnly(res, emergencyKinds);
+        await prisma.aiAnalysis.create({
+          data: {
+            examId: parent.examId,
+            type: 'CHAT',
+            parentAnalysisId: parent.id,
+            userMessage: message,
+            contentMd: texto,
+            modelUsed: 'offline',
+            structured: { sources: [], emergency: { kinds: emergencyKinds } } as any,
+          },
+        });
+        console.log(`[analysis.chat] emergência sem crédito: aviso fixo entregue (${emergencyKinds.join('+')})`);
+        return;
+      }
+      void logPaywallHit(req.userId!, 'CHAT');
+      res.status(402).json({ error: 'insufficient_credits', message: 'Sem créditos para conversar. Compre um pacote de créditos.' });
+      return;
+    }
+
+    let text: string; let model: string; let sources: { label: string; topic: string }[] = []; let offline: boolean | undefined;
+    try {
+      ({ text, model, sources = [], offline } = await streamChat({
+        res, contextText, history, message, guidelineTopics, baseSources: guidelineSources,
+        ...(emergencyKinds ? { emergency: { kinds: emergencyKinds } } : {}),
+      }));
+    } catch (e) {
+      await refundCredits(req.userId!, CREDIT_COSTS.chat, 'ai_chat_refund', 'Reembolso: falha na IA (chat)');
+      throw e;
+    }
+    if (offline) {
+      // Sem IA (aviso de emergência sozinho): a pessoa pagou por uma resposta que não veio → devolve.
+      await refundCredits(req.userId!, CREDIT_COSTS.chat, 'ai_chat_refund', 'Reembolso: IA indisponível (resposta sem IA)');
+    }
     await prisma.aiAnalysis.create({
       data: {
         examId: parent.examId,
