@@ -43,7 +43,7 @@ describe('"ninguém abriu" e onde a tela fica (30/11)', () => {
     expect(PATIENT_SCREENS).not.toContain('/saude-esportiva');
     expect(PATIENT_SCREENS).not.toContain('/patients');
     expect(PATIENT_SCREENS).toContain('/familia'); // Família é a tela que substituiu Dependentes
-    expect(Object.keys(NOT_IN_APP_SCREENS)).toHaveLength(6);
+    expect(Object.keys(NOT_IN_APP_SCREENS)).toHaveLength(7);
   });
 
   it('tira da tabela caminho que não é tela do app, mas aceita subrota e rota com id', () => {
