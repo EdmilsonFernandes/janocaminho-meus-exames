@@ -20,6 +20,8 @@ import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.metadata.DataOrigin
+import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +31,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.Period
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -271,16 +275,22 @@ class HealthBridge(private val activity: MainActivity) {
                 val today: LocalDate = LocalDate.now(zone)
                 // Janela [today-offset-(days-1) .. today-offset]: offset=0 = comportamento
                 // legado (ontem..hoje). Backfill = offsets 60/30 → leituras em chunks.
-                val periodStart: Instant = today.minusDays((offset + days - 1).toLong()).atStartOfDay(zone).toInstant()
-                val periodEnd: Instant = today.minusDays(offset.toLong()).plusDays(1).atStartOfDay(zone).toInstant()
+                val startDate: LocalDate = today.minusDays((offset + days - 1).toLong())
+                val endDateExclusive: LocalDate = today.minusDays(offset.toLong()).plusDays(1)
+                val periodStart: Instant = startDate.atStartOfDay(zone).toInstant()
+                val periodEnd: Instant = endDateExclusive.atStartOfDay(zone).toInstant()
+                val periodStartLocal: LocalDateTime = startDate.atStartOfDay()
+                val periodEndLocal: LocalDateTime = endDateExclusive.atStartOfDay()
 
-                // DEDUP multi-fonte (Samsung Health + Google Fit + …): o aggregate global SOMA
-                // registros de apps diferentes — quando dois apps registram o MESMO passeio
-                // (sessões distintas, sem overlap pro HC deduplicar), os passos dobram.
-                // Estratégia: ler os records UMA vez, somar POR ORIGEM em cada dia e ficar com
-                // o MÁXIMO diário de cada métrica — o app que mais registrou aquele dia vence.
-                // Bônus: origem sem calorias não zera a métrica de outra (max, não soma).
-                // (SDK 1.1.0 não tem dataOriginsFilter no AggregateRequest — daí a soma manual.)
+                // DEDUP EM DOIS NÍVEIS (fix 03/12 — reporte de distância duplicada):
+                //  1) DENTRO do mesmo app (ex.: Samsung Health ou Google Fit gravando treino + passivo,
+                //     ou relógio + celular no mesmo horário): `aggregateGroupByPeriod` deduplica
+                //     intervalos sobrepostos nativamente no Health Connect (antes `readRecords` + `+=`
+                //     somava os dois registros e dobrava a distância/passos!).
+                //  2) ENTRE apps diferentes (ex.: Samsung Health + Google Fit com sessões sem overlap):
+                //     quando há ≥2 origens, agregamos POR ORIGEM (`dataOriginFilter`) e ficamos com o
+                //     MÁXIMO diário de cada métrica — nunca soma dois apps nem deixa um app sem caloria
+                //     zerar o outro. Com 0 ou 1 origem, 1 única chamada IPC resolve os 30 dias.
                 data class OriginDay(val day: LocalDate, val origin: String)
                 val stepsBy = HashMap<OriginDay, Long>()
                 val kcalBy = HashMap<OriginDay, Double>()
@@ -289,72 +299,6 @@ class HealthBridge(private val activity: MainActivity) {
                 val sleepBy = HashMap<OriginDay, Long>()
                 val origins = LinkedHashSet<String>()
 
-                // PAGINAÇÃO OBRIGATÓRIA: o readRecords devolve no máx. 1000 registros por
-                // página, MAIS ANTIGOS PRIMEIRO. O Samsung grava passos em segmentos curtos
-                // (minuto a minuto) → 30 dias passam de 1000 → sem paginar, os dias RECENTES
-                // caem fora (sintoma: 7 dias zerado, 30 dias com dado).
-                suspend fun readAllSteps(): List<StepsRecord> {
-                    val out = ArrayList<StepsRecord>(); var token: String? = null
-                    do {
-                        val resp = client.readRecords(
-                            androidx.health.connect.client.request.ReadRecordsRequest(
-                                recordType = StepsRecord::class,
-                                timeRangeFilter = TimeRangeFilter.between(periodStart, periodEnd),
-                                pageSize = 1000,
-                                pageToken = token,
-                            )
-                        )
-                        out += resp.records; token = resp.pageToken
-                    } while (token != null)
-                    return out
-                }
-                suspend fun readAllCalories(): List<ActiveCaloriesBurnedRecord> {
-                    val out = ArrayList<ActiveCaloriesBurnedRecord>(); var token: String? = null
-                    do {
-                        val resp = client.readRecords(
-                            androidx.health.connect.client.request.ReadRecordsRequest(
-                                recordType = ActiveCaloriesBurnedRecord::class,
-                                timeRangeFilter = TimeRangeFilter.between(periodStart, periodEnd),
-                                pageSize = 1000,
-                                pageToken = token,
-                            )
-                        )
-                        out += resp.records; token = resp.pageToken
-                    } while (token != null)
-                    return out
-                }
-                // TOTAL (fallback Samsung): o Samsung Health só publica caloria TOTAL
-                // (e só de treinos) — ler sempre; o merge por dia decide qual usar.
-                suspend fun readAllTotalCalories(): List<TotalCaloriesBurnedRecord> {
-                    val out = ArrayList<TotalCaloriesBurnedRecord>(); var token: String? = null
-                    do {
-                        val resp = client.readRecords(
-                            androidx.health.connect.client.request.ReadRecordsRequest(
-                                recordType = TotalCaloriesBurnedRecord::class,
-                                timeRangeFilter = TimeRangeFilter.between(periodStart, periodEnd),
-                                pageSize = 1000,
-                                pageToken = token,
-                            )
-                        )
-                        out += resp.records; token = resp.pageToken
-                    } while (token != null)
-                    return out
-                }
-                suspend fun readAllDistance(): List<DistanceRecord> {
-                    val out = ArrayList<DistanceRecord>(); var token: String? = null
-                    do {
-                        val resp = client.readRecords(
-                            androidx.health.connect.client.request.ReadRecordsRequest(
-                                recordType = DistanceRecord::class,
-                                timeRangeFilter = TimeRangeFilter.between(periodStart, periodEnd),
-                                pageSize = 1000,
-                                pageToken = token,
-                            )
-                        )
-                        out += resp.records; token = resp.pageToken
-                    } while (token != null)
-                    return out
-                }
                 // SONO: sessões (com estágios). Volume baixo (1-3/linha), 1 página quase
                 // sempre — paginação só por segurança. "Dormido" = soma dos estágios
                 // ASLEEP* (AWAKE/OUT_OF_BED saem); sessão sem estágios conta a duração
@@ -377,21 +321,52 @@ class HealthBridge(private val activity: MainActivity) {
                 }
 
                 try {
-                    for (r in readAllSteps()) {
-                        val k = OriginDay(r.endTime.atZone(zone).toLocalDate(), r.metadata.dataOrigin.packageName)
-                        origins.add(k.origin); stepsBy[k] = (stepsBy[k] ?: 0L) + r.count
-                    }
-                    for (r in readAllCalories()) {
-                        val k = OriginDay(r.endTime.atZone(zone).toLocalDate(), r.metadata.dataOrigin.packageName)
-                        origins.add(k.origin); kcalBy[k] = (kcalBy[k] ?: 0.0) + r.energy.inKilocalories
-                    }
-                    for (r in readAllTotalCalories()) {
-                        val k = OriginDay(r.endTime.atZone(zone).toLocalDate(), r.metadata.dataOrigin.packageName)
-                        origins.add(k.origin); totalKcalBy[k] = (totalKcalBy[k] ?: 0.0) + r.energy.inKilocalories
-                    }
-                    for (r in readAllDistance()) {
-                        val k = OriginDay(r.endTime.atZone(zone).toLocalDate(), r.metadata.dataOrigin.packageName)
-                        origins.add(k.origin); kmBy[k] = (kmBy[k] ?: 0.0) + r.distance.inKilometers
+                    val coreMetrics = setOf(
+                        StepsRecord.COUNT_TOTAL,
+                        DistanceRecord.DISTANCE_TOTAL,
+                        ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL,
+                        TotalCaloriesBurnedRecord.ENERGY_TOTAL,
+                    )
+                    val globalBuckets = client.aggregateGroupByPeriod(
+                        AggregateGroupByPeriodRequest(
+                            metrics = coreMetrics,
+                            timeRangeFilter = TimeRangeFilter.between(periodStartLocal, periodEndLocal),
+                            timeRangeSlicer = Period.ofDays(1),
+                        )
+                    )
+                    val detectedOrigins = LinkedHashSet<DataOrigin>()
+                    for (b in globalBuckets) detectedOrigins.addAll(b.result.dataOrigins)
+
+                    if (detectedOrigins.size <= 1) {
+                        val pkg = detectedOrigins.firstOrNull()?.packageName ?: "global"
+                        origins.add(pkg)
+                        for (b in globalBuckets) {
+                            val k = OriginDay(b.startTime.toLocalDate(), pkg)
+                            b.result[StepsRecord.COUNT_TOTAL]?.let { stepsBy[k] = it }
+                            b.result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories?.let { kcalBy[k] = it }
+                            b.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories?.let { totalKcalBy[k] = it }
+                            b.result[DistanceRecord.DISTANCE_TOTAL]?.inKilometers?.let { kmBy[k] = it }
+                        }
+                    } else {
+                        for (origin in detectedOrigins) {
+                            val pkg = origin.packageName
+                            origins.add(pkg)
+                            val perOriginBuckets = client.aggregateGroupByPeriod(
+                                AggregateGroupByPeriodRequest(
+                                    metrics = coreMetrics,
+                                    timeRangeFilter = TimeRangeFilter.between(periodStartLocal, periodEndLocal),
+                                    timeRangeSlicer = Period.ofDays(1),
+                                    dataOriginFilter = setOf(origin),
+                                )
+                            )
+                            for (b in perOriginBuckets) {
+                                val k = OriginDay(b.startTime.toLocalDate(), pkg)
+                                b.result[StepsRecord.COUNT_TOTAL]?.let { stepsBy[k] = it }
+                                b.result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories?.let { kcalBy[k] = it }
+                                b.result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories?.let { totalKcalBy[k] = it }
+                                b.result[DistanceRecord.DISTANCE_TOTAL]?.inKilometers?.let { kmBy[k] = it }
+                            }
+                        }
                     }
                     // Sono em try PRÓPRIO: permissão é EXTENDED (opcional desde 18/10) —
                     // sem ela o read lança SecurityException e NÃO pode derrubar a
@@ -417,9 +392,9 @@ class HealthBridge(private val activity: MainActivity) {
                         android.util.Log.w("DxHealth", "sleep read skipped: ${e.message}")
                     }
                 } catch (e: Exception) {
-                    android.util.Log.w("DxHealth", "record read failed: ${e.message}")
+                    android.util.Log.w("DxHealth", "aggregate read failed: ${e.message}")
                 }
-                android.util.Log.d("DxHealth", "dedup: ${origins.size} origem(ns) — ${origins.joinToString()}")
+                android.util.Log.d("DxHealth", "dedup aggregate: ${origins.size} origem(ns) — ${origins.joinToString()}")
 
                 // Gasto em repouso (kcal/dia) mais recente gravado no Health Connect. A permissão é
                 // opcional (EXTENDED): sem ela a leitura lança exceção, fica 0 e a caloria segue

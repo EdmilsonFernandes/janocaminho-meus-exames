@@ -411,7 +411,10 @@ export const ActivityView = ({
     : (s.avgSteps >= 7000
         ? `média ${fmtSteps(s.avgSteps)}/dia · ✨ acima do marco científico`
         : `média ${fmtSteps(s.avgSteps)}/dia`);
-  const periodMetricLabel = range === 'today' ? undefined : `Média ${rangeLabel(range).toLowerCase()}`;
+  // Rótulo honesto (fix 03/12): Calorias e Distância em 7d/30d exibem a SOMA do período
+  // (totalKcal / totalKm — coerente com "Passos em 7 dias"); FC mais baixa exibe a MÉDIA.
+  const periodTotalLabel = range === 'today' ? undefined : `Total ${rangeLabel(range).toLowerCase()}`;
+  const periodAvgLabel = range === 'today' ? undefined : `Média ${rangeLabel(range).toLowerCase()}`;
 
   return (
     <AppCard sx={{ p: 2 }}>
@@ -540,11 +543,11 @@ export const ActivityView = ({
         {/* Métricas Secundárias em Grid 2x2 com largura garantida (nunca quebra texto em letras verticais) */}
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1 }}>
           {primaryKcal > 0 && (
-            <MetricMini icon={<LocalFireDepartmentIcon sx={{ fontSize: 15 }} />} tone={SEM.warn[theme.palette.mode]} label={s.kcalIsTotal ? 'Calorias totais' : 'Calorias'} labelTitle={s.kcalIsTotal ? 'Inclui metabolismo basal (Samsung Health só publica o total do dia)' : undefined} value={fmtKcal(primaryKcal)} unit="kcal" contextLabel={periodMetricLabel} />
+            <MetricMini icon={<LocalFireDepartmentIcon sx={{ fontSize: 15 }} />} tone={SEM.warn[theme.palette.mode]} label={s.kcalIsTotal ? 'Calorias totais' : 'Calorias'} labelTitle={s.kcalIsTotal ? 'Inclui metabolismo basal (Samsung Health só publica o total do dia)' : undefined} value={fmtKcal(primaryKcal)} unit="kcal" contextLabel={periodTotalLabel} />
           )}
-          <MetricMini icon={<RouteIcon sx={{ fontSize: 15 }} />} tone={SEM.info[theme.palette.mode]} label="Distância" labelTitle={s.kmEstimated ? 'Estimada pelos passos: o Samsung Health só grava a distância dos treinos' : undefined} value={`${s.kmEstimated ? '≈ ' : ''}${fmtKm(primaryKm)}`} unit="km" contextLabel={periodMetricLabel} />
+          <MetricMini icon={<RouteIcon sx={{ fontSize: 15 }} />} tone={SEM.info[theme.palette.mode]} label="Distância" labelTitle={s.kmEstimated ? 'Estimada pelos passos: o Samsung Health só grava a distância dos treinos' : undefined} value={`${s.kmEstimated ? '≈ ' : ''}${fmtKm(primaryKm)}`} unit="km" contextLabel={periodTotalLabel} />
           {(s.hrRest ?? 0) > 0 && (
-            <MetricMini icon={<FavoriteIcon sx={{ fontSize: 15 }} />} tone={SEM.bad[theme.palette.mode]} label="FC mais baixa" value={`${Math.round(s.hrRest ?? 0)}`} unit="bpm" contextLabel={periodMetricLabel} />
+            <MetricMini icon={<FavoriteIcon sx={{ fontSize: 15 }} />} tone={SEM.bad[theme.palette.mode]} label="FC mais baixa" value={`${Math.round(s.hrRest ?? 0)}`} unit="bpm" contextLabel={periodAvgLabel} />
           )}
           {(s.sleepMin ?? 0) > 0 && (
             <MetricMini

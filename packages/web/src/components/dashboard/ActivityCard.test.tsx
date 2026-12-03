@@ -112,12 +112,14 @@ describe('ActivityView — estado dados', () => {
     expect(html).toContain('aria-valuenow="50"');
   });
 
-  it('7 DIAS: destaca o total do período e explica a média diária', () => {
-    const html = shell(<ActivityView {...baseProps} phase="data" days={days} range="7d" />);
+  it('7 DIAS: destaca o total do período (com rótulo "Total 7 dias") e explica a média diária', () => {
+    const withHr = days.map((d) => ({ ...d, hrRest: 58 }));
+    const html = shell(<ActivityView {...baseProps} phase="data" days={withHr} range="7d" />);
     expect(html).toContain('Passos em 7 dias');
     expect(html).toContain('22 mil');
     expect(html).toContain('média 7.333/dia');
-    expect(html).toContain('Média 7 dias');
+    expect(html).toContain('Total 7 dias'); // Calorias e Distância mostram a soma
+    expect(html).toContain('Média 7 dias'); // FC mais baixa mostra a média
   });
 
   it('HOJE com passos mas SEM calorias: explica o lote do HC (não mente com um 0 mudo)', () => {
