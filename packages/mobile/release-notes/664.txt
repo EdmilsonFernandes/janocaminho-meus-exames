@@ -1,0 +1,5 @@
+• Radar Hormonal em 3 abas (Curva & Dose, Exames, Consulta), switch 2x/sem no gráfico e estimativa de hoje corrigida
+• Preparar Consulta dinâmico por motivo, dúvidas próprias e leitura correta de unidades/B12
+• Canetas & Doses com cards ilustrados (Ampola, Pó + água, Caneta)
+• Medições mais limpas no celular e grade 2×2 para adicionar dados
+• Correção do aviso de Novidades do Dr. Exame ao abrir o app
