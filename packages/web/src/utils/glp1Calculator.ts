@@ -186,6 +186,64 @@ export function computePen(pen: PenModel, doseMg: number): PenResult | null {
   };
 }
 
+// ───────────────────────── evidência clínica (NEJM) ─────────────────────────
+
+export interface ClinicalEvidence {
+  study: string;
+  header: string;
+  weightLoss: string;
+  durationAndDose: string;
+  mechanism: string;
+  source: string;
+}
+
+/** Dados públicos dos ensaios de referência (NEJM) — só contexto educativo, nunca promessa individual. */
+export const CLINICAL_EVIDENCE: Record<DrugId, ClinicalEvidence> = {
+  tirzepatida: {
+    study: 'SURMOUNT-1',
+    header: 'Evidência clínica · Tirzepatida (SURMOUNT-1)',
+    weightLoss: 'até 20,9%',
+    durationAndDose: '72 semanas (15 mg)',
+    mechanism: 'Duplo agonista GLP-1 + GIP: reduz apetite e melhora sensibilidade à insulina.',
+    source: 'Fonte: Jastreboff et al. · N Engl J Med (NEJM), 2022 — Estudo SURMOUNT-1.',
+  },
+  semaglutida: {
+    study: 'STEP 1',
+    header: 'Evidência clínica · Semaglutida (STEP 1)',
+    weightLoss: 'até 14,9%',
+    durationAndDose: '68 semanas (2,4 mg)',
+    mechanism: 'Agonista seletivo de GLP-1: promove saciedade e retarda o esvaziamento gástrico.',
+    source: 'Fonte: Wilding et al. · N Engl J Med (NEJM), 2021 — Estudo STEP 1.',
+  },
+  retatrutida: {
+    study: 'Ensaio Fase 2',
+    header: 'Evidência clínica · Retatrutida (Ensaio Fase 2)',
+    weightLoss: 'até 24,2%',
+    durationAndDose: '48 semanas (12 mg)',
+    mechanism: 'Triplo agonista GLP-1 · GIP · GCG: combina saciedade com aumento do gasto energético (em estudo clínico).',
+    source: 'Fonte: Jastreboff et al. · N Engl J Med (NEJM), 2023 — Ensaio Fase 2.',
+  },
+};
+
+/** 3 opções rápidas de dose para a gaveta de aplicação (sempre inclui a dose do protocolo). */
+export function doseQuickOptions(drug: DrugId, protocolDoseMg: number): number[] {
+  const base: Record<DrugId, number[]> = {
+    tirzepatida: [2, 2.5, 5, 7.5, 10, 12.5, 15],
+    semaglutida: [0.25, 0.5, 1, 1.7, 2.4],
+    retatrutida: [2, 4, 6, 8, 10, 12],
+  };
+  const pool = base[drug];
+  const rounded = r2(protocolDoseMg);
+  if (!(rounded > 0)) return pool.slice(0, 3);
+  const below = pool.filter((x) => x < rounded - 1e-6);
+  const above = pool.filter((x) => x > rounded + 1e-6);
+  const picks = new Set<number>([rounded]);
+  // Prefere até 2 doses menores (fracionamento típico: ex. 5 mg → 2 mg, 2,5 mg, 5 mg)
+  for (const x of below.slice(-2)) picks.add(x);
+  for (const x of above) { if (picks.size >= 3) break; picks.add(x); }
+  return [...picks].sort((a, b) => a - b).slice(0, 3);
+}
+
 // ───────────────────────── rodízio do local ─────────────────────────
 
 export const SITES = [
@@ -196,19 +254,37 @@ export const SITES = [
   { id: 'braco-e', label: 'Braço esquerdo', short: 'Braço E' },
   { id: 'braco-d', label: 'Braço direito', short: 'Braço D' },
 ] as const;
-export type SiteId = (typeof SITES)[number]['id'];
+
+/** 4 quadrantes ao redor do umbigo — padrão recomendado para quem aplica só na barriga. */
+export const ABDOMEN_SITES = [
+  { id: 'abd-se', label: 'Abdômen sup. esquerdo', short: 'Abd. sup. E' },
+  { id: 'abd-sd', label: 'Abdômen sup. direito', short: 'Abd. sup. D' },
+  { id: 'abd-ie', label: 'Abdômen inf. esquerdo', short: 'Abd. inf. E' },
+  { id: 'abd-id', label: 'Abdômen inf. direito', short: 'Abd. inf. D' },
+] as const;
+
+export const ALL_SITES = [...SITES, ...ABDOMEN_SITES] as const;
+export type BodySiteId = (typeof SITES)[number]['id'];
+export type AbdomenSiteId = (typeof ABDOMEN_SITES)[number]['id'];
+export type SiteId = (typeof ALL_SITES)[number]['id'];
+export type SiteMode = 'abdomen' | 'corpo';
+
+export function siteInfo(id: string | null | undefined): { id: SiteId; label: string; short: string } {
+  return ALL_SITES.find((s) => s.id === id) ?? SITES[0];
+}
 
 /** Próximo local: o que está há mais tempo sem uso (nunca usado vem primeiro, na ordem da lista). */
-export function nextSite(log: Array<{ site?: string | null; takenAt: string }>): SiteId {
+export function nextSite(log: Array<{ site?: string | null; takenAt: string }>, mode: SiteMode = 'corpo'): SiteId {
+  const list = mode === 'abdomen' ? ABDOMEN_SITES : SITES;
   const last = new Map<string, number>();
   for (const l of log) {
     if (!l.site) continue;
     const t = Date.parse(l.takenAt);
     if (Number.isFinite(t) && t > (last.get(l.site) ?? -Infinity)) last.set(l.site, t);
   }
-  let pick: SiteId = SITES[0].id;
+  let pick: SiteId = list[0].id;
   let oldest = Infinity;
-  for (const s of SITES) {
+  for (const s of list) {
     const t = last.get(s.id) ?? -Infinity;
     if (t < oldest) { oldest = t; pick = s.id; }
   }

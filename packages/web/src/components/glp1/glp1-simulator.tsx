@@ -7,7 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
-import { Check, ChevronDown, CircleHelp, Droplets, Info, Minus, MoveHorizontal, Plus, Ruler, Sparkles, Syringe, TriangleAlert } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, CircleHelp, Droplets, Info, Minus, MoveHorizontal, Plus, Ruler, Sparkles, Syringe, TriangleAlert } from 'lucide-react';
 import { InjectorPenIcon, VialLiquidIcon, VialPowderIcon } from './icons';
 import { cn } from 'cn';
 import { Badge } from '@/components/reui/badge';
@@ -21,7 +21,7 @@ import { PenDial } from './pen-dial';
 import { YieldPanel } from './yield-panel';
 import { NumField } from './num-field';
 import {
-  DRUGS, PENS, PEN_FAMILIES, SYRINGES, computeDraw, computePen, idealWaterMl,
+  CLINICAL_EVIDENCE, DRUGS, PENS, PEN_FAMILIES, SYRINGES, computeDraw, computePen, idealWaterMl,
   type DrawResult, type DrugId, type PenFamily, type PenModel, type PenResult, type SyringeSize,
 } from '@/utils/glp1Calculator';
 
@@ -184,6 +184,46 @@ function ReceptorHelp() {
         </PopoverContent>
       </Popover>
     </>
+  );
+}
+
+function ClinicalEvidenceCard({ drug }: { drug: DrugId }) {
+  const [open, setOpen] = useState(true);
+  const ev = CLINICAL_EVIDENCE[drug];
+  return (
+    <div className="overflow-hidden rounded-xl border border-primary/25 bg-card">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex min-h-11 w-full cursor-pointer touch-manipulation items-center justify-between gap-2 border-0 bg-[#0f5b55] px-3.5 py-2.5 text-left font-[inherit] text-xs font-semibold text-white transition-colors hover:bg-[#0d4f4a] dark:bg-[#134e4a] dark:hover:bg-[#165b56]"
+      >
+        <span className="flex min-w-0 items-center gap-2">
+          <Info className="size-4 shrink-0 opacity-90" aria-hidden="true" />
+          <span className="truncate">{ev.header}</span>
+        </span>
+        <ChevronDown className={cn('size-4 shrink-0 transition-transform duration-200', open && 'rotate-180')} aria-hidden="true" />
+      </button>
+      {open ? (
+        <div className="flex flex-col gap-2.5 p-3">
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-lg border border-border bg-background/60 px-2.5 py-2">
+              <div className="text-[11px] leading-tight text-muted-foreground">Perda média nos estudos:</div>
+              <div className="mt-0.5 text-base leading-tight font-bold text-primary tabular-nums">{ev.weightLoss}</div>
+            </div>
+            <div className="rounded-lg border border-border bg-background/60 px-2.5 py-2">
+              <div className="text-[11px] leading-tight text-muted-foreground">Duração e dose alvo:</div>
+              <div className="mt-0.5 text-sm leading-tight font-bold text-foreground tabular-nums">{ev.durationAndDose}</div>
+            </div>
+          </div>
+          <p className="m-0 text-xs leading-relaxed text-foreground">{ev.mechanism}</p>
+          <div className="flex items-start gap-1.5 border-t border-border/70 pt-2 text-[11px] leading-snug text-muted-foreground">
+            <BookOpen className="mt-0.5 size-3.5 shrink-0 text-primary/80" aria-hidden="true" />
+            <span>{ev.source} Resultados variam por pessoa; converse com seu médico.</span>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -432,6 +472,9 @@ export function Glp1Simulator({ value, onChange }: { value: SimState; onChange: 
               onClick={() => set({ drug: c.id, doseMg: DOSES[c.id].includes(s.doseMg) ? s.doseMg : DOSES[c.id][1] })} />
           ))}
       </div>
+
+      {/* Evidência clínica com fonte científica (NEJM) — atualiza conforme o composto selecionado */}
+      <ClinicalEvidenceCard drug={d.drug} />
 
       {/* configuração: no máximo 2 linhas */}
       <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-3">
