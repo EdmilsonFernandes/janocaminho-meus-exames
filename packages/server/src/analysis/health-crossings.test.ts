@@ -545,7 +545,7 @@ describe('health-crossings — ordenação, limite e isolamento', () => {
 
 describe('health-crossings — linguagem segura', () => {
   it('nenhum texto gerado afirma causa, diagnóstico ou dose', () => {
-    const unsafe = /causou|causad|porque você|por causa|devido|graças|curou|curad|você tem |você está com|diagnóstic|sugiro|recomendo (tomar|aumentar|reduzir|suspender)|aumente a dose|reduza a dose|suspenda|\b\d+ ?(mg|mcg|ui) de (vitamina|ferro|b12)/i;
+    const unsafe = /causou|causad|porque você|por causa|devido|graças|curou|curad|você tem |você está com|diagnóstic|sugiro|recomendo (tomar|aumentar|reduzir|suspender)|aumente a\s+dose|reduza a\s+dose|suspenda|\b\d+ ?(mg|mcg|ui) de (vitamina|ferro|b12)/i;
     for (const [name, r] of FIRES) {
       for (const c of evaluateCrossings(buildCrossingFacts({ ...rows(), ...r }, NOW))) {
         for (const field of ['title', 'text', 'questionForDoctor'] as const) {
