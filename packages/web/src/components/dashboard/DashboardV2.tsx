@@ -77,7 +77,7 @@ import { useSportsProfile } from '../../hooks/useSportsProfile';
 import { celebrate as fireCelebration } from '../../hooks/useCelebrate';
 import { ProcessingStages } from '../ProcessingStages';
 import { FirstExamExperience } from './FirstExamExperience';
-import { ForYouCards } from './ForYouCards';
+import { ExploreTiles, ForYouCards } from './ForYouCards';
 import { SportsDashboard } from '../sports/SportsDashboard';
 import { SportsUpsellCard } from '../sports/SportsUpsellCard';
 import { PersonaSwitcher } from '../sports/PersonaSwitcher';
@@ -1718,6 +1718,7 @@ const DashboardV2Inner = () => {
           alertas de exame (alerta de saúde vem sempre antes de convite). Estudo de uso: 17 de 18
           contas ativas só abriam Home e Exames; o resto morava 3 toques abaixo, em "Mais". */}
       {!demo && d.loaded && <ForYouCards pid={pid} abnormal={(d.importante ?? 0) + (d.moderada ?? 0)} hasExams={(d.stats?.exams ?? 0) > 0} />}
+      {!demo && d.loaded && <ExploreTiles />}
 
       {/* PRÓXIMO EXAME (25/11/26) — só aparece com o prazo chegando (≤30 dias) ou já chegou;
           fora disso resolve para nada. É o chamado natural para voltar ao app.

@@ -19,23 +19,16 @@ import HomeOutlinedIcon from '@mui/icons-material/HomeOutlined';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
 import WarningAmberOutlinedIcon from '@mui/icons-material/WarningAmberOutlined';
 import InsightsOutlinedIcon from '@mui/icons-material/InsightsOutlined';
-import QueryStatsOutlinedIcon from '@mui/icons-material/QueryStatsOutlined';
-import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
-import SummarizeOutlinedIcon from '@mui/icons-material/SummarizeOutlined';
 import MonitorHeartOutlinedIcon from '@mui/icons-material/MonitorHeartOutlined';
 import AccessibilityNewOutlinedIcon from '@mui/icons-material/AccessibilityNewOutlined';
 import RestaurantOutlinedIcon from '@mui/icons-material/RestaurantOutlined';
 import MedicationOutlinedIcon from '@mui/icons-material/MedicationOutlined';
 import VaccinesOutlinedIcon from '@mui/icons-material/VaccinesOutlined';
-import PsychologyOutlinedIcon from '@mui/icons-material/PsychologyOutlined';
 import FavoriteBorderOutlinedIcon from '@mui/icons-material/FavoriteBorderOutlined';
 import EventAvailableOutlinedIcon from '@mui/icons-material/EventAvailableOutlined';
 import EmergencyOutlinedIcon from '@mui/icons-material/EmergencyOutlined';
-import StraightenOutlinedIcon from '@mui/icons-material/StraightenOutlined';
 import BoltOutlinedIcon from '@mui/icons-material/BoltOutlined';
 import CardGiftcardOutlinedIcon from '@mui/icons-material/CardGiftcardOutlined';
-import EmojiEventsOutlinedIcon from '@mui/icons-material/EmojiEventsOutlined';
-import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
 import Diversity3OutlinedIcon from '@mui/icons-material/Diversity3Outlined';
 import MedicalServicesOutlinedIcon from '@mui/icons-material/MedicalServicesOutlined';
 import QuestionAnswerOutlinedIcon from '@mui/icons-material/QuestionAnswerOutlined';
@@ -58,6 +51,7 @@ import { dataProvider } from './dataProvider';
 import { API_URL, token, photoUrlFor } from './config';
 import { trackScreen } from './utils/screenTracker';
 import { PatientSwitchFx } from './components/PatientSwitchFx';
+import { HubTabs, hubRoutes } from './components/layout/HubTabs';
 import { authProvider } from './authProvider';
 import { useUpcomingTeleconsulta } from './hooks/useUpcomingTeleconsulta';
 import { openTelemedicinaRoom } from './utils/telemedicina';
@@ -539,6 +533,7 @@ const NavItem = ({
   isSos,
   tile,
   dot,
+  also,
 }: {
   to: string;
   primaryText: string;
@@ -550,10 +545,12 @@ const NavItem = ({
   tile?: boolean;
   /** Ponto teal sutil (novidade discreta) — no lugar de mais uma pílula "Novo". */
   dot?: boolean;
+  /** Rotas irmãs (abas da mesma família): o item fica aceso em qualquer uma delas. */
+  also?: string[];
 }) => {
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const active = to === '/' ? pathname === '/' : pathname.startsWith(to);
+  const active = to === '/' ? pathname === '/' : pathname.startsWith(to) || !!also?.some((r) => pathname.startsWith(r));
 
   const go = () => {
     hapticNav();
@@ -1219,11 +1216,10 @@ const AppMenu = () => {
       >
         <NavItem to="/exams" primaryText={translate('menu.exams', { _: 'Todos os exames' })} icon={<FactCheckOutlinedIcon />} />
         <NavItem to="/alterados" primaryText={translate('menu.alterados', { _: 'Valores alterados' })} icon={<WarningAmberOutlinedIcon />} highlight />
-        <NavItem to="/evolucao" primaryText={translate('menu.evolution', { _: 'Evolução' })} icon={<InsightsOutlinedIcon />} />
-        {/* Tendências voltou ao menu em 16/11 a pedido do dono (tinha saído por parecer repetida com a Evolução). */}
-        <NavItem to="/tendencias" primaryText={translate('menu.trends', { _: 'Tendências' })} icon={<QueryStatsOutlinedIcon />} />
-        <NavItem to="/linha-do-tempo" primaryText={translate('menu.timeline', { _: 'Linha do tempo' })} icon={<HistoryOutlinedIcon />} />
-        <NavItem to="/relatorio" primaryText={translate('menu.report', { _: 'Panorama completo' })} icon={<SummarizeOutlinedIcon />} />
+        {/* MENU ENXUTO (03/12/26, aprovado pelo dono): Evolução, Tendências, Linha do tempo e Panorama
+            são 4 visões da mesma coisa → UMA entrada; as 4 telas seguem existindo e viram abas no topo
+            (components/layout/HubTabs). Nenhuma rota mudou. */}
+        <NavItem to="/evolucao" also={hubRoutes('evolucao')} primaryText="Evolução · tendências e panorama" icon={<InsightsOutlinedIcon />} />
       </MenuSectionAccordion>
 
       {/* Grupo 2: Consultas & Médicos (Teleconsulta integrada!) */}
@@ -1253,21 +1249,18 @@ const AppMenu = () => {
         icon={<MonitorHeartOutlinedIcon />}
         routes={['/diario', '/medicamentos', '/radar-hormonal', '/canetas-doses', '/sinais', '/medicoes', '/composicao', '/alimentacao', '/saude-mental', '/vacinas', '/despesas', '/conquistas']}
       >
-        <MenuSubLabel>Dia a dia e bem-estar</MenuSubLabel>
-        <NavItem to="/diario" primaryText="Diário de Saúde" icon={<FavoriteBorderOutlinedIcon />} dot />
-        <NavItem to="/saude-mental" primaryText="Saúde Mental & Humor" icon={<PsychologyOutlinedIcon />} />
-        <NavItem to="/alimentacao" primaryText="Alimentação e exames" icon={<RestaurantOutlinedIcon />} />
-        <NavItem to="/medicamentos" primaryText="Medicamentos e receitas" icon={<MedicationOutlinedIcon />} />
-        <MenuSubLabel>Corpo e métricas</MenuSubLabel>
-        <NavItem to="/composicao" primaryText="Composição corporal" icon={<AccessibilityNewOutlinedIcon />} />
-        <NavItem to="/sinais" primaryText="Sinais Vitais" icon={<MonitorHeartOutlinedIcon />} />
-        <NavItem to="/medicoes" primaryText={translate('menu.measurements', { _: 'Medições corporais' })} icon={<StraightenOutlinedIcon />} />
-        <NavItem to="/radar-hormonal" primaryText="Radar Hormonal" icon={<HormoneRadarIcon size={20} />} badge="Novo" />
+        {/* MENU ENXUTO (03/12/26): 12 linhas → 7. Telas irmãs viram abas (HubTabs); todas continuam
+            existindo nos mesmos endereços. */}
+        <MenuSubLabel>Corpo</MenuSubLabel>
+        <NavItem to="/medicoes" also={hubRoutes('corpo')} primaryText="Corpo · peso, sinais e composição" icon={<AccessibilityNewOutlinedIcon />} />
         <NavItem to="/canetas-doses" primaryText="Canetas & Doses" icon={<InjectorPenIcon size={20} />} badge="Novo" />
-        <MenuSubLabel>Histórico e utilidades</MenuSubLabel>
-        <NavItem to="/vacinas" primaryText={translate('menu.vaccines', { _: 'Vacinas' })} icon={<VaccinesOutlinedIcon />} />
-        <NavItem to="/despesas" primaryText={translate('menu.expenses', { _: 'Despesas médicas' })} icon={<AccountBalanceWalletOutlinedIcon />} />
-        <NavItem to="/conquistas" primaryText={translate('menu.achievements', { _: 'Conquistas' })} icon={<EmojiEventsOutlinedIcon />} />
+        <NavItem to="/radar-hormonal" primaryText="Radar Hormonal" icon={<HormoneRadarIcon size={20} />} />
+        <MenuSubLabel>Dia a dia</MenuSubLabel>
+        <NavItem to="/diario" also={hubRoutes('diario')} primaryText="Diário e humor" icon={<FavoriteBorderOutlinedIcon />} dot />
+        <NavItem to="/alimentacao" primaryText="Alimentação pelo exame" icon={<RestaurantOutlinedIcon />} />
+        <NavItem to="/medicamentos" primaryText="Remédios e receitas" icon={<MedicationOutlinedIcon />} />
+        <MenuSubLabel>Histórico</MenuSubLabel>
+        <NavItem to="/vacinas" also={hubRoutes('historico')} primaryText="Vacinas, gastos e conquistas" icon={<VaccinesOutlinedIcon />} />
       </MenuSectionAccordion>
 
       {/* Grupo 4: Família e Dependentes — pílula roxa (mock-nav-menu-redesign ③) */}
@@ -1726,7 +1719,11 @@ const AppLayout = (props: any) => {
                 // SÓ no .RaLayout-content: o <main> do RA é o pai dele — somar nos dois dobrava o vazio.
                 '& .RaLayout-content': { padding: { xs: '2px 0 calc(var(--me-bottom-nav-h, 76px) + 14px)', sm: '6px 0 28px' } },
                 '& .RaList-toolbar, [class*="List-toolbar"]': { minHeight: '40px !important', paddingBottom: '4px !important' },
-              }} />
+              }}>
+              {/* Abas da família de telas (menu enxuto): aparecem acima do conteúdo só nas rotas que têm irmãs. */}
+              <HubTabs />
+              {props.children}
+            </Layout>
             {/* Notificação "relatório pronto" (sobrevive a trocar de tela durante a geração). */}
             <ReportReadyToast />
             {/* Menu lateral UNIFICADO (mobile) — ☰ e "Mais" abem o mesmo drawer */}

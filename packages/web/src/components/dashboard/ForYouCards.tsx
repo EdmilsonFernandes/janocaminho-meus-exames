@@ -16,6 +16,8 @@ import RestaurantRoundedIcon from '@mui/icons-material/RestaurantRounded';
 import QuizOutlinedIcon from '@mui/icons-material/QuizOutlined';
 import InsightsRoundedIcon from '@mui/icons-material/InsightsRounded';
 import WavesRoundedIcon from '@mui/icons-material/WavesRounded';
+import AccessibilityNewRoundedIcon from '@mui/icons-material/AccessibilityNewRounded';
+import EditNoteRoundedIcon from '@mui/icons-material/EditNoteRounded';
 import { API_URL, token } from '../../config';
 import { trackScreen } from '../../utils/screenTracker';
 import { InjectorPenIcon } from '../glp1/icons';
@@ -44,6 +46,35 @@ const get = async <T,>(path: string): Promise<T | null> => {
 
 interface Glp1Saved { protocol?: { label: string; drug: DrugId; totalMg: number; doseMg: number; howTo: string; startedAt: string; stockSince: string } | null; log?: Array<{ takenAt: string; mg: number }> }
 
+const EXPLORE: Array<{ to: string; label: string; hint: string; icon: React.ReactNode }> = [
+  { to: '/evolucao', label: 'Evolução', hint: 'gráficos e tendências', icon: <InsightsRoundedIcon /> },
+  { to: '/medicoes', label: 'Corpo', hint: 'peso, sinais, composição', icon: <AccessibilityNewRoundedIcon /> },
+  { to: '/diario', label: 'Dia a dia', hint: 'diário e humor', icon: <EditNoteRoundedIcon /> },
+];
+
+/** "Explorar": três portas para as famílias de telas do menu enxuto. Borda sutil, sem sombra. */
+export function ExploreTiles() {
+  const navigate = useNavigate();
+  return (
+    <Box component="section" aria-label="Explorar" sx={{ mt: 2 }}>
+      <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', mb: 1, px: 0.25 }}>
+        <Typography component="h2" sx={{ fontFamily: 'Poppins, Inter, sans-serif', fontWeight: 700, fontSize: 17 }}>Explorar</Typography>
+        <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>mais do que o app faz</Typography>
+      </Box>
+      <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 1 }}>
+        {EXPLORE.map((e) => (
+          <ButtonBase key={e.to} onClick={() => { trackScreen(`/para-voce/explorar`); navigate(e.to); }}
+            sx={{ minHeight: 84, borderRadius: '16px', border: '1px solid', borderColor: 'divider', bgcolor: 'background.paper', p: 1.25, display: 'flex', flexDirection: 'column', gap: 0.5, textAlign: 'center', transition: 'transform .15s, background-color .15s', '&:active': { transform: 'scale(.97)' } }}>
+            <Box aria-hidden sx={{ color: (t) => (t.palette.mode === 'dark' ? '#5fc9c3' : '#115e59'), display: 'grid', placeItems: 'center' }}>{e.icon}</Box>
+            <Typography sx={{ fontWeight: 700, fontSize: 13.5, lineHeight: 1.15 }}>{e.label}</Typography>
+            <Typography sx={{ fontSize: 11, color: 'text.secondary', lineHeight: 1.2 }}>{e.hint}</Typography>
+          </ButtonBase>
+        ))}
+      </Box>
+    </Box>
+  );
+}
+
 export function ForYouCards({ pid, abnormal, hasExams }: { pid: string | null; abnormal: number; hasExams: boolean }) {
   const navigate = useNavigate();
   const [signals, setSignals] = useState<Pick<ForYouContext, 'treatment' | 'weight' | 'hormone'> | null>(null);
@@ -59,6 +90,7 @@ export function ForYouCards({ pid, abnormal, hasExams }: { pid: string | null; a
       get<{ data: Glp1Saved | null }>(`/glp1?patientId=${q}`),
       get<Array<{ name?: string }>>(`/medications?patientId=${q}&active=true`),
     ]).then(async ([g, meds]) => {
+      try {
       const p = g?.data?.protocol ?? null;
       const log = Array.isArray(g?.data?.log) ? g!.data!.log! : [];
       let treatment: ForYouContext['treatment'] = null;
@@ -71,11 +103,12 @@ export function ForYouCards({ pid, abnormal, hasExams }: { pid: string | null; a
         const total = Math.floor(p.totalMg / p.doseMg + 1e-9);
         treatment = { drugName: DRUGS[p.drug]?.name ?? 'Tratamento', doseMg: p.doseMg, howTo: p.howTo, daysToNext: Math.round((next.getTime() - today.getTime()) / DAY), dosesLeft: Math.max(0, Math.floor((p.totalMg - used) / p.doseMg + 1e-9)), dosesTotal: total };
         const rows = await get<Array<{ measuredAt: string; value: number }>>(`/measurements?patientId=${q}&type=WEIGHT&_start=0&_end=200`);
-        const pts = (rows ?? []).map((m) => ({ at: Date.parse(m.measuredAt), kg: Number(m.value) }));
+        const pts = (Array.isArray(rows) ? rows : []).map((m) => ({ at: Date.parse(m.measuredAt), kg: Number(m.value) }));
         const s = weightSummary(pts, Date.parse(p.startedAt));
         weight = { deltaKg: s.deltaKg, fromKg: s.baseline?.kg, toKg: s.latest?.kg, days: s.days, hasAny: pts.length > 0 };
       }
-      if (alive) setSignals({ treatment, weight, hormone: (meds ?? []).some((m) => HORMONE.test(String(m?.name ?? ''))) });
+      if (alive) setSignals({ treatment, weight, hormone: (Array.isArray(meds) ? meds : []).some((m) => HORMONE.test(String(m?.name ?? ''))) });
+      } catch { if (alive) setSignals({ treatment: null, weight: null, hormone: false }); } // resposta em formato inesperado: segue só com os sinais da Home
     });
     return () => { alive = false; };
   }, [pid]);
