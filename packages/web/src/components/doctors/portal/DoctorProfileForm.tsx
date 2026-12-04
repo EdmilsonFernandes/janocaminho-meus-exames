@@ -285,7 +285,7 @@ export const DoctorProfileForm = ({
                 onChange={(e) => setName(e.target.value)}
                 size="small"
                 fullWidth
-                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
+                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px', minHeight: 44 } }}
               />
             </div>
 
@@ -300,7 +300,7 @@ export const DoctorProfileForm = ({
                 onChange={(e) => setSpec(e.target.value)}
                 size="small"
                 fullWidth
-                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
+                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px', minHeight: 44 } }}
               >
                 <MenuItem value="">
                   <em>Selecione…</em>
@@ -328,7 +328,7 @@ export const DoctorProfileForm = ({
                 disabled
                 size="small"
                 fullWidth
-                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
+                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px', minHeight: 44 } }}
               />
             </div>
 
@@ -347,7 +347,7 @@ export const DoctorProfileForm = ({
                 disabled
                 size="small"
                 fullWidth
-                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
+                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px', minHeight: 44 } }}
               />
             </div>
 
@@ -362,7 +362,7 @@ export const DoctorProfileForm = ({
                 onChange={(e) => setEmail(e.target.value)}
                 size="small"
                 fullWidth
-                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
+                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px', minHeight: 44 } }}
               />
             </div>
 
@@ -382,7 +382,7 @@ export const DoctorProfileForm = ({
                 size="small"
                 fullWidth
                 inputProps={{ inputMode: 'numeric', placeholder: 'ex.: 150,00' }}
-                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
+                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px', minHeight: 44 } }}
               />
             </div>
           </div>
@@ -412,7 +412,7 @@ export const DoctorProfileForm = ({
                   onChange={setPhone}
                   size="small"
                   fullWidth
-                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
+                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px', minHeight: 44 } }}
                 />
               </div>
 
@@ -427,7 +427,7 @@ export const DoctorProfileForm = ({
                   size="small"
                   fullWidth
                   placeholder="Ex.: Clínica Vida & Saúde"
-                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
+                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px', minHeight: 44 } }}
                 />
               </div>
 
@@ -442,7 +442,7 @@ export const DoctorProfileForm = ({
                   size="small"
                   fullWidth
                   placeholder="Ex.: São Paulo - SP"
-                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
+                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px', minHeight: 44 } }}
                 />
               </div>
 
@@ -465,7 +465,7 @@ export const DoctorProfileForm = ({
                   minRows={3}
                   placeholder="Conte brevemente sua formação, áreas de interesse e abordagem clínica…"
                   inputProps={{ maxLength: 500 }}
-                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px' } }}
+                  sx={{ '& .MuiOutlinedInput-root': { borderRadius: '10px', minHeight: 44 } }}
                 />
               </div>
             </div>

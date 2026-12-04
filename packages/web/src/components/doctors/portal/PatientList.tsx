@@ -108,7 +108,7 @@ export function PatientList({ patients, onOpenPatient, onNewInvite, filter, onFi
               </DropdownMenuRadioGroup>
             </DropdownMenuContent>
           </DropdownMenu>
-          <Button type="button" className="h-11 rounded-xl px-3" onClick={onNewInvite} aria-label="Convidar paciente">
+          <Button type="button" className="h-11 min-w-11 rounded-xl px-3" onClick={onNewInvite} aria-label="Convidar paciente">
             <span className="sm:hidden" aria-hidden="true"><UserPlus className="size-4" /></span>
             <span className="hidden sm:inline" aria-hidden="true"><Plus className="size-4" /></span>
             <span className="hidden sm:inline">Convidar</span>

@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Check, Copy, Loader2, MessageCircle, QrCode, ShieldAlert, Users } from 'lucide-react';
+import { AlertTriangle, Check, Copy, Loader2, MessageCircle, QrCode, ShieldAlert, Users, X } from 'lucide-react';
 import { cn } from 'cn';
 import QRCode from 'qrcode';
 import { API_URL } from '../../../config';
 import { copyText } from '../../../utils/clipboard';
 import { useReuiThemeSync } from '@/components/reui/use-reui-theme';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription, AlertTitle } from '@/components/reui/alert';
 
@@ -98,7 +98,11 @@ export function InviteQrDialog({ open, onOpenChange, doctorName, pendingInvites,
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="dx-island gap-4 sm:max-w-md">
+      {/* Fechar próprio, de 44px (o padrão do diálogo tem 28px — abaixo do alvo de toque). */}
+      <DialogContent showCloseButton={false} className="dx-island gap-4 sm:max-w-md">
+        <DialogClose render={<Button variant="ghost" className="absolute top-1 right-1 size-11" />} aria-label="Fechar">
+          <X aria-hidden="true" />
+        </DialogClose>
         <div className="flex items-center gap-2.5 pr-8">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary" aria-hidden="true"><QrCode className="size-5" /></span>
           <div className="min-w-0">

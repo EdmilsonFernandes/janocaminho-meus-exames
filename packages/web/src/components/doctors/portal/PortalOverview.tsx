@@ -328,7 +328,7 @@ export const PortalOverview = ({
               <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-success" aria-hidden="true" />
               <div className="min-w-0">
                 <p className="m-0 text-sm font-semibold text-foreground">Nada precisando de atenção agora</p>
-                <p className="mb-0 mt-0.5 text-xs text-muted-foreground">Exames alterados, dúvidas e consultas dos seus pacientes aparecem aqui automaticamente.</p>
+                <p className="mb-0 mt-0.5 text-xs text-muted-foreground">Exames alterados, resultados dos seus pedidos, dúvidas e consultas dos seus pacientes aparecem aqui automaticamente.</p>
               </div>
             </div>
           )}

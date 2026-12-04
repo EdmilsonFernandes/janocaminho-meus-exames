@@ -668,7 +668,9 @@ export const ConsultaFicha = (p: Props) => {
                           )}
                         </Stack>
                         <Typography noWrap sx={{ fontSize: 12, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
-                          {prior.length ? `antes ${prior.join(' · ')} · ` : ''}{refLabel(c) ? `${refLabel(c)} · ` : ''}{ago(c.performedAt)}
+                          {/* A data vem logo depois do "antes": no celular estreito o que sai com "…" é a referência (o
+                              alerta já diz "acima/abaixo da faixa"), nunca o "há N dias" do valor mostrado. */}
+                          {prior.length ? `antes ${prior.join(' · ')} · ` : ''}{ago(c.performedAt)}{refLabel(c) ? ` · ${refLabel(c)}` : ''}
                         </Typography>
                         {isCreat && egfr?.value != null && (
                           <Typography sx={{ fontSize: 12, fontWeight: 700, color: egfr.status === 'low' ? sem('warn') : 'text.secondary' }}>TFGe {egfr.value} mL/min/1,73m² · CKD-EPI 2021</Typography>

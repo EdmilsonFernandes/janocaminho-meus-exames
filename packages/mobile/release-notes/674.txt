@@ -1,0 +1,5 @@
+• Área do médico reformulada para o celular: o que atender hoje em um olhar
+• "Sair da conta" no menu do avatar, e o QR de convite no topo da tela
+• Ficha do paciente com resumo de 30 segundos e exames a considerar, com o motivo
+• Pedir exames e receitar em abas próprias, com vários timbrados e assinatura
+• Resultado de um pedido seu aparece no painel assim que o paciente envia
