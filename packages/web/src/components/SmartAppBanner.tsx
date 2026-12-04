@@ -92,11 +92,11 @@ export const SmartAppBanner: React.FC<SmartAppBannerProps> = ({
       <Stack direction="row" alignItems="center" spacing={{ xs: 1, sm: 1.25 }} sx={{ maxWidth: 600, mx: 'auto', width: '100%', overflow: 'hidden' }}>
         {/* Botão Fechar */}
         <IconButton
-          size="small"
           onClick={handleDismiss}
           aria-label="Fechar aviso do aplicativo"
           sx={{
-            p: 0.5,
+            width: 44,
+            height: 44,
             color: 'text.secondary',
             flexShrink: 0,
             '&:hover': { color: 'text.primary' },
@@ -119,7 +119,7 @@ export const SmartAppBanner: React.FC<SmartAppBannerProps> = ({
           <DrExame size={38} sx={{ borderRadius: '10px', boxShadow: '0 2px 8px rgba(23, 143, 137, 0.25)' }} />
         </Box>
 
-        {/* Informações do App & Nota */}
+        {/* Informações do App */}
         <Box sx={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={handleOpen}>
           <Typography
             noWrap
@@ -143,30 +143,29 @@ export const SmartAppBanner: React.FC<SmartAppBannerProps> = ({
               mt: 0.2,
             }}
           >
-            {isAndroid ? '★ 5,0 no Google Play · App Oficial' : 'App Oficial · Inteligência Médica'}
+            {isAndroid ? 'App oficial · Google Play' : 'App oficial · Web e Android'}
           </Typography>
         </Box>
 
         {/* Botão ABRIR / INSTALAR */}
         <Button
           variant="contained"
-          size="small"
           onClick={handleOpen}
           sx={{
             borderRadius: '999px',
-            textTransform: 'uppercase',
+            textTransform: 'none',
             fontWeight: 800,
-            fontSize: 12,
-            px: 2,
-            py: 0.6,
+            fontSize: 13,
+            minHeight: 44,
+            px: 2.25,
             minWidth: 0,
             flexShrink: 0,
-            background: 'linear-gradient(135deg, #178f89 0%, #0d5f5a 100%)',
+            bgcolor: '#115e59',
+            background: 'linear-gradient(135deg, #147d77 0%, #0f5f5a 100%)',
             color: '#ffffff',
-            boxShadow: '0 2px 8px rgba(23, 143, 137, 0.3)',
-            letterSpacing: '0.04em',
+            boxShadow: 'none',
             '&:hover': {
-              background: 'linear-gradient(135deg, #20b2aa 0%, #178f89 100%)',
+              background: 'linear-gradient(135deg, #116e69 0%, #0b4f4a 100%)',
             },
           }}
         >

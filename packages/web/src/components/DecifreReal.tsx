@@ -322,13 +322,19 @@ export const DecifreReal = () => {
         <Button
           onClick={() => void decifrar()}
           disabled={loading || !canSend}
-          startIcon={loading ? <CircularProgress size={18} sx={{ color: '#fff' }} /> : <AutoAwesomeIcon sx={{ fontSize: 19 }} />}
+          startIcon={loading ? <CircularProgress size={18} sx={{ color: '#0f5f5a' }} /> : <AutoAwesomeIcon sx={{ fontSize: 19 }} />}
           sx={{
-            borderRadius: '999px', px: 4, py: 1.25, fontWeight: 800, fontSize: 15, textTransform: 'none',
-            bgcolor: canSend ? '#ffffff' : 'rgba(255,255,255,0.25)',
-            color: canSend ? '#0f5f5a' : 'rgba(255,255,255,0.7)',
-            boxShadow: canSend ? '0 10px 24px rgba(0,0,0,.25)' : 'none',
-            '&:hover': { bgcolor: canSend ? '#f0fafa' : 'rgba(255,255,255,0.25)' }
+            borderRadius: '999px', px: 4, py: 1.25, minHeight: 44, fontWeight: 800, fontSize: 15, textTransform: 'none',
+            bgcolor: '#ffffff',
+            color: '#0f5f5a',
+            boxShadow: '0 8px 20px rgba(0,0,0,.22)',
+            '&:hover': { bgcolor: '#f0fafa' },
+            '&.Mui-disabled': {
+              bgcolor: '#cbd5e1',
+              color: '#334155',
+              boxShadow: 'none',
+              opacity: 1,
+            },
           }}
         >
           {loading ? CLINICAL_STEPS[phase].label : 'Decifrar grátis'}

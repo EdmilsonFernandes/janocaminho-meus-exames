@@ -1879,9 +1879,32 @@ if (typeof window !== 'undefined' && !(window as any).__navPatched) {
 // Setamos loginPage = LandingPage, então o anônimo sempre vê a VITRINE. O formulário
 // real de login fica numa rota dedicada /entrar (CustomRoutes noLayout), alcançável só
 // via o botão "Entrar" — path dedicado é confiável (query param ?login=1 não funcionava:
+/** Páginas PÚBLICAS na web abrem sem o splash de abertura: quem está avaliando o produto não
+ *  espera 1,5 s pela "abertura do app" (LCP da landing) e o splash não vaza por cima do hero
+ *  durante a saída. No app nativo e nas telas logadas a abertura continua igual. */
+const PUBLIC_BOOT_PATHS = new Set([
+  '/landing', '/como-funciona', '/entender-exames-de-sangue', '/features', '/faq', '/como-validamos',
+  '/para-medicos', '/saude-esportiva', '/exames-para-atletas', '/simulador-hormonal', '/calculadora-de-esteres',
+  '/calculadora-mounjaro', '/calculadora-tirzepatida', '/calculadora-ozempic', '/calculadora-wegovy', '/calculadora-retatrutida',
+  '/termos', '/privacidade', '/entrar', '/entrar/medico', '/registrar',
+]);
+const skipSplashOnPublicWeb = (): boolean => {
+  try {
+    if (Capacitor.isNativePlatform()) return false;
+    const { pathname, hash } = window.location;
+    const base = pathname.startsWith('/minhasaude') ? '/minhasaude' : '';
+    const rota = (hash.startsWith('#/') ? hash.slice(1) : pathname.slice(base.length) || '/')
+      .split('?')[0].replace(/\/+$/, '') || '/';
+    if (rota === '/') return !localStorage.getItem('token'); // anônimo na raiz → landing
+    return PUBLIC_BOOT_PATHS.has(rota);
+  } catch {
+    return false;
+  }
+};
+
 // o react-admin normaliza /login e descarta a query).
 export const App = () => {
-  const [booted, setBooted] = useState(false);
+  const [booted, setBooted] = useState(skipSplashOnPublicWeb);
   const [bootExiting, setBootExiting] = useState(false);
   // Abertura "o pulso que vira nome": completa na 1ª abertura do dia, curta nas demais.
   const [splashMode] = useState(pickSplashMode);

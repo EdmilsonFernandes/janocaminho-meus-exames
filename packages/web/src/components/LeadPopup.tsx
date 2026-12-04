@@ -100,25 +100,30 @@ export const LeadPopup = () => {
           width: { xs: 'auto', sm: 372 },
           p: 2.5,
           borderRadius: '16px',
-          border: '1px solid rgba(32,178,170,.35)',
-          boxShadow: '0 24px 56px rgba(15,61,58,.22), 0 8px 20px rgba(15,61,58,.12)',
-          background: 'linear-gradient(160deg,#ffffff 0%,#f2fbfa 100%)',
+          border: '1px solid',
+          borderColor: (t) => (t.palette.mode === 'dark' ? 'rgba(95,201,195,.32)' : 'rgba(32,178,170,.35)'),
+          boxShadow: (t) => (t.palette.mode === 'dark'
+            ? '0 24px 56px rgba(0,0,0,.55), 0 8px 20px rgba(0,0,0,.35)'
+            : '0 24px 56px rgba(15,61,58,.22), 0 8px 20px rgba(15,61,58,.12)'),
+          bgcolor: 'background.paper',
+          backgroundImage: (t) => (t.palette.mode === 'dark'
+            ? 'linear-gradient(160deg,#1a2424 0%,#131d1d 100%)'
+            : 'linear-gradient(160deg,#ffffff 0%,#f2fbfa 100%)'),
         }}
       >
         <IconButton
           onClick={close}
           aria-label="Fechar"
-          size="small"
-          sx={{ position: 'absolute', top: 8, right: 8, color: 'text.disabled' }}
+          sx={{ position: 'absolute', top: 6, right: 6, width: 44, height: 44, color: 'text.secondary' }}
         >
           <CloseIcon sx={{ fontSize: 18 }} />
         </IconButton>
 
         {done ? (
           <Stack spacing={1} sx={{ textAlign: 'center', py: 1.5 }}>
-            <AutoAwesomeIcon sx={{ fontSize: 34, color: TEAL, mx: 'auto' }} />
+            <AutoAwesomeIcon sx={{ fontSize: 34, color: 'primary.main', mx: 'auto' }} />
             <Typography sx={{ fontWeight: 800, fontSize: 17, fontFamily: 'Poppins, sans-serif', color: 'text.primary' }}>
-              Pronto! Confira seu e-mail 📩
+              Pronto! Confira seu e-mail
             </Typography>
             <Typography sx={{ fontSize: 14, color: 'text.secondary', lineHeight: 1.5 }}>
               O link pra decifrar seu exame de graça já está a caminho.
@@ -128,12 +133,12 @@ export const LeadPopup = () => {
           <Stack spacing={1.5}>
             <Stack direction="row" spacing={1.25} alignItems="center">
               <DrExame size={34} sx={{ borderRadius: '16%', flexShrink: 0 }} />
-              <Typography sx={{ fontWeight: 800, fontSize: 17, fontFamily: 'Poppins, sans-serif', color: 'text.primary', lineHeight: 1.2, pr: 3 }}>
-                Seu exame de sangue vira <Box component="span" sx={{ color: TEAL_DARK, fontStyle: 'italic', fontFamily: 'Georgia, serif' }}>português claro</Box>.
+              <Typography sx={{ fontWeight: 800, fontSize: 17, fontFamily: 'Poppins, sans-serif', color: 'text.primary', lineHeight: 1.2, pr: 4 }}>
+                Seu exame de sangue em <Box component="span" sx={{ color: (t) => (t.palette.mode === 'dark' ? '#5fc9c3' : '#115e59') }}>português claro</Box>.
               </Typography>
             </Stack>
             <Typography sx={{ fontSize: 14, color: 'text.secondary', lineHeight: 1.5 }}>
-              Deixe seu e-mail e receba o link pra decifrar seu 1º exame <b>de graça</b> — sem cartão, sem spam.
+              Deixe seu e-mail e receba o link pra testar seu 1º exame <b>de graça</b> — sem cartão, sem spam.
             </Typography>
             {/* honeypot: oculto pra humanos, irresistível pra bots */}
             <Box component="input" tabIndex={-1} autoComplete="off" aria-hidden="true" value="" onChange={() => {}} name="website" sx={{ position: 'absolute', left: -9999, width: 1, height: 1, opacity: 0 }} />
@@ -148,27 +153,38 @@ export const LeadPopup = () => {
                 onChange={(e) => { setEmail(e.target.value); setErr(''); }}
                 onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
                 fullWidth
-                sx={{ '& .MuiOutlinedInput-root': { borderRadius: '12px', bgcolor: '#fff' } }}
+                sx={{
+                  '& .MuiOutlinedInput-root': {
+                    borderRadius: '12px',
+                    minHeight: 44,
+                    bgcolor: 'background.default',
+                    color: 'text.primary',
+                  },
+                }}
               />
               <Button
                 onClick={submit}
                 disabled={sending || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim())}
                 disableElevation
                 sx={{
-                  flexShrink: 0, borderRadius: '12px', textTransform: 'none', fontWeight: 800, fontSize: 14, px: 2.2,
-                  color: '#fff', background: `linear-gradient(135deg,${TEAL},${TEAL_DARK})`,
-                  '&:hover': { background: `linear-gradient(135deg,#1ca39c,#157a74)` },
-                  '&.Mui-disabled': { bgcolor: 'rgba(32,178,170,.35)', color: '#fff' },
+                  flexShrink: 0, minHeight: 44, borderRadius: '12px', textTransform: 'none', fontWeight: 800, fontSize: 14, px: 2.2,
+                  color: '#fff', bgcolor: '#115e59', background: 'linear-gradient(135deg,#147d77,#0f5f5a)',
+                  '&:hover': { background: 'linear-gradient(135deg,#116e69,#0b4f4a)' },
+                  '&.Mui-disabled': {
+                    background: 'none',
+                    bgcolor: (t) => (t.palette.mode === 'dark' ? '#2c3939' : '#e2e8f0'),
+                    color: (t) => (t.palette.mode === 'dark' ? '#a8b8b8' : '#475569'),
+                  },
                 }}
               >
                 {sending ? 'Enviando…' : 'Decifrar grátis'}
               </Button>
             </Stack>
             <Stack direction="row" spacing={0.75} justifyContent="space-between" alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 0.5 }}>
-              <Typography variant="caption" sx={{ color: 'text.disabled' }}>
-                Só conteúdo do Dr. Exame. <Box component="a" href="#/termos" sx={{ color: TEAL_DARK, textDecoration: 'none', fontWeight: 700 }}>LGPD</Box>. Cancele quando quiser.
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                Só conteúdo do Dr. Exame. <Box component="a" href="#/termos" sx={{ color: (t) => (t.palette.mode === 'dark' ? '#5fc9c3' : '#115e59'), textDecoration: 'underline', fontWeight: 700 }}>LGPD</Box>. Cancele quando quiser.
               </Typography>
-              <Button variant="text" size="small" onClick={close} sx={{ textTransform: 'none', fontSize: 12, color: 'text.secondary', minWidth: 0, px: 0.5, '&:hover': { bgcolor: 'transparent', textDecoration: 'underline' } }}>
+              <Button variant="text" size="small" onClick={close} sx={{ textTransform: 'none', fontSize: 12, minHeight: 36, color: 'text.secondary', minWidth: 0, px: 0.75, '&:hover': { bgcolor: 'transparent', textDecoration: 'underline' } }}>
                 Agora não
               </Button>
             </Stack>

@@ -1,243 +1,233 @@
 import { useState, useEffect } from 'react';
-import { Box, Container, Typography, Accordion, AccordionSummary, AccordionDetails, Stack, Button } from '@mui/material';
-import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
-import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import { useNavigate } from 'react-router-dom';
-import { Reveal } from './Reveal';
+import { Tabs } from '@base-ui/react/tabs';
+import { ChevronDown, ArrowRight, ExternalLink } from 'lucide-react';
 import { fetchPublicConfig } from '../config';
-import { Badge } from '@/components/reui/badge';
-import { IconTile } from '@/components/reui/icon-tile';
-import { HelpCircle, ChevronDown, ArrowRight } from 'lucide-react';
 
-const TEAL = '#20b2aa';
-const TEAL_DARK = '#178f89';
-
-// FAQ (F4) — mata as objeções críticas de um app de IA em saúde.
-// Exportado: a Landing reusa o MESMO array no schema FAQPage (JSON-LD) — fonte única.
+// Fonte única para o FAQ da landing e para o JSON-LD FAQPage (nunca diverge).
 export const FAQ_ITEMS = [
   {
     q: 'A IA do Dr. Exame substitui o médico?',
-    a: 'Não. Ela é educativa: explica cada valor em português simples, compara com a faixa de referência e sugere perguntas para levar à consulta. A decisão e o diagnóstico são sempre do seu médico.',
+    a: 'Não. O conteúdo é educativo: explica cada valor em português simples, compara com a faixa de referência e sugere perguntas para levar à consulta. Diagnóstico e conduta são sempre do seu médico.',
   },
   {
     q: 'A IA inventa os valores do meu exame?',
-    a: 'Não. Os valores vêm direto do seu laudo (extração determinística, com a página de origem). A IA só interpreta o que já está escrito: ela não chuta nem cria números.',
+    a: 'Não. Os números são extraídos diretamente do seu laudo (PDF ou foto). A inteligência artificial explica e organiza o que está escrito no documento, sem inventar valores.',
   },
   {
     q: 'Funciona com o exame do meu laboratório?',
-    a: 'Sim. Qualquer PDF ou foto de exame de sangue, imagem ou laudo. A IA extrai os valores do texto do documento, independente do laboratório.',
+    a: 'Sim. Você pode enviar PDFs ou fotos de exames de qualquer laboratório, inclusive exames antigos, para reunir todo o seu histórico no mesmo lugar.',
   },
   {
     q: 'Preciso pagar para testar?',
-    a: `Não. Envie seu primeiro exame (PDF ou foto) e ganhe créditos grátis, sem cartão. Use para conversar com a IA, gerar relatórios e perguntar ao médico. Só assina ou compra créditos avulsos se precisar de mais.`,
+    a: 'Não. Seu primeiro envio de exame e o primeiro resumo por IA são gratuitos, sem cartão. Após o primeiro exame ser lido, você recebe créditos de boas-vindas para continuar usando o chat e novos recursos.',
   },
   {
-    q: 'Como funciona a consulta por vídeo dentro do app?',
-    a: 'Seu médico agenda e você entra na chamada direto no Dr. Exame — sem link externo, sem Meet ou Zoom. Antes de começar, você autoriza a telemedicina (Art. 15 da Res. CFM 2.314/22). Se quiser, a IA transcreve a consulta: o áudio é descartado e o texto organizado fica no seu prontuário. Consultas particulares são pagas por PIX no próprio card da consulta — o médico define o valor.',
+    q: 'Como funciona a teleconsulta no app?',
+    a: 'Quando seu médico agenda uma consulta pelo Dr. Exame, você revisa e aceita o termo de telemedicina (Art. 15 da Res. CFM 2.314/22), faz o pagamento por PIX no próprio card da consulta quando for particular e entra na chamada pelo fluxo do app.',
   },
   {
-    q: 'Treino pesado ou tomo suplementos. O Dr. Exame entende meus exames esportivos?',
-    a: 'Sim! Atletas de alta performance, corredores e praticantes de musculação frequentemente têm CK, TGO e creatinina elevadas sem que haja qualquer doença no fígado ou rins. O Dr. Exame conta com o Modo Saúde Esportiva: ele cruza os dados com o histórico de treinos e suplementação declarada (como creatina), desmistifica falsos positivos e avisa quando marcadores críticos (como hematócrito em reposição hormonal/TRT) pedem atenção clínica.',
-  },
-  // Leva 2 — saúde mental, fontes da IA, efeitos relatados, voz, pesquisa clínica
-  {
-    q: 'O questionário de saúde mental é diagnóstico?',
-    a: 'Não. O PHQ-9 e o GAD-7 são rastreamentos validados, usados no mundo inteiro: eles medem como você andou se sentindo em 2 minutos. O resultado é educativo e vai junto pro seu médico. Se em algum momento você pensar em se machucar, procure ajuda na hora: CVV, ligação gratuita 188, 24 horas.',
+    q: 'Como funciona a integração com relógio e Health Connect?',
+    a: 'No app Android (versão 8 ou superior), você pode autorizar a leitura de dados do Google Health Connect — como passos, frequência cardíaca, calorias ativas, distância e exercícios — para consultar sua rotina ao lado dos seus exames.',
   },
   {
-    q: 'De onde vêm as fontes que a IA cita?',
-    a: 'Das sociedades médicas de referência: SBC (cardiologia), SBD (diabetes) e ADA, entre outras. Cada resposta traz um rodapé "Fontes" com a diretriz usada — sempre à vista, pra você conferir de onde veio cada orientação.',
+    q: 'Treino pesado ou tomo suplementos. O Dr. Exame entende exames esportivos?',
+    a: 'Sim. Para maiores de 18 anos, o Modo Saúde Esportiva contextualiza marcadores como CK pós-treino, creatinina, Cistatina-C, ferritina e hematócrito com diretrizes médicas citadas — sempre com caráter educativo, sem recomendar dose ou tratamento.',
   },
   {
-    q: 'O que são os "efeitos mais relatados" do meu remédio?',
-    a: 'É um painel com os efeitos que mais aparecem nos relatos do mundo inteiro sobre aquele remédio — da base pública da FDA (agência americana), traduzido pra português. Importante: são relatos espontâneos, não uma previsão do que vai acontecer com você. Use pra informar a conversa com seu médico ou farmacêutico.',
+    q: 'De onde vêm as fontes citadas nas explicações?',
+    a: 'As referências educativas vêm de diretrizes de sociedades médicas, como SBC, SBD, ADA e SBEM, exibidas junto às respostas para você consultar e conversar com seu médico.',
   },
   {
-    q: 'A voz funciona no meu celular?',
-    a: 'No app Android e nos navegadores Chrome você pode ditar a pergunta no chat em vez de digitar — o app entende português. Ele mostra o texto na tela e só envia depois que você confirma, nada vai por acidente.',
-  },
-  {
-    q: 'Tem pesquisa clínica pra minha condição?',
-    a: 'Seu médico encontra no portal as pesquisas clínicas recrutando no Brasil relacionadas ao seu perfil — uma via a mais de acesso a tratamento de ponta, indicada por quem acompanha você de perto.',
+    q: 'Posso acompanhar exames de filhos ou pais na mesma conta?',
+    a: 'Sim. Você pode criar perfis separados para dependentes (até 3 dependentes no plano grátis e até 10 perfis no plano mensal), incluindo faixas de referência pediátricas.',
   },
 ];
 
-// FAQ médico (dual-funnel — padrão faq-1 da ReUI adaptado): objeções de quem ATENDE.
-// Não entra no JSON-LD da home (o schema continua só com as perguntas de paciente).
 export const FAQ_MEDICO_ITEMS = [
   {
-    q: 'Sou médico. Como começo?',
-    a: 'Crie a conta com seu CRM: a área fica pronta em minutos e validamos o registro antes de liberar o atendimento — só médico real atende. Configure agenda e PIX, convide seus pacientes por link e os exames já chegam organizados no seu painel.',
+    q: 'Sou médico. Como começo a usar o portal?',
+    a: 'Crie sua conta com seu CRM na página Para médicos. Validamos o registro antes de liberar o atendimento. Com o portal ativo, você convida pacientes por link e recebe os exames organizados por data e biomarcador.',
   },
   {
-    q: 'Como recebo pelas consultas?',
-    a: 'Você define o valor e o paciente paga por PIX no card da consulta, com repasse automático via Asaas (instituição de pagamento regulada pelo Banco Central). Lançamento: os primeiros 50 médicos têm taxa Fundador de 5% (R$ 120 vira R$ 114). Depois, taxa padrão de 20% — ou 10% assinando o Pro (R$ 29,90/mês; fundador fica nos 5%).',
+    q: 'O que o portal do médico exibe de cada paciente?',
+    a: 'Somente o que o paciente escolheu compartilhar: histórico de exames, gráficos de evolução, valores alterados, PDF original, perguntas enviadas para a consulta e sinais do Health Connect quando autorizados.',
   },
   {
-    q: 'A IA escreve o prontuário no meu lugar?',
-    a: 'Não. A transcrição vira um rascunho de SOAP que você revisa e aprova — nada sai sem o seu ok. O uso de IA como apoio fica registrado no documento (Res. CFM 2.454/2026), então o prontuário já nasce regularizado.',
+    q: 'Como funcionam o rascunho de SOAP e a teleconsulta?',
+    a: 'O portal oferece rascunho de SOAP que você revisa e aprova antes de salvar, com registro do uso de apoio de IA (Res. CFM 2.454/2026). Para consultas particulares, você define o valor e o paciente paga por PIX no card da consulta via Asaas.',
   },
   {
-    q: 'Meus pacientes me encontram por aqui?',
-    a: 'Primeiro, os seus: você envia um convite por link e o paciente entra já compartilhando os exames. Além disso, médicos com portal ativo aparecem na busca Encontrar especialistas do app — descoberta, não marketplace: ninguém compra posição.',
+    q: 'Quanto custa para o médico?',
+    a: 'O acesso inicial ao portal com CRM validado é gratuito. Consulte em Para médicos as condições vigentes do plano Pro (R$ 29,90/mês) e das taxas de intermediação por consulta particular.',
   },
 ];
 
-// FAQ Privacidade & LGPD (3ª tab, 16/11): objeções de quem está com o dedo no gatilho
-// do cadastro por causa do dado de saúde. Regra da COPY-v2: só afirmação verificável —
-// criptografia de campo (APP_ENCRYPTION_KEY/pgcrypto), PDFs fora do banco, exclusão
-// total, escopos de share. NÃO afirmamos onde o provedor de IA processa (não confirmável).
 export const FAQ_PRIVACIDADE_ITEMS = [
   {
-    q: 'Meus dados estão seguros?',
-    a: 'Dados sensíveis como CPF e RG são criptografados no banco de dados. Os PDFs dos exames ficam guardados separados do banco. O compartilhamento com o médico é por link protegido por PIN, com prazo, que você revoga a qualquer momento. Tudo conforme a LGPD.',
+    q: 'Meus dados estão seguros conforme a LGPD?',
+    a: 'Dados sensíveis como CPF e RG são criptografados (AES-256-GCM) no banco de dados e os arquivos PDF ficam armazenados fora do banco. O compartilhamento com médicos usa escopos definidos por você e links com PIN expiram em 12 horas.',
   },
   {
     q: 'Quem pode ver meus exames?',
-    a: 'Só você — até você decidir o contrário. O médico só enxerga o que você compartilhar, nas áreas que você autorizar (exames, evolução, alertas e/ou resumo), e você pode cancelar o acesso quando quiser. Relatórios enviados por link expiram e pedem PIN.',
+    a: 'Apenas você, até decidir compartilhar. O médico só visualiza os escopos que você autorizar e você pode revogar o acesso a qualquer momento.',
   },
   {
-    q: 'A IA usa meus exames para treinar modelos ou vender dados?',
-    a: 'Não vendemos seus dados e eles não alimentam nenhum produto nosso. Para gerar resumos e respostas, o texto do exame é enviado ao provedor de IA que opera o modelo de linguagem — cada uso aparece no seu histórico de créditos, e você pode excluir tudo a qualquer momento.',
+    q: 'O Dr. Exame vende meus dados de saúde?',
+    a: 'Não vendemos seus dados. Para gerar explicações e respostas, o texto do exame é processado pelo provedor de IA configurado no serviço, e cada uso fica registrado no seu histórico.',
   },
   {
-    q: 'Posso apagar meus dados e sair?',
-    a: 'Sim, a exclusão é total e feita por você mesmo, dentro do app, sem precisar falar com ninguém — conta, exames e arquivos. A LGPD garante esse direito e nós implementamos o botão.',
-  },
-  {
-    q: 'O app pede dados que não quero dar?',
-    a: 'Não. CPF (quando pedido) serve só para validar identidade e evitar contas falsas, e é um dos campos criptografados. Nada é obrigatório além do essencial para funcionar — e cada pergunta explica por que existe.',
+    q: 'Posso exportar ou apagar meus dados?',
+    a: 'Sim. Dentro do app, na área de Privacidade, você pode exportar seus dados (JSON ou ZIP com PDFs) e solicitar a exclusão definitiva da sua conta, exames e arquivos.',
   },
 ];
 
 export const FaqSection = () => {
   const navigate = useNavigate();
-  const [credits, setCredits] = useState(60);
+  const [credits, setCredits] = useState(45);
   const [openIndex, setOpenIndex] = useState<number | false>(0);
   const [tab, setTab] = useState<'paciente' | 'medico' | 'privacidade'>('paciente');
-  const items = tab === 'paciente' ? FAQ_ITEMS : tab === 'medico' ? FAQ_MEDICO_ITEMS : FAQ_PRIVACIDADE_ITEMS;
-  useEffect(() => { fetchPublicConfig().then((c) => setCredits(c.freeSignup)); }, []);
-  return (
-    <Box sx={{ bgcolor: 'background.paper', borderTop: '1px solid', borderBottom: '1px solid', borderColor: 'divider', py: { xs: 8, md: 11 } }}>
-      <Container maxWidth="md">
-        <Reveal>
-          <Box sx={{ textAlign: 'center', mb: 5 }}>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/10 px-3 py-1 text-xs font-bold text-teal-700 dark:text-teal-300 mb-2.5">
-              <HelpCircle className="size-3.5" />
-              <span>Dúvidas Frequentes</span>
-            </div>
-            <Typography variant="h2" sx={{ fontSize: { xs: '1.9rem', md: '2.6rem' }, fontWeight: 800, color: 'text.primary', mb: 1.5, letterSpacing: '-0.02em', fontFamily: 'Poppins, sans-serif' }}>
-              Tudo o que você precisa saber
-            </Typography>
-            <Typography sx={{ color: 'text.secondary', fontSize: 17, maxWidth: 560, mx: 'auto' }}>
-              Saúde e IA geram perguntas: a gente responde direto ao ponto com total transparência.
-            </Typography>
-          </Box>
-        </Reveal>
 
-        {/* Tabs dual-funnel (faq-1): a objeção certa pro público certo */}
-        <Reveal delay={40}>
-          <div className="mb-6 flex flex-wrap justify-center gap-2">
-            {([['paciente', 'Sou paciente'], ['medico', 'Sou médico'], ['privacidade', 'Privacidade & LGPD']] as const).map(([id, label]) => (
-              <button
+  useEffect(() => {
+    fetchPublicConfig().then((c) => setCredits(c.freeSignup));
+  }, []);
+
+  const items =
+    tab === 'paciente'
+      ? FAQ_ITEMS
+      : tab === 'medico'
+        ? FAQ_MEDICO_ITEMS
+        : FAQ_PRIVACIDADE_ITEMS;
+
+  return (
+    <section
+      id="duvidas"
+      className="dx-island dx-landing scroll-mt-20 border-t border-border bg-card py-14 sm:py-20"
+      aria-labelledby="faq-heading"
+    >
+      <div className="mx-auto max-w-[880px] px-4 sm:px-6 lg:px-8">
+        <div className="mx-auto max-w-2xl text-center">
+          <h2
+            id="faq-heading"
+            className="m-0 font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-4xl"
+          >
+            Dúvidas frequentes
+          </h2>
+          <p className="mt-3 mb-0 text-base leading-relaxed text-muted-foreground">
+            Respostas diretas sobre como o Dr. Exame funciona, privacidade e limites do uso de IA em saúde.
+          </p>
+        </div>
+
+        <Tabs.Root
+          value={tab}
+          onValueChange={(value) => {
+            setTab(value as 'paciente' | 'medico' | 'privacidade');
+            setOpenIndex(0);
+          }}
+          className="mt-7"
+        >
+          <Tabs.List
+            aria-label="Categorias de dúvidas frequentes"
+            className="mx-auto mb-6 flex flex-wrap justify-center gap-2"
+          >
+            {(
+              [
+                ['paciente', 'Sou paciente'],
+                ['medico', 'Sou médico'],
+                ['privacidade', 'Privacidade e LGPD'],
+              ] as const
+            ).map(([id, label]) => (
+              <Tabs.Tab
                 key={id}
-                type="button"
-                onClick={() => { setTab(id); setOpenIndex(0); }}
-                aria-pressed={tab === id}
-                className={`rounded-full px-4 py-2 text-sm font-bold transition-colors cursor-pointer ${
-                  tab === id
-                    ? 'bg-teal-600 text-white shadow-xs'
-                    : 'bg-muted/60 text-muted-foreground hover:bg-muted'
-                }`}
+                value={id}
+                className="inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-background px-4 text-sm font-bold text-muted-foreground transition-colors hover:text-foreground data-[active]:border-primary data-[active]:bg-primary data-[active]:text-primary-foreground"
               >
                 {label}
-              </button>
+              </Tabs.Tab>
             ))}
-          </div>
-        </Reveal>
+          </Tabs.List>
 
-        <Reveal delay={80}>
-          <div className="space-y-2.5">
-            {items.map((item, i) => {
-              const isOpen = openIndex === i;
-              return (
-                <div
-                  key={i}
-                  className={`overflow-hidden rounded-2xl border transition-all ${
-                    isOpen
-                      ? 'border-teal-500/50 bg-teal-500/[0.03] shadow-xs'
-                      : 'border-border/70 bg-card hover:border-border'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setOpenIndex(isOpen ? false : i)}
-                    className="flex w-full items-center justify-between gap-4 p-4 text-left transition-colors cursor-pointer"
-                  >
-                    <span className="font-heading text-[15px] sm:text-base font-bold text-foreground">
-                      {item.q}
-                    </span>
-                    <span
-                      className={`flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-transform ${
-                        isOpen ? 'rotate-180 text-teal-600' : ''
-                      }`}
+          <Tabs.Panel value={tab}>
+            <div className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-background">
+              {items.map((item, i) => {
+                const isOpen = openIndex === i;
+                const answer =
+                  item.q === 'Preciso pagar para testar?'
+                    ? `Não. Seu primeiro envio de exame e o primeiro resumo por IA são gratuitos, sem cartão. Após o primeiro exame ser lido, você recebe ${credits} créditos de boas-vindas para continuar usando o chat e novos recursos.`
+                    : item.a;
+                const panelId = `faq-panel-${tab}-${i}`;
+                return (
+                  <div key={item.q}>
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      aria-controls={panelId}
+                      onClick={() => setOpenIndex(isOpen ? false : i)}
+                      className="flex min-h-14 w-full cursor-pointer items-center justify-between gap-4 border-0 bg-transparent px-5 py-4 text-left transition-colors hover:bg-muted/40"
                     >
-                      <ChevronDown className="size-4" />
-                    </span>
-                  </button>
-                  {isOpen && (
-                    <div className="px-4 pb-4 pt-1 text-sm sm:text-[14.5px] leading-relaxed text-muted-foreground border-t border-border/40">
-                      {item.q === 'Preciso pagar para testar?'
-                        ? `Não. Envie seu primeiro exame (PDF ou foto) e ganhe ${credits} créditos grátis, sem cartão. Use para conversar com a IA, gerar relatórios e perguntar ao médico.`
-                        : item.a}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </Reveal>
+                      <span className="font-heading text-sm font-bold text-foreground sm:text-base">
+                        {item.q}
+                      </span>
+                      <ChevronDown
+                        className={[
+                          'size-4 shrink-0 text-muted-foreground transition-transform duration-200',
+                          isOpen ? 'rotate-180 text-primary' : '',
+                        ].join(' ')}
+                        aria-hidden="true"
+                      />
+                    </button>
+                    {isOpen && (
+                      <div
+                        id={panelId}
+                        className="px-5 pb-4 text-sm leading-relaxed text-muted-foreground"
+                      >
+                        {answer}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </Tabs.Panel>
+        </Tabs.Root>
 
-        <Reveal delay={120}>
-          <Box sx={{ textAlign: 'center', mt: 4.5 }}>
-            <Typography sx={{ color: 'text.secondary', fontSize: 15, mb: 1.5 }}>
-              {tab === 'paciente'
-                ? 'Ainda com dúvidas? Teste sem compromisso na prática.'
-                : tab === 'medico'
-                  ? 'Quer ver o portal funcionando antes de criar conta?'
-                  : 'Quer os detalhes jurídicos completos? Está tudo escrito.'}
-            </Typography>
-            {tab === 'paciente' ? (
-              <button
-                type="button"
-                onClick={() => navigate('/registrar')}
-                className="inline-flex items-center gap-2 rounded-full bg-teal-600 px-6 py-2.5 text-sm font-extrabold text-white shadow-xs transition-all hover:bg-teal-700 hover:shadow-sm cursor-pointer"
-              >
-                <span>Começar grátis</span>
-                <ArrowRight className="size-4" />
-              </button>
-            ) : tab === 'medico' ? (
-              <button
-                type="button"
-                onClick={() => navigate('/para-medicos')}
-                className="inline-flex items-center gap-2 rounded-full bg-teal-600 px-6 py-2.5 text-sm font-extrabold text-white shadow-xs transition-all hover:bg-teal-700 hover:shadow-sm cursor-pointer"
-              >
-                <span>Como funciona para médicos</span>
-                <ArrowRight className="size-4" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => navigate('/privacidade')}
-                className="inline-flex items-center gap-2 rounded-full bg-teal-600 px-6 py-2.5 text-sm font-extrabold text-white shadow-xs transition-all hover:bg-teal-700 hover:shadow-sm cursor-pointer"
-              >
-                <span>Política de privacidade</span>
-                <ArrowRight className="size-4" />
-              </button>
-            )}
-          </Box>
-        </Reveal>
-      </Container>
-    </Box>
+        <div className="mt-7 flex flex-col items-center justify-center gap-3 text-center">
+          <p className="m-0 text-sm text-muted-foreground">
+            {tab === 'paciente'
+              ? 'Quer ver na prática com um exame seu?'
+              : tab === 'medico'
+                ? 'Quer ver o fluxo completo da área médica?'
+                : 'Consulte o documento completo da nossa Política de Privacidade.'}
+          </p>
+          {tab === 'paciente' ? (
+            <button
+              type="button"
+              onClick={() => navigate('/registrar')}
+              className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border-0 bg-[#115e59] bg-[linear-gradient(135deg,#147d77,#0f5f5a)] px-5 text-sm font-bold text-white transition-[transform,filter] hover:brightness-105 active:scale-[0.98]"
+            >
+              <span>Criar conta grátis</span>
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </button>
+          ) : tab === 'medico' ? (
+            <button
+              type="button"
+              onClick={() => navigate('/para-medicos')}
+              className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border bg-background px-5 text-sm font-bold text-foreground transition-colors hover:bg-muted"
+            >
+              <span>Conhecer a área médica</span>
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </button>
+          ) : (
+            <a
+              href={`${import.meta.env.BASE_URL}privacidade`}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-background px-5 text-sm font-bold text-primary no-underline transition-colors hover:bg-muted"
+            >
+              <span>Ler Política de Privacidade (LGPD)</span>
+              <ExternalLink className="size-4" aria-hidden="true" />
+            </a>
+          )}
+        </div>
+      </div>
+    </section>
   );
 };

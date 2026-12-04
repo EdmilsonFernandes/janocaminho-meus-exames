@@ -80,6 +80,8 @@
   --border: #d8ece9;
   --input: #d8ece9;
   --ring: #178f89;
+  --focus: #115e59;
+  --focus-foreground: #ffffff;
   --radius: 0.75rem;
   --invert: var(--color-zinc-900);
   --invert-foreground: var(--color-zinc-50);
@@ -113,6 +115,8 @@
   --border: #2a3636;
   --input: #2a3636;
   --ring: #5fc9c3;
+  --focus: #5fc9c3;
+  --focus-foreground: #04201e;
   --invert: var(--color-zinc-700);
   --invert-foreground: var(--color-zinc-50);
 }
@@ -125,31 +129,24 @@
   font-family: "Poppins", "Inter", "Segoe UI", sans-serif;
 }
 
-:root {
-  --destructive-foreground: var(--color-red-800);
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-900);
-  --info: var(--color-violet-500);
-  --info-foreground: var(--color-violet-900);
-  --warning: var(--color-yellow-500);
-  --warning-foreground: var(--color-yellow-900);
-  --invert: var(--color-zinc-900);
-  --invert-foreground: var(--color-zinc-50);
+/* Landing pública: cards hairline puros (borda sutil = conteúdo; sombra só em flutuante).
+   Foco visível de teclado e números proporcionais em títulos / tabulares em tabelas. */
+.dx-landing [data-slot="frame"] {
+  background-color: var(--card);
+  box-shadow: none;
 }
-
-.dark {
-  --destructive-foreground: var(--color-red-600);
-  --success: var(--color-emerald-500);
-  --success-foreground: var(--color-emerald-600);
-  --info: var(--color-violet-500);
-  --info-foreground: var(--color-violet-600);
-  --warning: var(--color-yellow-500);
-  --warning-foreground: var(--color-yellow-600);
-  --invert: var(--color-zinc-700);
-  --invert-foreground: var(--color-zinc-50);
+.dark .dx-landing [data-slot="frame"],
+.dx-landing.dark [data-slot="frame"] {
+  box-shadow: none;
+}
+.dx-landing a:focus-visible,
+.dx-landing button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 @theme inline {
+  --font-heading: "Poppins", "Inter", "Segoe UI", sans-serif;
   --color-destructive-foreground: var(--destructive-foreground);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);

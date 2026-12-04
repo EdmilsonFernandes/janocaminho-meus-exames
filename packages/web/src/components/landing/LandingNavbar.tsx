@@ -1,36 +1,10 @@
-import { useState, useEffect } from 'react';
-import {
-  Box,
-  Container,
-  Typography,
-  Button,
-  Stack,
-  IconButton,
-  Drawer,
-  Fade,
-  Paper,
-  Divider,
-} from '@mui/material';
-import MenuIcon from '@mui/icons-material/Menu';
-import CloseIcon from '@mui/icons-material/Close';
-import KeyboardArrowDownIcon from '@mui/icons-material/KeyboardArrowDown';
-import FavoriteIcon from '@mui/icons-material/Favorite';
-import ScienceIcon from '@mui/icons-material/Science';
-import FitnessCenterIcon from '@mui/icons-material/FitnessCenter';
-import PsychologyIcon from '@mui/icons-material/Psychology';
-import MedicalServicesIcon from '@mui/icons-material/MedicalServices';
-import BloodtypeIcon from '@mui/icons-material/Bloodtype';
-import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
-import DescriptionIcon from '@mui/icons-material/Description';
-import CreditCardIcon from '@mui/icons-material/CreditCard';
-import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Menu, ArrowRight, Smartphone, Stethoscope, Calculator, ShieldCheck, HelpCircle, Sparkles, Layers } from 'lucide-react';
 import { DrExame } from '../DrExame';
 import { SmartAppBanner } from '../SmartAppBanner';
-
-const TEAL = '#20b2aa';
-const TEAL_DARK = '#178f89';
-const INK = '#0f5f5a';
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { PLAY_STORE_URL } from '@/utils/playStore';
 
 interface LandingNavbarProps {
   scrolled: boolean;
@@ -41,451 +15,214 @@ interface LandingNavbarProps {
 export const LandingNavbar = ({ scrolled, isSports = false, onGoToSection }: LandingNavbarProps) => {
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const headerRef = useRef<HTMLElement>(null);
 
-  // Fecha o dropdown ao clicar fora ou ao scrollar
+  // Mede a altura real do header (com ou sem SmartAppBanner) para evitar corte no topo do hero.
   useEffect(() => {
-    const close = () => setMenuOpen(false);
-    window.addEventListener('scroll', close, { passive: true });
-    return () => window.removeEventListener('scroll', close);
+    const el = headerRef.current;
+    if (!el) return;
+    const sync = () => {
+      document.documentElement.style.setProperty('--dx-landing-header-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
+    };
+    sync();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      document.documentElement.style.removeProperty('--dx-landing-header-h');
+    };
   }, []);
 
-  const recursos = [
-    {
-      title: 'Mapa do Corpo & Órgãos',
-      desc: 'Visualização anatômica por sistemas e exames associados',
-      icon: <FavoriteIcon sx={{ color: TEAL_DARK, fontSize: 20 }} />,
-      tag: 'Novo',
-      action: () => {
-        setMenuOpen(false);
-        setMobileOpen(false);
-        navigate('/features');
-      },
-    },
-    {
-      title: 'Cálculos Clínicos',
-      desc: 'HOMA-IR, Castelli, TG/HDL, FIB-4 e eGFR determinísticos',
-      icon: <ScienceIcon sx={{ color: TEAL_DARK, fontSize: 20 }} />,
-      tag: 'Diretrizes',
-      action: () => {
-        setMenuOpen(false);
-        setMobileOpen(false);
-        navigate('/features');
-      },
-    },
-    {
-      title: 'Saúde Esportiva',
-      desc: 'Hormônios, hematócrito e metas para quem treina',
-      icon: <FitnessCenterIcon sx={{ color: TEAL_DARK, fontSize: 20 }} />,
-      tag: 'Atletas',
-      action: () => {
-        setMenuOpen(false);
-        setMobileOpen(false);
-        navigate('/saude-esportiva');
-      },
-    },
-    {
-      title: 'Biomarcadores de Sangue',
-      desc: 'Hemograma completo, lipidograma, glicose e vitaminas',
-      icon: <BloodtypeIcon sx={{ color: TEAL_DARK, fontSize: 20 }} />,
-      action: () => {
-        setMenuOpen(false);
-        setMobileOpen(false);
-        onGoToSection('demo');
-      },
-    },
-    {
-      title: 'Saúde Mental Integrada',
-      desc: 'PHQ-9 e GAD-7 cruzados com histórico clínico',
-      icon: <PsychologyIcon sx={{ color: TEAL_DARK, fontSize: 20 }} />,
-      action: () => {
-        setMenuOpen(false);
-        setMobileOpen(false);
-        navigate('/features');
-      },
-    },
-    {
-      title: 'Para médicos',
-      desc: 'Agenda, brief clínico e PIX por consulta — comece com seu CRM',
-      icon: <MedicalServicesIcon sx={{ color: TEAL_DARK, fontSize: 20 }} />,
-      tag: 'Novo',
-      action: () => {
-        setMenuOpen(false);
-        setMobileOpen(false);
-        navigate('/para-medicos');
-      },
-    },
+  const navLinks = [
+    { label: 'Como funciona', action: () => onGoToSection('como-funciona') },
+    { label: 'Painel', action: () => onGoToSection('painel') },
+    { label: 'Para médicos', action: () => navigate('/para-medicos') },
+    { label: 'Planos', action: () => onGoToSection('planos') },
   ];
 
+  const handleMobileAction = (fn: () => void) => {
+    setMobileOpen(false);
+    fn();
+  };
+
   return (
-    <>
-      <Box
-        component="header"
-        sx={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          width: '100%',
-          maxWidth: '100%',
-          boxSizing: 'border-box',
-          zIndex: 1100,
-          transition: 'background-color .25s ease, border-color .25s ease, box-shadow .25s ease',
-          paddingTop: 'env(safe-area-inset-top)',
-          bgcolor: (t) => (scrolled
-            ? (t.palette.mode === 'dark' ? 'rgba(26,36,36,0.95)' : 'rgba(255,255,255,0.96)')
-            : (t.palette.mode === 'dark' ? 'rgba(15,24,24,0.85)' : 'rgba(255,255,255,0.88)')),
-          backdropFilter: 'blur(16px) saturate(1.4)',
-          WebkitBackdropFilter: 'blur(16px) saturate(1.4)',
-          borderBottom: (t) => scrolled
-            ? (t.palette.mode === 'dark' ? '1px solid rgba(32,178,170,0.18)' : '1px solid rgba(0,0,0,0.08)')
-            : '1px solid transparent',
-          boxShadow: scrolled ? '0 1px 16px rgba(15,95,90,0.08)' : 'none',
-        }}
-      >
-        <SmartAppBanner />
-        <Container maxWidth="lg" sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', py: 1, px: { xs: 1.5, sm: 3 } }}>
-          {/* Logo / Brand */}
-          <Stack
-            direction="row"
-            alignItems="center"
-            spacing={1.25}
-            sx={{ cursor: 'pointer', userSelect: 'none' }}
-            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+    <header
+      ref={headerRef}
+      className={[
+        'dx-island dx-landing fixed inset-x-0 top-0 z-[1100] w-full transition-[background-color,border-color,box-shadow] duration-200',
+        'pt-[env(safe-area-inset-top)]',
+        isSports && !scrolled
+          ? 'bg-[#06201e]/85 text-white border-b border-white/10 backdrop-blur-md'
+          : scrolled
+            ? 'bg-background/95 text-foreground border-b border-border shadow-[0_6px_24px_-12px_rgba(15,95,90,0.16)] backdrop-blur-md'
+            : 'bg-background/85 text-foreground border-b border-transparent backdrop-blur-md',
+      ].join(' ')}
+    >
+      <SmartAppBanner />
+
+      <div className="mx-auto flex h-16 max-w-[1200px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+        {/* Marca oficial Dr. Exame */}
+        <a
+          href="#/landing"
+          onClick={(e) => {
+            e.preventDefault();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          className="inline-flex min-h-11 items-center gap-2.5 rounded-xl pr-2 no-underline transition-opacity hover:opacity-90"
+          aria-label="Dr. Exame — voltar ao topo"
+        >
+          <DrExame size={36} sx={{ borderRadius: '12px', flexShrink: 0 }} />
+          <span
+            className={[
+              'font-heading text-lg font-extrabold tracking-tight',
+              isSports && !scrolled ? 'text-white' : 'text-foreground',
+            ].join(' ')}
           >
-            <DrExame
-              size={38}
-              sx={{ borderRadius: '14px', boxShadow: '0 2px 8px rgba(32,178,170,0.2)' }}
-            />
-            <Typography variant="h6" sx={{ color: 'text.primary', fontWeight: 800, fontSize: 19, letterSpacing: '-0.02em', fontFamily: 'Poppins, sans-serif' }}>
-              Dr. Exame
-            </Typography>
-          </Stack>
+            Dr. Exame
+          </span>
+        </a>
 
-          {/* Desktop Nav Items */}
-          <Stack direction="row" spacing={0.5} alignItems="center" sx={{ display: { xs: 'none', md: 'flex' } }}>
-            {/* Mega Menu Trigger */}
-            <Box
-              onMouseEnter={() => setMenuOpen(true)}
-              onMouseLeave={() => setMenuOpen(false)}
-              sx={{ position: 'relative' }}
+        {/* Navegação desktop */}
+        <nav aria-label="Navegação principal" className="hidden items-center gap-1 lg:flex">
+          {navLinks.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={item.action}
+              className={[
+                'inline-flex min-h-11 cursor-pointer items-center rounded-xl border-0 bg-transparent px-3.5 text-sm font-semibold transition-colors',
+                isSports && !scrolled
+                  ? 'text-white/85 hover:bg-white/10 hover:text-white'
+                  : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground',
+              ].join(' ')}
             >
-              <Button
-                onClick={() => setMenuOpen((o) => !o)}
-                endIcon={<KeyboardArrowDownIcon sx={{ transition: 'transform .2s', transform: menuOpen ? 'rotate(180deg)' : 'none' }} />}
-                sx={{
-                  color: menuOpen ? TEAL_DARK : 'text.primary',
-                  fontWeight: 700,
-                  fontSize: 14,
-                  textTransform: 'none',
-                  px: 1.5,
-                  py: 1,
-                  borderRadius: '10px',
-                  '&:hover': { bgcolor: 'rgba(32,178,170,0.08)', color: TEAL_DARK },
-                }}
-              >
-                Recursos & Órgãos
-              </Button>
+              {item.label}
+            </button>
+          ))}
+        </nav>
 
-              {/* Mega Menu Dropdown */}
-              <Fade in={menuOpen} timeout={180}>
-                <Paper
-                  elevation={8}
-                  sx={{
-                    position: 'absolute',
-                    top: 'calc(100% + 4px)',
-                    left: -20,
-                    width: 580,
-                    p: 2,
-                    borderRadius: '20px',
-                    bgcolor: 'background.paper',
-                    border: '1px solid rgba(32,178,170,0.16)',
-                    boxShadow: '0 20px 48px rgba(15,95,90,0.14)',
-                    display: menuOpen ? 'grid' : 'none',
-                    gridTemplateColumns: 'repeat(2, 1fr)',
-                    gap: 1.5,
-                  }}
+        {/* Ações direita */}
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('/entrar')}
+            className={[
+              'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border-0 bg-transparent px-3.5 text-sm font-semibold transition-colors',
+              isSports && !scrolled
+                ? 'text-white/90 hover:bg-white/10'
+                : 'text-foreground hover:bg-muted/70',
+            ].join(' ')}
+          >
+            Entrar
+          </button>
+
+          <button
+            type="button"
+            onClick={() => navigate('/registrar')}
+            className="hidden min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border-0 bg-[#115e59] bg-[linear-gradient(135deg,#147d77,#0f5f5a)] px-4 text-sm font-bold text-white transition-[transform,filter] duration-150 hover:brightness-105 active:scale-[0.98] sm:inline-flex"
+          >
+            <span>Criar conta grátis</span>
+            <ArrowRight className="size-4" aria-hidden="true" />
+          </button>
+
+          {/* Menu mobile (Base UI Sheet acessível) */}
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            aria-label="Abrir menu de navegação"
+            aria-expanded={mobileOpen}
+            className={[
+              'inline-flex size-11 cursor-pointer items-center justify-center rounded-xl border transition-colors lg:hidden',
+              isSports && !scrolled
+                ? 'border-white/20 bg-white/10 text-white hover:bg-white/15'
+                : 'border-border bg-card text-foreground hover:bg-muted',
+            ].join(' ')}
+          >
+            <Menu className="size-5" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      {/* Drawer mobile */}
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetContent side="right" className="w-[88vw] max-w-[340px] gap-0 p-0">
+          <SheetHeader className="border-b border-border px-5 py-4 text-left">
+            <SheetTitle className="flex items-center gap-2.5 font-heading text-base font-extrabold text-foreground">
+              <DrExame size={30} sx={{ borderRadius: '12px' }} />
+              <span>Dr. Exame</span>
+            </SheetTitle>
+          </SheetHeader>
+
+          <nav aria-label="Menu mobile" className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-3">
+            {[
+              { label: 'Como funciona', icon: Sparkles, fn: () => onGoToSection('como-funciona') },
+              { label: 'Painel e histórico', icon: Layers, fn: () => onGoToSection('painel') },
+              { label: 'Relógio e celular (Android)', icon: Smartphone, fn: () => onGoToSection('relogio') },
+              { label: 'Para médicos', icon: Stethoscope, fn: () => navigate('/para-medicos') },
+              { label: 'Planos e créditos', icon: ShieldCheck, fn: () => onGoToSection('planos') },
+              { label: 'Todos os recursos', icon: Layers, fn: () => navigate('/features') },
+              { label: 'Saúde Esportiva', icon: Sparkles, fn: () => navigate('/saude-esportiva') },
+              { label: 'Simulador hormonal', icon: Calculator, fn: () => navigate('/simulador-hormonal') },
+              { label: 'Calculadora de doses', icon: Calculator, fn: () => navigate('/calculadora-mounjaro') },
+              { label: 'Dúvidas frequentes', icon: HelpCircle, fn: () => navigate('/faq') },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => handleMobileAction(item.fn)}
+                  className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-3 text-left text-sm font-semibold text-foreground transition-colors hover:bg-muted"
                 >
-                  {recursos.map((item) => (
-                    <Box
-                      key={item.title}
-                      component="button"
-                      onClick={item.action}
-                      sx={{
-                        display: 'flex',
-                        alignItems: 'flex-start',
-                        gap: 1.5,
-                        p: 1.25,
-                        borderRadius: '12px',
-                        border: 'none',
-                        bgcolor: 'transparent',
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        fontFamily: 'inherit',
-                        transition: 'all .15s ease',
-                        '&:hover': { bgcolor: 'rgba(32,178,170,0.08)' },
-                      }}
-                    >
-                      <Box
-                        sx={{
-                          width: 36,
-                          height: 36,
-                          borderRadius: '10px',
-                          bgcolor: 'rgba(32,178,170,0.12)',
-                          display: 'grid',
-                          placeItems: 'center',
-                          flexShrink: 0,
-                          mt: 0.25,
-                        }}
-                      >
-                        {item.icon}
-                      </Box>
-                      <Box sx={{ flex: 1, minWidth: 0 }}>
-                        <Stack direction="row" spacing={0.75} alignItems="center">
-                          <Typography sx={{ fontWeight: 800, fontSize: 13.5, color: 'text.primary', fontFamily: 'Poppins, sans-serif' }}>
-                            {item.title}
-                          </Typography>
-                          {item.tag && (
-                            <Box
-                              component="span"
-                              sx={{
-                                fontSize: 12,
-                                fontWeight: 800,
-                                px: 0.75,
-                                py: 0.2,
-                                borderRadius: '999px',
-                                bgcolor: 'rgba(32,178,170,0.16)',
-                                color: TEAL_DARK,
-                              }}
-                            >
-                              {item.tag}
-                            </Box>
-                          )}
-                        </Stack>
-                        <Typography sx={{ fontSize: 12, color: 'text.secondary', lineHeight: 1.35, mt: 0.25 }}>
-                          {item.desc}
-                        </Typography>
-                      </Box>
-                    </Box>
-                  ))}
-                </Paper>
-              </Fade>
-            </Box>
+                  <Icon className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
 
-            <Button
-              onClick={() => onGoToSection('demo')}
-              sx={{ color: 'text.primary', fontWeight: 600, fontSize: 14, textTransform: 'none', px: 1.5, py: 1, borderRadius: '10px', '&:hover': { bgcolor: 'rgba(32,178,170,0.08)', color: TEAL_DARK } }}
-            >
-              Como funciona
-            </Button>
-            <Button
-              onClick={() => onGoToSection('planos')}
-              sx={{ color: 'text.primary', fontWeight: 600, fontSize: 14, textTransform: 'none', px: 1.5, py: 1, borderRadius: '10px', '&:hover': { bgcolor: 'rgba(32,178,170,0.08)', color: TEAL_DARK } }}
-            >
-              Planos
-            </Button>
-            <Button
-              onClick={() => navigate('/para-medicos')}
-              sx={{ color: 'text.primary', fontWeight: 600, fontSize: 14, textTransform: 'none', px: 1.5, py: 1, borderRadius: '10px', '&:hover': { bgcolor: 'rgba(32,178,170,0.08)', color: TEAL_DARK } }}
-            >
-              Para Médicos
-            </Button>
-            <Button
-              onClick={() => navigate('/faq')}
-              sx={{ color: 'text.primary', fontWeight: 600, fontSize: 14, textTransform: 'none', px: 1.5, py: 1, borderRadius: '10px', '&:hover': { bgcolor: 'rgba(32,178,170,0.08)', color: TEAL_DARK } }}
-            >
-              Dúvidas
-            </Button>
-          </Stack>
+            <div className="my-2 border-t border-border" />
 
-          {/* Action CTAs — No mobile fica apenas o hamburguer limpo; no tablet/desktop exibe Entrar + Criar conta */}
-          <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }}>
-            <Button
-              onClick={() => navigate('/entrar')}
-              sx={{
-                display: { xs: 'none', sm: 'inline-flex' },
-                color: INK,
-                fontWeight: 700,
-                textTransform: 'none',
-                minHeight: 40,
-                px: 1.75,
-                fontSize: 14,
-              }}
+            <a
+              href={PLAY_STORE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setMobileOpen(false)}
+              className="flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-sm font-semibold text-primary no-underline transition-colors hover:bg-muted"
             >
-              Entrar
-            </Button>
-            <Button
-              variant="outlined"
-              onClick={() => navigate('/registrar')}
-              sx={{
-                display: { xs: 'none', sm: 'inline-flex' },
-                borderRadius: '999px',
-                px: 2.5,
-                py: 0.75,
-                textTransform: 'none',
-                fontWeight: 700,
-                fontSize: 14,
-                borderColor: 'primary.main',
-                color: 'primary.dark',
-                '&:hover': { borderColor: 'primary.dark', bgcolor: 'rgba(32,178,170,0.08)' },
-              }}
+              <Smartphone className="size-4 shrink-0" aria-hidden="true" />
+              <span>Baixar app no Google Play (Android)</span>
+            </a>
+          </nav>
+
+          <div className="flex flex-col gap-2 border-t border-border p-4">
+            <button
+              type="button"
+              onClick={() => handleMobileAction(() => navigate('/registrar'))}
+              className="flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-[#115e59] bg-[linear-gradient(135deg,#147d77,#0f5f5a)] px-4 text-sm font-bold text-white"
             >
-              Criar conta
-            </Button>
-
-            {/* Mobile Hamburger Button */}
-            <IconButton
-              onClick={() => setMobileOpen(true)}
-              aria-label="Abrir menu"
-              sx={{
-                display: { xs: 'inline-flex', md: 'none' },
-                color: 'text.primary',
-                p: 1,
-                borderRadius: '10px',
-                bgcolor: (t) => t.palette.mode === 'dark' ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.04)',
-              }}
-            >
-              <MenuIcon sx={{ fontSize: 24 }} />
-            </IconButton>
-          </Stack>
-        </Container>
-      </Box>
-
-      {/* Drawer Mobile & APK (WebView safe, touch targets >= 48px) */}
-      <Drawer
-        anchor="right"
-        open={mobileOpen}
-        onClose={() => setMobileOpen(false)}
-        PaperProps={{
-          sx: {
-            width: '85vw',
-            maxWidth: 360,
-            p: 3,
-            bgcolor: 'background.paper',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-          },
-        }}
-      >
-        <Box>
-          <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 3 }}>
-            <Stack direction="row" spacing={1.25} alignItems="center">
-              <DrExame size={32} sx={{ borderRadius: '10px' }} />
-              <Typography sx={{ fontWeight: 800, fontSize: 18, fontFamily: 'Poppins, sans-serif' }}>Dr. Exame</Typography>
-            </Stack>
-            <IconButton onClick={() => setMobileOpen(false)} aria-label="Fechar menu">
-              <CloseIcon />
-            </IconButton>
-          </Stack>
-
-          <Typography sx={{ fontSize: 12, fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.05em', color: TEAL_DARK, mb: 1.5 }}>
-            Recursos Clínicos & Órgãos
-          </Typography>
-
-          <Stack spacing={1} sx={{ mb: 3 }}>
-            {recursos.map((item) => (
-              <Box
-                key={item.title}
-                component="button"
-                onClick={item.action}
-                sx={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 1.5,
-                  minHeight: 48,
-                  p: 1,
-                  borderRadius: '12px',
-                  border: 'none',
-                  bgcolor: 'transparent',
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  fontFamily: 'inherit',
-                  '&:active': { bgcolor: 'rgba(32,178,170,0.1)' },
-                }}
+              <span>Criar conta grátis</span>
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => handleMobileAction(() => navigate('/entrar'))}
+                className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-muted"
               >
-                <Box sx={{ width: 32, height: 32, borderRadius: '8px', bgcolor: 'rgba(32,178,170,0.12)', display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-                  {item.icon}
-                </Box>
-                <Box sx={{ flex: 1 }}>
-                  <Typography sx={{ fontWeight: 700, fontSize: 14, color: 'text.primary' }}>{item.title}</Typography>
-                </Box>
-                <ArrowForwardIcon sx={{ fontSize: 16, color: 'text.secondary' }} />
-              </Box>
-            ))}
-          </Stack>
-
-          <Divider sx={{ my: 2 }} />
-
-          <Stack spacing={1}>
-            <Button
-              fullWidth
-              startIcon={<DescriptionIcon sx={{ color: TEAL_DARK }} />}
-              onClick={() => { setMobileOpen(false); onGoToSection('demo'); }}
-              sx={{ justifyContent: 'flex-start', minHeight: 48, fontWeight: 700, color: 'text.primary', textTransform: 'none', fontSize: 15 }}
-            >
-              Como funciona (Teste Grátis)
-            </Button>
-            <Button
-              fullWidth
-              startIcon={<CreditCardIcon sx={{ color: TEAL_DARK }} />}
-              onClick={() => { setMobileOpen(false); onGoToSection('planos'); }}
-              sx={{ justifyContent: 'flex-start', minHeight: 48, fontWeight: 700, color: 'text.primary', textTransform: 'none', fontSize: 15 }}
-            >
-              Planos & Preços
-            </Button>
-            <Button
-              fullWidth
-              startIcon={<MedicalServicesIcon sx={{ color: TEAL_DARK }} />}
-              onClick={() => { setMobileOpen(false); navigate('/para-medicos'); }}
-              sx={{ justifyContent: 'flex-start', minHeight: 48, fontWeight: 700, color: 'text.primary', textTransform: 'none', fontSize: 15 }}
-            >
-              Para Médicos & Nutricionistas
-            </Button>
-            <Button
-              fullWidth
-              startIcon={<HelpOutlineIcon sx={{ color: TEAL_DARK }} />}
-              onClick={() => { setMobileOpen(false); navigate('/faq'); }}
-              sx={{ justifyContent: 'flex-start', minHeight: 48, fontWeight: 700, color: 'text.primary', textTransform: 'none', fontSize: 15 }}
-            >
-              Dúvidas Frequentes
-            </Button>
-          </Stack>
-        </Box>
-
-        <Box sx={{ pt: 3 }}>
-          <Button
-            fullWidth
-            variant="contained"
-            onClick={() => { setMobileOpen(false); navigate('/registrar'); }}
-            sx={{
-              borderRadius: '12px',
-              py: 1.5,
-              fontWeight: 800,
-              fontSize: 15,
-              bgcolor: TEAL_DARK,
-              textTransform: 'none',
-              mb: 1.5,
-            }}
-          >
-            Criar conta grátis
-          </Button>
-          <Button
-            fullWidth
-            onClick={() => { setMobileOpen(false); navigate('/entrar'); }}
-            sx={{
-              borderRadius: '12px',
-              py: 1.2,
-              fontWeight: 700,
-              fontSize: 14,
-              color: INK,
-              textTransform: 'none',
-            }}
-          >
-            Já tenho conta · Entrar
-          </Button>
-        </Box>
-      </Drawer>
-    </>
+                Entrar
+              </button>
+              <button
+                type="button"
+                onClick={() => handleMobileAction(() => navigate('/entrar/medico'))}
+                className="flex min-h-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-card px-3 text-sm font-semibold text-foreground hover:bg-muted"
+              >
+                Sou médico
+              </button>
+            </div>
+          </div>
+        </SheetContent>
+      </Sheet>
+    </header>
   );
 };
