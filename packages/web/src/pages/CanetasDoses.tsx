@@ -17,7 +17,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useNotify, useNotificationContext } from 'react-admin';
-import { BellPlus, CalendarCheck, Check, ChevronDown, FlaskConical, MoreVertical, Package, Pencil, Pill, Plus, RefreshCw, Scale, Syringe, TestTubeDiagonal, Trash2, Waves, XCircle } from 'lucide-react';
+import { BellPlus, Check, ChevronDown, ChevronRight, Clock, TriangleAlert, FlaskConical, MoreVertical, Package, Pencil, Pill, Plus, RefreshCw, Scale, Syringe, TestTubeDiagonal, Trash2, Waves, XCircle } from 'lucide-react';
 import { cn } from 'cn';
 import { API_URL, token } from '../config';
 import { useSelectedPatient } from '../patient-context';
@@ -169,7 +169,17 @@ export default function CanetasDosesPage() {
   const today = startOfDay(new Date());
   const nextDose = last ? startOfDay(new Date(Date.parse(last.takenAt) + 7 * DAY)) : today;
   const daysToNext = Math.round((nextDose.getTime() - today.getTime()) / DAY);
-  const nextText = daysToNext <= 0 ? (daysToNext === 0 ? 'Hoje é dia de aplicar' : `Atrasada há ${-daysToNext} ${daysToNext === -1 ? 'dia' : 'dias'}`) : daysToNext === 1 ? 'Amanhã' : `Em ${daysToNext} dias`;
+  /** Estado do ciclo semanal — decide selo, título, barra e o peso do botão (sem falsa urgência). */
+  const cycle: 'primeira' | 'em-dia' | 'amanha' | 'hoje' | 'atrasada' = !last ? 'primeira' : daysToNext >= 2 ? 'em-dia' : daysToNext === 1 ? 'amanha' : daysToNext === 0 ? 'hoje' : 'atrasada';
+  const due = cycle === 'primeira' || cycle === 'hoje' || cycle === 'atrasada';
+  /** Dia do ciclo de 7 (1 = dia da última aplicação). */
+  const cycleDay = last ? Math.min(7, Math.max(1, 8 - daysToNext)) : 0;
+  const weekdayShort = (d: Date) => d.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' }).replace('.', '');
+  const cycleTitle = cycle === 'primeira' ? 'Registre a primeira aplicação'
+    : cycle === 'em-dia' ? `Próxima em ${daysToNext} dias`
+    : cycle === 'amanha' ? 'Próxima amanhã'
+    : cycle === 'hoje' ? 'Hoje é dia de aplicar'
+    : `Atrasada há ${-daysToNext} ${daysToNext === -1 ? 'dia' : 'dias'}`;
 
   const drug = DRUGS[protocol?.drug ?? derived.drug];
   const curveDoses = useMemo(() => {
@@ -326,6 +336,8 @@ export default function CanetasDosesPage() {
     notify(`Aplicação de ${num(dose)} mg registrada.`, { type: 'success' });
   };
   const removeLog = (id: string) => setData((d) => ({ ...d, log: d.log.filter((l) => l.id !== id) }));
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [toDelete, setToDelete] = useState<LogEntry | null>(null);
   const confirmEndProtocol = () => {
     setData((d) => ({ ...d, protocol: null }));
     setSimOpen(false);
@@ -366,12 +378,13 @@ export default function CanetasDosesPage() {
         {protocol && stock ? (
           <Frame>
             <FrameHeader className="flex-row items-center gap-3">
-              <IconTile variant="soft" size="sm" className="text-primary" aria-hidden="true"><CalendarCheck aria-hidden="true" /></IconTile>
-              <div className="flex min-w-0 flex-1 flex-col gap-px">
-                <FrameTitle role="heading" aria-level={2}>{nextText}</FrameTitle>
-                <FrameDescription className="first-letter:uppercase">{daysToNext > 0 ? `Próxima dose: ${dayLabel(nextDose)}` : last ? `Última aplicação: ${dayLabel(new Date(last.takenAt))}` : 'Nenhuma aplicação registrada ainda'}</FrameDescription>
+              <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
+                <Badge variant={cycle === 'atrasada' ? 'warning-light' : cycle === 'em-dia' || cycle === 'amanha' ? 'success-light' : 'primary-light'} size="lg" className="gap-1">
+                  {cycle === 'atrasada' ? <TriangleAlert className="size-3.5" aria-hidden="true" /> : cycle === 'em-dia' || cycle === 'amanha' ? <Check className="size-3.5" aria-hidden="true" /> : <Clock className="size-3.5" aria-hidden="true" />}
+                  {cycle === 'atrasada' ? 'Dose atrasada' : cycle === 'em-dia' || cycle === 'amanha' ? 'Dose em dia' : cycle === 'hoje' ? 'Dia de aplicar' : 'Tratamento ativo'}
+                </Badge>
+                <FrameTitle role="heading" aria-level={2} className="text-lg leading-tight">{cycleTitle}{cycle === 'em-dia' || cycle === 'amanha' ? <span className="text-sm font-medium whitespace-nowrap text-muted-foreground"> · {weekdayShort(nextDose)}</span> : null}</FrameTitle>
               </div>
-              <Badge variant="primary-light" size="xl">{drug.name}</Badge>
               {/* Menu de logística do tratamento ativo: editar, trocar frasco ou cancelar sem precisar caçar no rodapé */}
               <DropdownMenu>
                 <DropdownMenuTrigger render={
@@ -398,8 +411,27 @@ export default function CanetasDosesPage() {
               </DropdownMenu>
             </FrameHeader>
             <FramePanel className="flex flex-col gap-4">
-              <div className="flex flex-col gap-1">
-                <p className="m-0 text-sm text-muted-foreground">{protocol.label}</p>
+              {/* ciclo de 7 dias: um traço por dia, hoje marcado — a pessoa vê onde está na semana sem ler */}
+              {last ? (
+                <div className="flex flex-col gap-1.5" role="img" aria-label={cycle === 'atrasada' ? `Ciclo semanal vencido há ${-daysToNext} ${daysToNext === -1 ? 'dia' : 'dias'}` : `Dia ${cycleDay} de 7 do ciclo semanal`}>
+                  <div className="flex gap-1">
+                    {[1, 2, 3, 4, 5, 6, 7].map((d) => (
+                      <span key={d} className={cn('h-2 flex-1 rounded-full', cycle === 'atrasada' ? 'bg-warning' : d < cycleDay ? 'bg-primary/45' : d === cycleDay ? 'bg-primary' : 'bg-muted')} />
+                    ))}
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>Aplicou {shortDay(new Date(last.takenAt))}</span>
+                    <span className="font-medium text-foreground">{cycle === 'atrasada' ? 'semana vencida' : `hoje · dia ${cycleDay} de 7`}</span>
+                    <span>{shortDay(nextDose)}</span>
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="flex flex-col gap-0.5">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="m-0 min-w-0 truncate text-sm text-muted-foreground">{protocol.label}</p>
+                  <button type="button" onClick={() => openEditor('edit')} className="-my-2 flex min-h-11 shrink-0 cursor-pointer items-center gap-1 rounded-lg border-0 bg-transparent px-2 font-[inherit] text-sm font-semibold text-primary hover:bg-primary/8"><Pencil className="size-3.5" aria-hidden="true" />Alterar dose</button>
+                </div>
                 <p className="m-0 text-2xl font-bold tracking-tight text-foreground tabular-nums">{num(protocol.doseMg)} mg <span className="text-base font-medium text-muted-foreground">· {protocol.howTo}</span></p>
               </div>
 
@@ -425,17 +457,20 @@ export default function CanetasDosesPage() {
                 {last ? <span className="shrink-0 text-xs text-muted-foreground">último: {siteInfo(last.site).short}</span> : null}
               </div>
 
-              <Button size="lg" className="h-12 w-full text-base" onClick={openLog}><Syringe aria-hidden="true" />Registrar aplicação</Button>
+              {due ? (
+                <Button size="lg" className="h-12 w-full text-base" onClick={openLog}><Syringe aria-hidden="true" />Registrar aplicação</Button>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  <Button variant="outline" size="lg" className="h-12 w-full text-base" onClick={openLog}><Plus aria-hidden="true" />Registrar aplicação antes do dia</Button>
+                  <p className="m-0 text-center text-xs text-muted-foreground">Você já aplicou nesta semana. Use só se aplicou de novo ou antecipou a dose.</p>
+                </div>
+              )}
 
-              {sorted.length ? (
-                <ul className="m-0 flex list-none flex-col p-0">
-                  {sorted.slice(0, 4).map((l) => (
-                    <li key={l.id} className="flex items-center gap-2 border-t border-border/70 py-1 first:border-t-0">
-                      <span className="min-w-0 flex-1 truncate text-sm text-foreground"><span className="font-medium tabular-nums">{shortDay(new Date(l.takenAt))}</span> · {num(l.mg)} mg · {siteInfo(l.site).short}</span>
-                      <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={`Apagar aplicação de ${shortDay(new Date(l.takenAt))}`} onClick={() => removeLog(l.id)}><Trash2 aria-hidden="true" /></Button>
-                    </li>
-                  ))}
-                </ul>
+              {last ? (
+                <button type="button" onClick={() => setHistoryOpen(true)} className="-mx-1 flex min-h-11 cursor-pointer items-center justify-between gap-3 rounded-lg border-0 border-t border-solid border-border/70 bg-transparent px-1 pt-1 text-left font-[inherit] hover:bg-muted/60">
+                  <span className="min-w-0 truncate text-xs text-muted-foreground">Última: <span className="font-medium text-foreground tabular-nums">{shortDay(new Date(last.takenAt))}</span> · {num(last.mg)} mg ({siteInfo(last.site).short})</span>
+                  <span className="flex shrink-0 items-center gap-0.5 text-xs font-semibold text-primary">Histórico ({sorted.length})<ChevronRight className="size-4" aria-hidden="true" /></span>
+                </button>
               ) : null}
             </FramePanel>
           </Frame>
@@ -551,6 +586,48 @@ export default function CanetasDosesPage() {
             <AlertDialogCancel className="min-h-11">Voltar</AlertDialogCancel>
             <AlertDialogAction variant="destructive" className="min-h-11" onClick={confirmEndProtocol}>
               Encerrar e voltar ao simulador
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
+        <SheetContent side="bottom" className="dx-island mx-auto max-h-[85dvh] w-full max-w-md gap-0 overflow-y-auto rounded-t-2xl bg-card pb-[env(safe-area-inset-bottom)] text-foreground">
+          <SheetHeader className="pb-2">
+            <SheetTitle>Histórico de aplicações</SheetTitle>
+            <SheetDescription>{sorted.length === 1 ? '1 aplicação registrada.' : `${sorted.length} aplicações registradas.`} Apagar um registro recalcula o estoque e a curva.</SheetDescription>
+          </SheetHeader>
+          <ul className="m-0 flex list-none flex-col px-4 pb-4">
+            {sorted.map((l, i) => {
+              const prev = sorted[i + 1];
+              const gap = prev ? Math.round((startOfDay(new Date(l.takenAt)).getTime() - startOfDay(new Date(prev.takenAt)).getTime()) / DAY) : null;
+              return (
+                <li key={l.id} className="flex items-center gap-3 border-t border-border/70 py-1.5 first:border-t-0">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><Syringe className="size-4" aria-hidden="true" /></span>
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-sm font-semibold text-foreground tabular-nums">{num(l.mg)} mg · {siteInfo(l.site).label}</span>
+                    <span className="text-xs text-muted-foreground first-letter:uppercase">{dayLabel(new Date(l.takenAt))}{gap != null ? ` · ${gap} ${gap === 1 ? 'dia' : 'dias'} após a anterior` : ''}</span>
+                  </span>
+                  <Button variant="ghost" size="icon" className="size-11 text-muted-foreground" aria-label={`Apagar aplicação de ${shortDay(new Date(l.takenAt))}`} onClick={() => setToDelete(l)}><Trash2 aria-hidden="true" /></Button>
+                </li>
+              );
+            })}
+          </ul>
+        </SheetContent>
+      </Sheet>
+
+      <AlertDialog open={!!toDelete} onOpenChange={(o) => { if (!o) setToDelete(null); }}>
+        <AlertDialogContent className="dx-island">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Apagar esta aplicação?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {toDelete ? `${num(toDelete.mg)} mg em ${shortDay(new Date(toDelete.takenAt))} (${siteInfo(toDelete.site).short}). ` : ''}O estoque, a próxima dose e a curva serão recalculados.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-11">Manter</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" className="min-h-11" onClick={() => { if (toDelete) { removeLog(toDelete.id); if (sorted.length <= 1) setHistoryOpen(false); } setToDelete(null); }}>
+              Apagar
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

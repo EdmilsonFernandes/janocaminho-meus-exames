@@ -40,6 +40,7 @@ import { isAndroidBrowser, openAppOrPlayStore } from '../utils/playStore';
 const I = {
   Person: (p?: any) => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...p}><circle cx="12" cy="8" r="4" /><path d="M4 20c0-3.3 3.6-5 8-5s8 1.7 8 5" /></svg>),
   Mail: (p?: any) => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...p}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>),
+  Fingerprint: (p?: any) => (<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...p}><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" /><path d="M14 13.12c0 2.38 0 6.38-1 8.88" /><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" /><path d="M2 12a10 10 0 0 1 18-6" /><path d="M2 16h.01" /><path d="M21.8 16c.2-2 .131-5.354 0-6" /><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" /><path d="M8.65 22c.21-.66.45-1.32.57-2" /><path d="M9 6.8a6 6 0 0 1 9 5.2v2" /></svg>),
   Lock: (p?: any) => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...p}><rect x="4" y="10" width="16" height="11" rx="2" /><path d="M8 10V7a4 4 0 0 1 8 0v3" /></svg>),
   Eye: (p?: any) => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...p}><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></svg>),
   EyeOff: (p?: any) => (<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...p}><path d="M3 3l18 18" /><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a18 18 0 0 1-3.2 4M6.6 6.6A18 18 0 0 0 2 12s3.5 7 10 7a10.8 10.8 0 0 0 5.4-1.5" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></svg>),
@@ -67,8 +68,20 @@ const googlePulse = keyframes`0%,100%{box-shadow:0 0 0 0 rgba(32,178,170,0)}50%{
 const CTA_BG = 'linear-gradient(135deg, #178f89, #0f766e)';
 const CTA_BG_HOVER = 'linear-gradient(135deg, #006a5f, #00564e)';
 const LINK = '#178f89';
-/** Eco editorial da landing v2: subtítulo-claim em Instrument Serif itálica (única marca da voz na tela de login). */
-const SERIF_I = { fontFamily: "'Instrument Serif', Georgia, serif", fontStyle: 'italic', fontWeight: 400 } as const;
+/** Fundo da faixa da marca (04/12/26): gradiente profundo NA FAMÍLIA TEAL da marca + dois orbes de
+ *  luz difusa. Os orbes são radial-gradient (sem filter: blur) — custo zero em WebView antigo. */
+const BRAND_BG = [
+  'radial-gradient(circle at 16% 20%, rgba(94,234,212,.22), transparent 30%)',
+  'radial-gradient(circle at 88% 36%, rgba(45,212,191,.18), transparent 26%)',
+  'radial-gradient(circle at 50% 0%, rgba(32,178,170,.30), transparent 58%)',
+  'linear-gradient(180deg, #0b4f4a 0%, #0f766e 46%, #178f89 100%)',
+].join(', ');
+const BRAND_BG_DARK = [
+  'radial-gradient(circle at 16% 20%, rgba(94,234,212,.12), transparent 30%)',
+  'radial-gradient(circle at 88% 36%, rgba(45,212,191,.10), transparent 26%)',
+  'radial-gradient(circle at 50% 0%, rgba(32,178,170,.30), transparent 60%)',
+  '#0f1818',
+].join(', ');
 
 /** Card centralizado sobre fundo teal com profundidade (radial + linear). Mascote respirando,
  *  card com fade-in, sombra/glow teal — feel premium clínico (sem poluir com marketing).
@@ -81,9 +94,7 @@ const Shell = ({ children, subtitle }: { children: ReactNode; subtitle?: string 
    * nos dois modos — cor de marca não muda c/ tema) + FOLHA branca/escura com cantos
    * 32px subindo por cima (bottom-sheet). Substitui o card flutuante centrado. */
   <Box sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column',
-    background: (t) => (t.palette.mode === 'dark'
-      ? 'radial-gradient(circle at 50% 0%, rgba(32,178,170,.30), transparent 60%), #0f1818'
-      : 'radial-gradient(circle at 50% 0%, rgba(32,178,170,.25), transparent 60%), linear-gradient(165deg, #1a9d94 0%, #178f89 55%, #0c4a46 100%)') }}>
+    background: (t) => (t.palette.mode === 'dark' ? BRAND_BG_DARK : BRAND_BG) }}>
     {/* header da marca — mascote + título na faixa teal */}
     <Stack alignItems="center" spacing={0.5} sx={{ pt: { xs: 4.5, sm: 6 }, pb: 5, px: 2, textAlign: 'center', position: 'relative' }}>
       {/* Círculo do mascote com AURA PULSANTE (anéis que expandem — "vivo", padrão de
@@ -91,8 +102,9 @@ const Shell = ({ children, subtitle }: { children: ReactNode; subtitle?: string 
       <MascotPulse size={92} ringColor="rgba(255,255,255,.5)">
         <Box sx={{
           width: 92, height: 92, borderRadius: '50%',
-          background: 'radial-gradient(circle at 50% 38%, rgba(255,255,255,.32), rgba(255,255,255,.08) 72%)',
-          border: '1px solid rgba(255,255,255,.35)',
+          background: 'radial-gradient(circle at 50% 30%, rgba(255,255,255,.34), rgba(255,255,255,.10) 72%)',
+          border: '1px solid rgba(255,255,255,.38)',
+          backdropFilter: 'blur(10px)', WebkitBackdropFilter: 'blur(10px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
           animation: `${breathe} 3.6s ease-in-out infinite`,
           boxShadow: '0 10px 30px rgba(0,50,45,.35)',
@@ -106,7 +118,7 @@ const Shell = ({ children, subtitle }: { children: ReactNode; subtitle?: string 
       <Typography sx={{ fontWeight: 800, color: '#fff', fontFamily: '"Poppins",sans-serif', letterSpacing: '-0.02em', lineHeight: 1.15, fontSize: { xs: 25, sm: 27 }, mt: 1.5, textShadow: '0 1px 8px rgba(0,60,55,.35)' }}>
         Dr. Exame
       </Typography>
-      <Typography sx={{ ...SERIF_I, fontSize: 14.5, color: 'rgba(255,255,255,.88)', mt: 0.25 }}>
+      <Typography sx={{ fontFamily: '"Inter",sans-serif', fontSize: 14, fontWeight: 500, letterSpacing: '.01em', color: 'rgba(255,255,255,.9)', mt: 0.25 }}>
         {subtitle ?? translate('auth.subtitle')}
       </Typography>
     </Stack>
@@ -116,10 +128,9 @@ const Shell = ({ children, subtitle }: { children: ReactNode; subtitle?: string 
       width: '100%', maxWidth: 430, mx: 'auto', flexGrow: 1,
       bgcolor: '#ffffff',
       borderTopLeftRadius: { xs: 28, sm: 32 }, borderTopRightRadius: { xs: 28, sm: 32 },
-      borderTop: '1px solid', borderLeft: '1px solid', borderRight: '1px solid',
-      borderColor: (t) => (t.palette.mode === 'dark' ? 'rgba(255,255,255,.07)' : '#e2e8f0'),
-      boxShadow: '0 -10px 30px rgba(15,23,42,0.06)',
-      px: { xs: 2.5, sm: 4 }, pt: { xs: 2.5, sm: 3 }, pb: 3,
+      borderTop: '1px solid rgba(255,255,255,.7)',
+      boxShadow: '0 -14px 40px rgba(4,47,43,.28)',
+      px: { xs: 2.5, sm: 4 }, pt: { xs: 2.5, sm: 3 }, pb: 'calc(24px + env(safe-area-inset-bottom, 0px))',
       animation: `${sheetIn} .5s cubic-bezier(.16,1,.3,1) both`,
     }}>
       {children}
@@ -551,14 +562,17 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
           <Box sx={{ textAlign: 'right', mt: -0.5 }}>
             <Link component="button" type="button" variant="body2" sx={{ fontSize: 13, color: LINK, fontWeight: 600, py: 1.5, my: -1.5, px: 0.5 }} onClick={() => navigate('/recuperar-senha')}>{translate('auth.forgot')}</Link>
           </Box>
-          {bioReady && (
-            <Button type="button" fullWidth variant="outlined" startIcon={<I.Shield />} onClick={bioLogin} disabled={loading} sx={tokenBtnSx}>
-              {translate('auth.biometry_cta')}
+          <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'stretch' }}>
+            <Button type="submit" variant="contained" size="large" fullWidth disabled={loading} endIcon={<I.ArrowRight />} sx={{ ...primaryBtnSx, flex: 1 }}>
+              {loading ? <CircularProgress size={22} color="inherit" /> : translate('auth.signin')}
             </Button>
-          )}
-          <Button type="submit" variant="contained" size="large" fullWidth disabled={loading} endIcon={<I.ArrowRight />} sx={primaryBtnSx}>
-            {loading ? <CircularProgress size={22} color="inherit" /> : translate('auth.signin')}
-          </Button>
+            {bioReady && (
+              <Button type="button" variant="contained" onClick={bioLogin} disabled={loading} aria-label={translate('auth.biometry_cta')}
+                sx={{ ...primaryBtnSx, flex: '0 0 52px', minWidth: 52, width: 52, px: 0 }}>
+                <I.Fingerprint />
+              </Button>
+            )}
+          </Box>
           {role === 'paciente' && failCount >= 2 && !googleHint && (
             <Box role="status" sx={{ border: '1px solid', borderColor: 'divider', borderRadius: '14px', p: 1.75, display: 'flex', flexDirection: 'column', gap: 1, animation: `${helpIn} .25s ease-out` }}>
               <Typography sx={{ fontWeight: 700, fontSize: 14.5 }}>Não está conseguindo entrar?</Typography>
@@ -595,7 +609,7 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
                   <Button
                     type="button" variant="outlined" size="large"
                     startIcon={<I.GoogleG />} onClick={() => handleNativeGoogle()} disabled={loading}
-                    sx={{ borderRadius: '12px', borderColor: 'divider', color: 'text.primary', textTransform: 'none', fontWeight: 600, py: 1.2, width: '100%', maxWidth: 320 }}
+                    sx={{ borderRadius: '12px', borderColor: '#e2e8f0', bgcolor: '#fff', color: '#0f172a', textTransform: 'none', fontWeight: 600, py: 1.2, width: '100%', minHeight: 48 }}
                   >
                     {translate('auth.google')}
                   </Button>
