@@ -59,6 +59,7 @@ const serialize = (i: any) => ({
   status: i.status,
   collectedAt: i.collectedAt ?? null,
   collectedExamId: i.collectedExamId ?? null,
+  orderId: i.orderId ?? null,
   createdAt: i.createdAt,
 });
 
@@ -71,8 +72,10 @@ doctorRouter.get('/patients/:patientId/checklist', requireDoctor, async (req: an
     const patientId = String(req.params.patientId);
     if (!(await requireExamsShare(req.doctorId, patientId))) { res.status(403).json({ error: 'Sem permissão.' }); return; }
     await expireStaleChecklistItems();
+    // ?loose=1 → só os itens AVULSOS (os que vieram de um pedido aparecem agrupados no pedido).
+    const loose = String(req.query?.loose ?? '') === '1';
     const items = await prisma.collectionChecklistItem.findMany({
-      where: { patientId },
+      where: { patientId, ...(loose ? { orderId: null } : {}) },
       orderBy: [{ status: 'asc' }, { dueAt: 'asc' }],
     });
     res.json({ items: items.map(serialize) });

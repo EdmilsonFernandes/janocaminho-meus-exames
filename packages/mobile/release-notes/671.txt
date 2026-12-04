@@ -1,0 +1,3 @@
+• Médico: cada pedido de exames vira um cartão, com quantos resultados já voltaram
+• Ao abrir o pedido, o resultado de cada exame aparece logo abaixo, com a faixa de referência
+• Baixa manual para laudo recebido em papel e botão para pedir de novo só o que falta

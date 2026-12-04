@@ -11,6 +11,8 @@ import { groupSelection } from '../../../utils/examCatalog';
 import { ExamOrderBuilder } from './ExamOrderBuilder';
 import { PrescriptionBuilder } from './PrescriptionBuilder';
 import { LetterheadSheet } from './Letterhead';
+import { ORDER_STATE, OrderProgress, OrderSheet, orderDay, type ExamOrder, type OrderItem } from './OrderSheet';
+import { Badge } from '@/components/reui/badge';
 import { useDocSettings } from './useDocSettings';
 
 type Issued = { id: string; kind: 'exam-order' | 'prescription'; payload: any; createdAt: string };
@@ -56,6 +58,9 @@ export function ClinicDocsCard({ token, patientId, patientName, doctor, suggeste
   const [rx, setRx] = useState<{ open: boolean; base?: { items: RxItem[]; notes?: string } }>({ open: false });
   const [lhOpen, setLhOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [orders, setOrders] = useState<ExamOrder[]>([]);
+  const [openOrderId, setOpenOrderId] = useState<string | null>(null);
+  const [showAllOrders, setShowAllOrders] = useState(false);
 
   const docDoctor: DocDoctor = useMemo(() => ({ name: doctor?.name ?? '', crm: doctor?.crm, crmUf: doctor?.crmUf, specialty: doctor?.specialty }), [doctor?.name, doctor?.crm, doctor?.crmUf, doctor?.specialty]);
 
@@ -66,8 +71,32 @@ export function ClinicDocsCard({ token, patientId, patientName, doctor, suggeste
       const d = await r.json();
       setIssued(d.items ?? []);
     } catch { /* histórico é complemento: sem ele as ações continuam */ }
+    try {
+      const r = await fetch(`${API_URL}/doctor/patients/${patientId}/orders`, { headers: { Authorization: `Bearer ${token}` } });
+      if (r.ok) setOrders((await r.json()).orders ?? []);
+    } catch { /* idem */ }
   }, [patientId, token]);
-  useEffect(() => { setIssued([]); setShowAll(false); void load(); }, [load]);
+  useEffect(() => { setIssued([]); setOrders([]); setOpenOrderId(null); setShowAll(false); setShowAllOrders(false); void load(); }, [load]);
+
+  const openOrder = orders.find((o) => o.id === openOrderId) ?? null;
+  const markReceived = async (order: ExamOrder, item: OrderItem, received: boolean) => {
+    try {
+      const r = await fetch(`${API_URL}/doctor/patients/${patientId}/orders/${order.id}/received`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ exam: item.name, received }),
+      });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d.order) setOrders((xs) => xs.map((o) => (o.id === d.order.id ? d.order : o)));
+      onChanged?.();
+    } catch { /* sem conexão: a linha continua como estava */ }
+  };
+  const reprintOrder = (o: ExamOrder) => {
+    const exams = o.items.map((i) => i.name);
+    void printDocument(`Pedido de exames - ${patientName}`, buildExamOrderHtml({ letterhead: settings.letterhead, doctor: docDoctor, patientName, date: new Date(o.createdAt), exams, groups: exams.length > 12 ? groupSelection(exams) : undefined, indication: o.indication }));
+  };
+  // Pedidos de exame aparecem como PEDIDO (com progresso); a lista "emitidos" fica só com as receitas.
+  const rxIssued = issued.filter((d) => d.kind !== 'exam-order');
+  const orderList = showAllOrders ? orders : orders.slice(0, 3);
 
   useEffect(() => {
     if (!openTick || !openKind) return;
@@ -88,7 +117,7 @@ export function ClinicDocsCard({ token, patientId, patientName, doctor, suggeste
     else setRx({ open: true, base: { items: d.payload?.items ?? [], notes: d.payload?.notes } });
   };
   const issuedDone = () => { void load(); onChanged?.(); };
-  const list = showAll ? issued : issued.slice(0, 3);
+  const list = showAll ? rxIssued : rxIssued.slice(0, 3);
 
   return (
     <div id="documentos" className="dx-island scroll-mt-36">
@@ -113,9 +142,30 @@ export function ClinicDocsCard({ token, patientId, patientName, doctor, suggeste
             </div>
           ) : null}
 
-          {issued.length ? (
+          {orders.length ? (
+            <div className="flex flex-col gap-2">
+              <p className="m-0 text-xs font-medium text-muted-foreground">Pedidos de exames deste paciente</p>
+              {orderList.map((o) => (
+                <button key={o.id} type="button" onClick={() => setOpenOrderId(o.id)} aria-label={`Pedido de ${orderDay(o.createdAt)}: ${o.done} de ${o.total} com resultado. ${ORDER_STATE[o.state].label}. Abrir`}
+                  className="flex w-full cursor-pointer flex-col gap-2 rounded-xl border border-solid border-border bg-card px-3.5 py-3 text-left font-[inherit] transition-colors hover:border-primary/50 hover:bg-primary/5">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 truncate text-sm font-semibold text-foreground">Pedido de {orderDay(o.createdAt)}</span>
+                    <Badge variant={ORDER_STATE[o.state].variant} size="sm">{ORDER_STATE[o.state].label}</Badge>
+                  </span>
+                  <OrderProgress done={o.done} total={o.total} />
+                  <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                    <span><span className="font-semibold text-foreground tabular-nums">{o.done} de {o.total}</span> com resultado{o.abnormal > 0 ? ` · ${o.abnormal} fora da faixa` : ''}</span>
+                    <span className="flex shrink-0 items-center gap-0.5 font-semibold text-primary">Ver<ChevronRight className="size-4" aria-hidden="true" /></span>
+                  </span>
+                </button>
+              ))}
+              {orders.length > 3 ? <Button variant="link" className="bg-transparent hover:bg-transparent h-11 self-start px-1 text-sm font-semibold" onClick={() => setShowAllOrders((v) => !v)}>{showAllOrders ? 'Mostrar menos' : `Ver todos os pedidos (${orders.length})`}</Button> : null}
+            </div>
+          ) : null}
+
+          {rxIssued.length ? (
             <div className="flex flex-col">
-              <p className="m-0 mb-1 text-xs font-medium text-muted-foreground">Emitidos para este paciente</p>
+              <p className="m-0 mb-1 text-xs font-medium text-muted-foreground">Receitas emitidas para este paciente</p>
               <ul className="m-0 flex list-none flex-col p-0">
                 {list.map((d) => {
                   const isOrder = d.kind === 'exam-order';
@@ -131,7 +181,7 @@ export function ClinicDocsCard({ token, patientId, patientName, doctor, suggeste
                   );
                 })}
               </ul>
-              {issued.length > 3 ? <Button variant="link" className="bg-transparent hover:bg-transparent h-11 self-start px-1 text-sm font-semibold" onClick={() => setShowAll((v) => !v)}>{showAll ? 'Mostrar menos' : `Ver todos (${issued.length})`}</Button> : null}
+              {rxIssued.length > 3 ? <Button variant="link" className="bg-transparent hover:bg-transparent h-11 self-start px-1 text-sm font-semibold" onClick={() => setShowAll((v) => !v)}>{showAll ? 'Mostrar menos' : `Ver todas (${rxIssued.length})`}</Button> : null}
             </div>
           ) : null}
         </FramePanel>
@@ -141,6 +191,8 @@ export function ClinicDocsCard({ token, patientId, patientName, doctor, suggeste
         settings={settings} saveSettings={save} suggested={suggested} initialExams={order.base} onIssued={issuedDone} onEditLetterhead={() => setLhOpen(true)} />
       <PrescriptionBuilder open={rx.open} onOpenChange={(o) => setRx((s) => ({ ...s, open: o }))} token={token} patientId={patientId} patientName={patientName} doctor={docDoctor}
         settings={settings} saveSettings={save} initial={rx.base} onIssued={issuedDone} onEditLetterhead={() => setLhOpen(true)} />
+      <OrderSheet order={openOrder} patientName={patientName} onOpenChange={(o) => { if (!o) setOpenOrderId(null); }} onReceived={markReceived} onReprint={reprintOrder}
+        onReorder={(exams) => { setOpenOrderId(null); setOrder({ open: true, base: exams }); }} />
       <LetterheadSheet open={lhOpen} onOpenChange={setLhOpen} value={settings.letterhead} doctor={doctor} onSave={(l) => save({ letterhead: l })} />
     </div>
   );

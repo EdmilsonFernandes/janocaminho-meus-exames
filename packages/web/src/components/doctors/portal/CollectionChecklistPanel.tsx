@@ -81,7 +81,7 @@ export const CollectionChecklistPanel = ({
   const load = useCallback(async () => {
     try {
       const r = await fetch(
-        `${API_URL}/doctor/patients/${patientId}/checklist`,
+        `${API_URL}/doctor/patients/${patientId}/checklist?loose=1`,
         { headers: { Authorization: `Bearer ${token}` } }
       );
       if (!r.ok) throw new Error();
@@ -169,7 +169,7 @@ export const CollectionChecklistPanel = ({
                 )}
               </FrameTitle>
               <FrameDescription>
-                Exames que o paciente deve coletar — o app lembra com push e marca ✓ quando o resultado chega
+                Exames avulsos a coletar, fora de um pedido. Os exames de um pedido aparecem no pedido, em Documentos
               </FrameDescription>
             </div>
           </div>

@@ -1,6 +1,6 @@
 // DOCUMENTOS DO MÉDICO (04/12/26) — timbrado/kits/modelos e emissão de pedido de exames e receita.
 import { describe, it, expect, beforeEach } from 'vitest';
-import { api, authHeader, resetDb, createUser, createDoctor } from './helpers';
+import { api, authHeader, resetDb, createUser, createDoctor, createExam, createItem } from './helpers';
 import { prisma } from '../src/prisma';
 import { sanitizeExamList, sanitizeLetterhead, sanitizeRxItems } from '../src/routes/doctorDocs.routes';
 
@@ -125,5 +125,49 @@ describe('doctor-docs: rotas', () => {
     const outsider = await createDoctor({ crm: '99103-SP' });
     expect((await api().get(`/api/doctor/patients/${ctx.patient.id}/documents`).set(authHeader(outsider.token))).status).toBe(403);
     expect((await api().post(`/api/doctor/patients/${ctx.patient.id}/documents`).set(authHeader(outsider.token)).send({ kind: 'exam-order', exams: ['TSH'] })).status).toBe(403);
+  });
+  itR('pedido como unidade: resultado enviado depois do pedido dá baixa no item; exame antigo não conta; baixa manual completa', async () => {
+    const order = await api().post(`/api/doctor/patients/${ctx.patient.id}/documents`).set(authHeader(doc.token))
+      .send({ kind: 'exam-order', exams: ['TSH', 'Ferritina', 'Hemograma completo'], collectionPlan: { dueInDays: 30 } });
+    expect(order.status).toBe(201);
+    const orderId = order.body.document.id;
+    const get = async () => (await api().get(`/api/doctor/patients/${ctx.patient.id}/orders`).set(authHeader(doc.token))).body.orders;
+
+    let o = (await get())[0];
+    expect(o).toMatchObject({ id: orderId, total: 3, done: 0, state: 'waiting', planned: true });
+    expect(o.items.map((i: any) => i.status)).toEqual(['pending', 'pending', 'pending']);
+
+    // exame colhido MUITO antes do pedido, enviado agora: não responde o pedido
+    await createItem((await createExam(ctx.patient.id, { performedAt: new Date(Date.now() - 200 * 86400000) })).id, { nameCanonical: 'FERRITINA', valueNumeric: 80, unit: 'ng/mL' });
+    expect((await get())[0].done).toBe(0);
+
+    // resultado novo de TSH
+    await createItem((await createExam(ctx.patient.id, { performedAt: new Date() })).id, { nameCanonical: 'TSH', valueNumeric: 9.1, unit: 'mUI/L', refLow: 0.4, refHigh: 4, isAbnormal: true, flag: 'HIGH' });
+    o = (await get())[0];
+    expect(o).toMatchObject({ done: 1, state: 'partial', abnormal: 1 });
+    const tsh = o.items.find((i: any) => i.name === 'TSH');
+    expect(tsh.status).toBe('done');
+    expect(tsh.result).toMatchObject({ valueNumeric: 9.1, unit: 'mUI/L', isAbnormal: true });
+
+    // os itens do pedido saem da lista avulsa do plano de coleta
+    const loose = await api().get(`/api/doctor/patients/${ctx.patient.id}/checklist?loose=1`).set(authHeader(doc.token));
+    expect(loose.body.items).toEqual([]);
+    const all = await api().get(`/api/doctor/patients/${ctx.patient.id}/checklist`).set(authHeader(doc.token));
+    expect(all.body.items).toHaveLength(3);
+    expect(all.body.items.every((i: any) => i.orderId === orderId)).toBe(true);
+
+    // baixa manual ("recebi em papel") nos dois que faltam → completo; desfazer volta a parcial
+    const put = (exam: string, received = true) => api().put(`/api/doctor/patients/${ctx.patient.id}/orders/${orderId}/received`).set(authHeader(doc.token)).send({ exam, received });
+    expect((await put('Ferritina')).body.order.done).toBe(2);
+    const full = await put('Hemograma completo');
+    expect(full.body.order).toMatchObject({ done: 3, state: 'complete' });
+    expect((await put('Ferritina', false)).body.order).toMatchObject({ done: 2, state: 'partial' });
+    expect((await put('Exame fora do pedido')).status).toBe(400);
+
+    // outro médico do mesmo paciente não vê nem altera o pedido alheio
+    const other = await createDoctor({ crm: '99104-SP' });
+    await shareWith(other.doctor.id, ctx.patient.id);
+    expect((await api().get(`/api/doctor/patients/${ctx.patient.id}/orders`).set(authHeader(other.token))).body.orders).toEqual([]);
+    expect((await api().put(`/api/doctor/patients/${ctx.patient.id}/orders/${orderId}/received`).set(authHeader(other.token)).send({ exam: 'TSH' })).status).toBe(404);
   });
 });

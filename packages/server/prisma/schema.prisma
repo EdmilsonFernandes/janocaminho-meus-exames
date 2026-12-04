@@ -377,9 +377,11 @@ model CollectionChecklistItem {
   status           String    @default("pending") // pending | collected | expired
   collectedAt      DateTime?
   collectedExamId  String?   // SEM FK
+  orderId          String?   // pedido de exames (DoctorDocument.id) que criou o item — SEM FK; null = item avulso
   createdAt        DateTime  @default(now())
 
   @@index([patientId, status, dueAt])
+  @@index([orderId])
   @@map("collection_checklist_items")
 }
 

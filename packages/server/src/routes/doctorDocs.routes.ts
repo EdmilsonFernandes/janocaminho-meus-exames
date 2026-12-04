@@ -169,7 +169,7 @@ router.post('/patients/:patientId/documents', requireDoctor, async (req: any, re
     if (dueInDays != null && !ALLOWED_DUE_DAYS.has(dueInDays)) { res.status(400).json({ error: 'Prazo inválido (use 30, 60, 90 ou 180 dias).' }); return; }
 
     const doc = await prisma.doctorDocument.create({
-      data: { doctorId: req.doctorId, patientId, kind, payload: { exams, indication: text(req.body?.indication, 300) } },
+      data: { doctorId: req.doctorId, patientId, kind, payload: { exams, indication: text(req.body?.indication, 300), ...(dueInDays != null ? { dueAt: new Date(Date.now() + dueInDays * MS_DAY).toISOString() } : {}) } },
       select: DOC_SELECT,
     });
 
@@ -184,7 +184,7 @@ router.post('/patients/:patientId/documents', requireDoctor, async (req: any, re
         .filter((x) => x.analyteCanonical && !have.has(x.analyteCanonical) && (have.add(x.analyteCanonical), true));
       if (fresh.length) {
         const r = await prisma.collectionChecklistItem.createMany({
-          data: fresh.map((x) => ({ patientId, doctorId: req.doctorId, analyteName: x.analyteName, analyteCanonical: x.analyteCanonical, dueAt })),
+          data: fresh.map((x) => ({ patientId, doctorId: req.doctorId, analyteName: x.analyteName, analyteCanonical: x.analyteCanonical, dueAt, orderId: doc.id })),
         });
         planned = r.count;
         await prisma.reminder.create({
@@ -199,6 +199,97 @@ router.post('/patients/:patientId/documents', requireDoctor, async (req: any, re
       }
     }
     res.status(201).json({ document: doc, planned });
+  } catch (e) { next(e); }
+});
+
+// ═══════════════════ PEDIDO COMO UNIDADE (04/12/26) ═══════════════════
+// O médico vê UM cartão por pedido: quantos exames voltaram e, em cada um, o resultado.
+// O resultado de um item é o primeiro valor daquele exame que o paciente enviou DEPOIS do pedido
+// (e colhido depois dele) — exame antigo enviado mais tarde não "responde" o pedido.
+const DAY_BEFORE = 86_400_000;
+type OrderItem = { name: string; canonical: string; status: 'done' | 'manual' | 'pending'; result: any | null };
+
+export async function buildOrders(doctorId: string, patientId: string) {
+  const docs = await prisma.doctorDocument.findMany({
+    where: { doctorId, patientId, kind: 'exam-order' }, orderBy: { createdAt: 'desc' }, take: 30, select: DOC_SELECT,
+  });
+  if (!docs.length) return [];
+  const oldest = docs[docs.length - 1].createdAt;
+  const perDoc = docs.map((d) => ({ d, exams: sanitizeExamList((d.payload as any)?.exams).map((name) => ({ name, canonical: canonicalName(name) })) }));
+  const canon = Array.from(new Set(perDoc.flatMap((x) => x.exams.map((e) => e.canonical)).filter(Boolean)));
+  const results = canon.length ? await prisma.examItem.findMany({
+    where: { nameCanonical: { in: canon }, exam: { patientId, createdAt: { gte: oldest } } },
+    select: {
+      nameCanonical: true, valueNumeric: true, valueText: true, unit: true, refLow: true, refHigh: true, refText: true, flag: true, isAbnormal: true, examId: true,
+      exam: { select: { createdAt: true, performedAt: true, title: true } },
+    },
+    orderBy: { exam: { createdAt: 'asc' } },
+    take: 2000,
+  }) : [];
+  let dueByOrder = new Map<string, Date>();
+  try {
+    const cl = await prisma.collectionChecklistItem.findMany({ where: { patientId, orderId: { in: docs.map((d) => d.id) } }, select: { orderId: true, dueAt: true } });
+    dueByOrder = new Map(cl.map((c) => [c.orderId as string, c.dueAt]));
+  } catch { /* coluna ainda não migrada: segue sem o prazo do plano */ }
+
+  const now = Date.now();
+  return perDoc.map(({ d, exams }) => {
+    const p = (d.payload ?? {}) as any;
+    const received = new Set<string>(Array.isArray(p.received) ? p.received.map(String) : []);
+    const since = d.createdAt.getTime();
+    const items: OrderItem[] = exams.map((e) => {
+      const hit = results.find((r) => r.nameCanonical === e.canonical
+        && r.exam.createdAt.getTime() >= since
+        && (!r.exam.performedAt || r.exam.performedAt.getTime() >= since - DAY_BEFORE));
+      if (hit) {
+        return { ...e, status: 'done', result: {
+          examId: hit.examId, examTitle: hit.exam.title ?? null, at: hit.exam.performedAt ?? hit.exam.createdAt,
+          valueNumeric: hit.valueNumeric, valueText: hit.valueText, unit: hit.unit, refLow: hit.refLow, refHigh: hit.refHigh, refText: hit.refText,
+          flag: hit.flag, isAbnormal: hit.isAbnormal,
+        } };
+      }
+      return { ...e, status: received.has(e.canonical) ? 'manual' : 'pending', result: null };
+    });
+    const done = items.filter((i) => i.status !== 'pending').length;
+    const dueAt = (p.dueAt ? new Date(p.dueAt) : dueByOrder.get(d.id)) ?? null;
+    const state = done === items.length && items.length ? 'complete' : dueAt && dueAt.getTime() < now ? 'expired' : done > 0 ? 'partial' : 'waiting';
+    return { id: d.id, createdAt: d.createdAt, dueAt, indication: p.indication ?? '', planned: !!dueAt, items, done, total: items.length, abnormal: items.filter((i) => i.result?.isAbnormal).length, state };
+  });
+}
+
+router.get('/patients/:patientId/orders', requireDoctor, async (req: any, res, next) => {
+  try {
+    const patientId = String(req.params.patientId);
+    if (!(await requireExamsShare(req.doctorId, patientId))) { res.status(403).json({ error: 'Sem permissão.' }); return; }
+    res.json({ orders: await buildOrders(req.doctorId, patientId) });
+  } catch (e) {
+    if (missingTable(e)) { res.json({ orders: [] }); return; }
+    next(e);
+  }
+});
+
+// "Recebi em papel" / desfazer: o médico dá baixa num exame do pedido que não veio pelo app.
+router.put('/patients/:patientId/orders/:orderId/received', requireDoctor, async (req: any, res, next) => {
+  try {
+    const patientId = String(req.params.patientId);
+    if (!(await requireExamsShare(req.doctorId, patientId))) { res.status(403).json({ error: 'Sem permissão.' }); return; }
+    const doc = await prisma.doctorDocument.findFirst({ where: { id: String(req.params.orderId), doctorId: req.doctorId, patientId, kind: 'exam-order' }, select: DOC_SELECT });
+    if (!doc) { res.status(404).json({ error: 'Pedido não encontrado.' }); return; }
+    const p = (doc.payload ?? {}) as any;
+    const canonical = canonicalName(str(req.body?.exam, 120));
+    const inOrder = sanitizeExamList(p.exams).some((n) => canonicalName(n) === canonical);
+    if (!canonical || !inOrder) { res.status(400).json({ error: 'Esse exame não está no pedido.' }); return; }
+    const set = new Set<string>(Array.isArray(p.received) ? p.received.map(String) : []);
+    const on = req.body?.received !== false;
+    if (on) set.add(canonical); else set.delete(canonical);
+    await prisma.doctorDocument.update({ where: { id: doc.id }, data: { payload: { ...p, received: Array.from(set) } }, select: { id: true } });
+    // o plano do paciente acompanha a baixa (best-effort; some da lista de pendentes dele)
+    await prisma.collectionChecklistItem.updateMany({
+      where: { patientId, orderId: doc.id, analyteCanonical: canonical, status: on ? 'pending' : 'collected', ...(on ? {} : { collectedExamId: null }) },
+      data: on ? { status: 'collected', collectedAt: new Date() } : { status: 'pending', collectedAt: null },
+    }).catch(() => { /* coluna ainda não migrada */ });
+    const orders = await buildOrders(req.doctorId, patientId);
+    res.json({ order: orders.find((o) => o.id === doc.id) ?? null });
   } catch (e) { next(e); }
 });
 
