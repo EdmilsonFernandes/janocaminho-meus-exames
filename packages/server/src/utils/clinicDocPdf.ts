@@ -179,6 +179,11 @@ export function buildClinicDocPdf(input: ClinicPdfInput): Promise<Buffer> {
             if (doc.y > PAGE_H - 190) doc.addPage();
             doc.fillColor('#10302e').font('Helvetica-Bold').fontSize(9.5).text(b.via, M, doc.y + 6, { width: W, characterSpacing: 1, lineBreak: false });
             doc.y += 14;
+          } else if (idx > 0) {
+            // Itens sem via vêm depois dos grupos: uma divisória sutil para não parecerem do grupo de cima.
+            if (doc.y > PAGE_H - 190) doc.addPage();
+            doc.moveTo(M, doc.y + 5).lineTo(M + W, doc.y + 5).lineWidth(0.6).dash(1, { space: 2.5 }).strokeColor('#c3ccd3').stroke().undash();
+            doc.y += 13;
           }
           for (const it of b.rows) {
             idx += 1;

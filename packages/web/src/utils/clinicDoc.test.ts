@@ -179,7 +179,12 @@ describe('clinicDoc — receita por via e texto do WhatsApp', () => {
     expect(html).toContain('Tomar 1 ao dia.');
     // numeração corrida entre os grupos
     expect(html.match(/<div class="rxwrap"/g)).toHaveLength(1);
-    expect(html.match(/<ol class="rx">/g)).toHaveLength(3);
+    expect(html.match(/<ol class="rx( loose)?">/g)).toHaveLength(3);
+    // a lista sem via vem depois dos grupos: leva uma divisória para não parecer do grupo de cima
+    expect(html.match(/<ol class="rx loose">/g)).toHaveLength(1);
+    expect(html.indexOf('<ol class="rx loose">')).toBeGreaterThan(html.indexOf('USO SUBCUTÂNEO'));
+    // sem nenhum grupo com via não há divisória
+    expect(buildPrescriptionHtml({ doctor, patientName: 'P', date, items: [item('A'), item('B')] })).not.toContain('<ol class="rx loose">');
     expect(html).toContain('Receituário');
     expect(normalizeRoute('uso oral')).toBe('USO ORAL');
     expect(normalizeRoute('USO SUBCUTÂNEO')).toBe('USO SUBCUTÂNEO');

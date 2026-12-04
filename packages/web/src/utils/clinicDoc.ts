@@ -96,6 +96,7 @@ ol.exams li::before { content: counter(ex) '.'; position: absolute; left: 2px; t
 .via { font-size: 10pt; letter-spacing: .12em; text-transform: uppercase; color: #10302e; margin: 16px 0 0; font-weight: 700; break-after: avoid; }
 .via:first-child { margin-top: 0; }
 ol.rx { margin: 0; padding: 0; list-style: none; }
+ol.rx.loose { margin-top: 12px; padding-top: 8px; border-top: .75pt dotted #c3ccd3; }
 ol.rx li { counter-increment: rx; break-inside: avoid; padding: 9px 0; border-bottom: .75pt dotted #c3ccd3; }
 ol.rx li:last-child { border-bottom: 0; }
 ol.rx .line { display: flex; align-items: baseline; gap: 8px; font-weight: 600; }
@@ -252,7 +253,8 @@ export function buildPrescriptionHtml(o: PrescriptionInput): string {
   const plain = items.filter((i) => !i.via);
   const body = `<div class="rxwrap" style="margin-top:14px">`
     + groups.map((g) => `<div class="via">${escapeHtml(g.via)}</div><ol class="rx">${g.rows.map(line).join('')}</ol>`).join('')
-    + (plain.length ? `<ol class="rx">${plain.map(line).join('')}</ol>` : '')
+    // Item sem via depois de grupos com via leva uma divisória: não parece que pertence ao grupo de cima.
+    + (plain.length ? `<ol class="rx${groups.length ? ' loose' : ''}">${plain.map(line).join('')}</ol>` : '')
     + `</div>`
     + (o.notes?.trim() ? `<div class="note"><b>Orientações</b>${multiline(o.notes.trim())}</div>` : '');
   return sheet({ title: `Receita - ${o.patientName}`, heading: 'Receituário', body }, { letterhead: o.letterhead, doctor: o.doctor, patientName: o.patientName, date: o.date, convenio: o.convenio, signatureDataUrl: o.signatureDataUrl });
