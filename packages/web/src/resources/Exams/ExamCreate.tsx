@@ -30,6 +30,7 @@ import { notifyInsufficientCredits, bumpCredits } from '../../utils/credits-even
 import { Capacitor } from '@capacitor/core';
 import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import { RADIUS } from '../../theme';
+import { OrderLinkPicker, linkUploadedExam } from '../../components/orders/PatientOrders';
 
 const MAX_BYTES = 32 * 1024 * 1024; // 32 MB por arquivo (limite do Claude)
 const isNative = typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform();
@@ -71,7 +72,10 @@ async function uploadOne(file: File | Blob, filename: string, pid: string | null
       }
       // Agora o motivo está claro ("avisamos quando ficar pronto"): é a hora de pedir notificações.
       void askPushPermission();
-      return r.json();
+      const body = await r.json();
+      // Pedido médico escolhido na tela: o exame enviado fica ligado a ele (best-effort, não bloqueia o envio).
+      if (!body?.duplicate) linkUploadedExam(body?.id);
+      return body;
     } catch (e: any) {
       lastErr = e;
       if (e?.tooBig || e?.code === 'free_limit' || e?.code === 'no_credits_upload' || e?.code === 'first_exam_processing' || e?.authExpired) throw e;
@@ -200,6 +204,8 @@ const FilePreview = ({ file, onRemove }: { file: File; onRemove: () => void }) =
 
 export const ExamCreate = () => {
   const [pid] = useSelectedPatient();
+  // /exams/create?order=<id> (vindo de "Meus médicos"): o pedido já chega escolhido.
+  const orderParam = (() => { try { return new URLSearchParams(window.location.hash.split('?')[1] ?? window.location.search).get('order'); } catch { return null; } })();
   const planInfo = usePlanInfo(); // custos vivos (uploadRules) — fim do "enviar é grátis" hardcode
   const [files, setFiles] = useState<File[]>([]);
   const [title, setTitle] = useState('');
@@ -696,6 +702,7 @@ export const ExamCreate = () => {
         }}>
           <Box sx={{ height: 4, background: 'linear-gradient(90deg, #20b2aa, #178f89)' }} />
           <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
+            <OrderLinkPicker pid={pid} preselect={orderParam} />
             <Box component="form" onSubmit={submit} sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
               
               {/* Opções de Captura */}

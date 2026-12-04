@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { API_URL } from '../../../config';
+import { openBlobFile, printDocument } from '../../../utils/nativeDoc';
 import type { Letterhead, RxItem } from '../../../utils/clinicDoc';
 
 export interface OwnKit { id: string; name: string; exams: string[] }
@@ -8,6 +10,26 @@ export interface DocSettings { letterhead: Letterhead | null; examKits: OwnKit[]
 
 const EMPTY: DocSettings = { letterhead: null, examKits: [], rxTemplates: [] };
 export const newId = (): string => Math.random().toString(36).slice(2, 12);
+
+export type DocPdfBody = { kind: 'exam-order'; exams: readonly string[]; indication?: string; at?: string } | { kind: 'prescription'; items: readonly RxItem[]; notes?: string; at?: string };
+
+/**
+ * Saída do documento. No APP (sem impressão direta) pede o PDF ao servidor e abre a folha de
+ * compartilhamento — o médico imprime, salva ou manda pelo WhatsApp um PDF de verdade. No
+ * computador abre o diálogo de impressão com a folha HTML. Se o PDF falhar (sem conexão), cai na
+ * folha HTML, como antes.
+ */
+export async function outputDocument(opts: { title: string; html: string; token: string; patientId: string; pdf: DocPdfBody }): Promise<void> {
+  if (!Capacitor.isNativePlatform()) { await printDocument(opts.title, opts.html); return; }
+  try {
+    const r = await fetch(`${API_URL}/doctor/patients/${opts.patientId}/documents/pdf`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${opts.token}` }, body: JSON.stringify(opts.pdf),
+    });
+    if (!r.ok) throw new Error('pdf');
+    const slug = opts.title.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'documento';
+    await openBlobFile(await r.blob(), `${slug}.pdf`);
+  } catch { await printDocument(opts.title, opts.html); }
+}
 
 /** Timbrado, kits e modelos do médico. `save` manda só a parte que mudou (o servidor não mexe no resto). */
 export function useDocSettings(token: string, enabled = true) {

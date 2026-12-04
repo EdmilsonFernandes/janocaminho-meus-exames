@@ -64,6 +64,8 @@ COPY --from=builder /app/packages/server/prisma ./packages/server/prisma
 # app sobe normal e responde sem fonte — foi o que aconteceu de 28/09 a 30/11/26. Só `guidelines/`: os
 # cards de `sports/` são rascunho aguardando revisão médica e ficam fora até lá.
 COPY --from=builder /app/packages/server/knowledge/guidelines ./packages/server/knowledge/guidelines
+# Catálogo de medicamentos da receita do médico (CMED/ANVISA): também lido em tempo de execução.
+COPY --from=builder /app/packages/server/knowledge/medicines ./packages/server/knowledge/medicines
 COPY --from=builder /app/packages/server/node_modules/.prisma ./packages/server/node_modules/.prisma
 COPY --from=builder /app/packages/web/dist ./packages/web/dist
 EXPOSE 4001

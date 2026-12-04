@@ -5,7 +5,6 @@ import { Frame, FrameDescription, FrameHeader, FramePanel, FrameTitle } from '@/
 import { IconTile } from '@/components/reui/icon-tile';
 import { useReuiThemeSync } from '@/components/reui/use-reui-theme';
 import { API_URL } from '../../../config';
-import { printDocument } from '../../../utils/nativeDoc';
 import { buildExamOrderHtml, buildPrescriptionHtml, hasLetterhead, type DocDoctor, type RxItem } from '../../../utils/clinicDoc';
 import { groupSelection } from '../../../utils/examCatalog';
 import { ExamOrderBuilder } from './ExamOrderBuilder';
@@ -13,7 +12,7 @@ import { PrescriptionBuilder } from './PrescriptionBuilder';
 import { LetterheadSheet } from './Letterhead';
 import { ORDER_STATE, OrderProgress, OrderSheet, orderDay, type ExamOrder, type OrderItem } from './OrderSheet';
 import { Badge } from '@/components/reui/badge';
-import { useDocSettings } from './useDocSettings';
+import { outputDocument, useDocSettings } from './useDocSettings';
 
 type Issued = { id: string; kind: 'exam-order' | 'prescription'; payload: any; createdAt: string };
 export type DocKind = 'exam-order' | 'prescription';
@@ -92,7 +91,7 @@ export function ClinicDocsCard({ token, patientId, patientName, doctor, suggeste
   };
   const reprintOrder = (o: ExamOrder) => {
     const exams = o.items.map((i) => i.name);
-    void printDocument(`Pedido de exames - ${patientName}`, buildExamOrderHtml({ letterhead: settings.letterhead, doctor: docDoctor, patientName, date: new Date(o.createdAt), exams, groups: exams.length > 12 ? groupSelection(exams) : undefined, indication: o.indication }));
+    void outputDocument({ title: `Pedido de exames - ${patientName}`, token, patientId, pdf: { kind: 'exam-order', exams, indication: o.indication, at: o.createdAt }, html: buildExamOrderHtml({ letterhead: settings.letterhead, doctor: docDoctor, patientName, date: new Date(o.createdAt), exams, groups: exams.length > 12 ? groupSelection(exams) : undefined, indication: o.indication }) });
   };
   // Pedidos de exame aparecem como PEDIDO (com progresso); a lista "emitidos" fica só com as receitas.
   const rxIssued = issued.filter((d) => d.kind !== 'exam-order');
@@ -107,9 +106,9 @@ export function ClinicDocsCard({ token, patientId, patientName, doctor, suggeste
     const date = new Date(d.createdAt);
     if (d.kind === 'exam-order') {
       const exams: string[] = d.payload?.exams ?? [];
-      void printDocument(`Pedido de exames - ${patientName}`, buildExamOrderHtml({ letterhead: settings.letterhead, doctor: docDoctor, patientName, date, exams, groups: exams.length > 12 ? groupSelection(exams) : undefined, indication: d.payload?.indication }));
+      void outputDocument({ title: `Pedido de exames - ${patientName}`, token, patientId, pdf: { kind: 'exam-order', exams, indication: d.payload?.indication, at: d.createdAt }, html: buildExamOrderHtml({ letterhead: settings.letterhead, doctor: docDoctor, patientName, date, exams, groups: exams.length > 12 ? groupSelection(exams) : undefined, indication: d.payload?.indication }) });
     } else {
-      void printDocument(`Receita - ${patientName}`, buildPrescriptionHtml({ letterhead: settings.letterhead, doctor: docDoctor, patientName, date, items: d.payload?.items ?? [], notes: d.payload?.notes }));
+      void outputDocument({ title: `Receita - ${patientName}`, token, patientId, pdf: { kind: 'prescription', items: d.payload?.items ?? [], notes: d.payload?.notes, at: d.createdAt }, html: buildPrescriptionHtml({ letterhead: settings.letterhead, doctor: docDoctor, patientName, date, items: d.payload?.items ?? [], notes: d.payload?.notes }) });
     }
   };
   const reuse = (d: Issued) => {

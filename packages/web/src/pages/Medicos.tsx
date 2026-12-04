@@ -6,6 +6,7 @@ import { API_URL, token, doctorPhotoUrl } from '../config';
 import { bumpCredits } from '../utils/credits-events';
 import { confirmDialog } from '../components/ConfirmDialog';
 import { useSelectedPatient } from '../patient-context';
+import { PatientOrdersCard } from '../components/orders/PatientOrders';
 import DeleteIcon from '@mui/icons-material/DeleteOutline';
 import BlockIcon from '@mui/icons-material/Block';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
@@ -606,6 +607,9 @@ export const MedicosPage = () => {
           </button>
         </FrameFooter>
       </Frame>
+
+      {/* Pedidos de exames feitos pelos médicos (04/12/26): o que foi pedido, o que já voltou, enviar resultado. */}
+      <PatientOrdersCard pid={pid} />
 
       {/* Loading */}
       {loading && <ListSkeleton count={4} />}

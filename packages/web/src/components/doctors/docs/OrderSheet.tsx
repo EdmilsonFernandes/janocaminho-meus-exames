@@ -6,7 +6,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Badge } from '@/components/reui/badge';
 
 export type OrderResult = { examId: string; examTitle: string | null; at: string; valueNumeric: number | null; valueText: string | null; unit: string | null; refLow: number | null; refHigh: number | null; refText: string | null; flag: string | null; isAbnormal: boolean };
-export type OrderItem = { name: string; canonical: string; status: 'done' | 'manual' | 'pending'; result: OrderResult | null };
+export type OrderItem = { name: string; canonical: string; status: 'done' | 'manual' | 'pending'; by?: 'doctor' | 'patient'; result: OrderResult | null };
 export type ExamOrder = { id: string; createdAt: string; dueAt: string | null; indication: string; planned: boolean; items: OrderItem[]; done: number; total: number; abnormal: number; state: 'waiting' | 'partial' | 'complete' | 'expired' };
 
 export const ORDER_STATE: Record<ExamOrder['state'], { label: string; variant: 'success-light' | 'primary-light' | 'warning-light' | 'outline' }> = {
@@ -102,14 +102,14 @@ export function OrderSheet({ order, patientName, onOpenChange, onReceived, onRep
                             <span className="text-xs text-muted-foreground">{[refOf(r), `resultado de ${orderDay(r.at)}`].filter(Boolean).join(' · ')}</span>
                           </>
                         ) : it.status === 'manual' ? (
-                          <span className="text-xs text-muted-foreground">Baixa manual: resultado recebido fora do app.</span>
+                          <span className="text-xs text-muted-foreground">{it.by === 'patient' ? 'O paciente informou que fez; o laudo não veio pelo app.' : 'Baixa manual: resultado recebido fora do app.'}</span>
                         ) : (
                           <span className="text-xs text-muted-foreground">Aguardando o paciente enviar o resultado.</span>
                         )}
                       </div>
                       {it.status === 'pending' ? (
                         <Button variant="outline" className="h-11 shrink-0 px-3 text-xs" disabled={busy === it.canonical} onClick={() => void mark(it, true)}>Recebi em papel</Button>
-                      ) : it.status === 'manual' ? (
+                      ) : it.status === 'manual' && it.by !== 'patient' ? (
                         <Button variant="ghost" className="h-11 shrink-0 bg-transparent px-3 text-xs text-muted-foreground underline underline-offset-2" disabled={busy === it.canonical} onClick={() => void mark(it, false)}>Desfazer</Button>
                       ) : null}
                     </li>

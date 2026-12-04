@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, ArrowRight, Check, Plus, Printer, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Plus, Printer, TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ReuiTextarea } from '@/components/reui/form-controls';
 import { API_URL } from '../../../config';
-import { printDocument } from '../../../utils/nativeDoc';
 import { buildPrescriptionHtml, hasLetterhead, type DocDoctor, type RxItem } from '../../../utils/clinicDoc';
 import { A4Preview } from './A4Preview';
+import { RxItemEditor, type RxAux } from './RxItemEditor';
 import { DocSection, DocSheet, PickChip } from './DocSheet';
-import { newId, type DocSettings, type RxTemplate } from './useDocSettings';
+import { newId, outputDocument, type DocSettings, type RxTemplate } from './useDocSettings';
 
 const STEPS = ['Escrever', 'Revisar e imprimir'] as const;
 const BLANK: RxItem = { name: '', quantity: '', instructions: '' };
@@ -33,6 +33,7 @@ export function PrescriptionBuilder({ open, onOpenChange, token, patientId, pati
 }) {
   const [step, setStep] = useState(0);
   const [items, setItems] = useState<RxItem[]>([{ ...BLANK }]);
+  const [aux, setAux] = useState<RxAux[]>([]); // estado de tela por item (toques do modo de usar, tarja)
   const [notes, setNotes] = useState('');
   const [tplName, setTplName] = useState('');
   const [tplMsg, setTplMsg] = useState('');
@@ -41,7 +42,7 @@ export function PrescriptionBuilder({ open, onOpenChange, token, patientId, pati
   useEffect(() => {
     if (!open) return;
     setStep(0); setItems(initial?.items.length ? initial.items.map((i) => ({ ...i })) : [{ ...BLANK }]); setNotes(initial?.notes ?? '');
-    setTplName(''); setTplMsg(''); setStatus('idle'); setPendingTpl(null);
+    setTplName(''); setTplMsg(''); setStatus('idle'); setPendingTpl(null); setAux([]);
   }, [open, initial]);
 
   const filled = useMemo(() => items.filter((i) => i.name.trim().length >= 2), [items]);
@@ -50,10 +51,10 @@ export function PrescriptionBuilder({ open, onOpenChange, token, patientId, pati
   const set = (i: number, patch: Partial<RxItem>) => setItems((xs) => xs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const dirty = n > 0 || notes.trim().length > 0;
   const [pendingTpl, setPendingTpl] = useState<RxTemplate | null>(null);
-  const applyTpl = (t: RxTemplate) => { setItems(t.items.map((i) => ({ ...i }))); setNotes(t.notes ?? ''); setPendingTpl(null); };
+  const applyTpl = (t: RxTemplate) => { setItems(t.items.map((i) => ({ ...i }))); setAux([]); setNotes(t.notes ?? ''); setPendingTpl(null); };
 
   const issue = async () => {
-    void printDocument(`Receita - ${patientName}`, html);
+    void outputDocument({ title: `Receita - ${patientName}`, html, token, patientId, pdf: { kind: 'prescription', items: filled, notes } });
     setStatus('saving');
     try {
       const r = await fetch(`${API_URL}/doctor/patients/${patientId}/documents`, {
@@ -81,7 +82,7 @@ export function PrescriptionBuilder({ open, onOpenChange, token, patientId, pati
         <span>{status === 'done' ? 'Receita registrada no histórico deste paciente.' : 'A receita foi para a impressão, mas não ficou registrada no histórico (sem conexão). Você pode tentar de novo.'}</span>
       </p>
       <div className="flex gap-2">
-        <Button variant="outline" className="h-12 flex-1 text-base" onClick={() => void printDocument(`Receita - ${patientName}`, html)}><Printer aria-hidden="true" />Imprimir de novo</Button>
+        <Button variant="outline" className="h-12 flex-1 text-base" onClick={() => void outputDocument({ title: `Receita - ${patientName}`, html, token, patientId, pdf: { kind: 'prescription', items: filled, notes } })}><Printer aria-hidden="true" />Imprimir de novo</Button>
         {status === 'unsaved'
           ? <Button className="h-12 flex-1 text-base" onClick={() => void issue()}>Tentar registrar</Button>
           : <Button className="h-12 flex-1 text-base" onClick={() => onOpenChange(false)}>Concluir</Button>}
@@ -124,18 +125,12 @@ export function PrescriptionBuilder({ open, onOpenChange, token, patientId, pati
             ) : null}
           </DocSection>
 
-          <DocSection title="Itens da receita" hint="Nome com apresentação, quantidade e modo de usar, como você escreveria no papel.">
+          <DocSection title="Itens da receita" hint="Digite 3 letras do medicamento e escolha; depois toque em dose, frequência e duração. Tudo pode ser editado.">
             <div className="flex flex-col gap-3">
               {items.map((it, i) => (
-                <div key={i} className="flex flex-col gap-2 rounded-xl border border-solid border-border bg-card p-3">
-                  <div className="flex items-center gap-2">
-                    <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary tabular-nums">{i + 1}</span>
-                    <Input value={it.name} onChange={(e) => set(i, { name: e.target.value.slice(0, 160) })} placeholder="Nome e apresentação" aria-label={`Item ${i + 1}: nome e apresentação`} className="h-11 flex-1 text-base" />
-                    {items.length > 1 ? <Button variant="ghost" size="icon" className="size-11 shrink-0 text-muted-foreground" aria-label={`Remover item ${i + 1}`} onClick={() => setItems((xs) => xs.filter((_, j) => j !== i))}><Trash2 aria-hidden="true" /></Button> : null}
-                  </div>
-                  <Input value={it.quantity} onChange={(e) => set(i, { quantity: e.target.value.slice(0, 60) })} placeholder="Quantidade (ex.: 1 caixa)" aria-label={`Item ${i + 1}: quantidade`} className="h-11 text-base" />
-                  <ReuiTextarea value={it.instructions} onChange={(e) => set(i, { instructions: e.target.value.slice(0, 400) })} placeholder="Modo de usar" aria-label={`Item ${i + 1}: modo de usar`} className="min-h-16 text-base" />
-                </div>
+                <RxItemEditor key={i} index={i} item={it} aux={aux[i] ?? {}} token={token} canRemove={items.length > 1}
+                  onChange={(patch) => set(i, patch)} onAux={(a) => setAux((xs) => { const next = [...xs]; next[i] = a; return next; })}
+                  onRemove={() => { setItems((xs) => xs.filter((_, j) => j !== i)); setAux((xs) => xs.filter((_, j) => j !== i)); }} />
               ))}
               <Button variant="outline" className="h-11 self-start px-4" disabled={items.length >= 30} onClick={() => setItems((xs) => [...xs, { ...BLANK }])}><Plus aria-hidden="true" />Adicionar item</Button>
             </div>

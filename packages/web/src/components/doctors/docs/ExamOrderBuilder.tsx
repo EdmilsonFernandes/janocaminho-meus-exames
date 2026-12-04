@@ -6,12 +6,11 @@ import { Input } from '@/components/ui/input';
 import { ReuiTextarea } from '@/components/reui/form-controls';
 import { Badge } from '@/components/reui/badge';
 import { API_URL } from '../../../config';
-import { printDocument } from '../../../utils/nativeDoc';
 import { buildExamOrderHtml, hasLetterhead, type DocDoctor } from '../../../utils/clinicDoc';
 import { BUILTIN_KITS, EXAM_GROUPS, addKit, examKey, groupSelection, inCatalog, kitFullySelected, removeKit, searchExams, toggleExam, catalogName } from '../../../utils/examCatalog';
 import { A4Preview } from './A4Preview';
 import { DocSection, DocSheet, PickChip } from './DocSheet';
-import { newId, type DocSettings } from './useDocSettings';
+import { newId, outputDocument, type DocSettings } from './useDocSettings';
 
 const DUE = [30, 60, 90, 180] as const;
 const STEPS = ['Escolher', 'Revisar e imprimir'] as const;
@@ -73,7 +72,7 @@ export function ExamOrderBuilder({ open, onOpenChange, token, patientId, patient
 
   const issue = async () => {
     // A janela de impressão abre AGORA (dentro do toque); o registro vai em seguida.
-    void printDocument(`Pedido de exames - ${patientName}`, html);
+    void outputDocument({ title: `Pedido de exames - ${patientName}`, html, token, patientId, pdf: { kind: 'exam-order', exams: selected, indication } });
     setStatus('saving');
     try {
       const r = await fetch(`${API_URL}/doctor/patients/${patientId}/documents`, {
@@ -105,7 +104,7 @@ export function ExamOrderBuilder({ open, onOpenChange, token, patientId, patient
           : 'O pedido foi para a impressão, mas não ficou registrado no histórico (sem conexão). Você pode tentar de novo.'}</span>
       </p>
       <div className="flex gap-2">
-        <Button variant="outline" className="h-12 flex-1 text-base" onClick={() => void printDocument(`Pedido de exames - ${patientName}`, html)}><Printer aria-hidden="true" />Imprimir de novo</Button>
+        <Button variant="outline" className="h-12 flex-1 text-base" onClick={() => void outputDocument({ title: `Pedido de exames - ${patientName}`, html, token, patientId, pdf: { kind: 'exam-order', exams: selected, indication } })}><Printer aria-hidden="true" />Imprimir de novo</Button>
         {status === 'unsaved'
           ? <Button className="h-12 flex-1 text-base" onClick={() => void issue()}>Tentar registrar</Button>
           : <Button className="h-12 flex-1 text-base" onClick={() => onOpenChange(false)}>Concluir</Button>}

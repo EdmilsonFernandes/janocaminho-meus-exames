@@ -1,0 +1,4 @@
+• Receita do médico: busca de medicamentos da lista da ANVISA, com concentração e forma prontas
+• Modo de usar por toques (dose, frequência, duração) e quantidade calculada
+• Pedido e receita saem em PDF de verdade no celular
+• Paciente: veja os exames que seus médicos pediram e envie o resultado já no pedido certo

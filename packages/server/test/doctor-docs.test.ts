@@ -185,4 +185,34 @@ describe('doctor-docs: rotas', () => {
     expect(await get()).toEqual([]);
     expect((await api().get('/api/doctor/orders/results')).status).toBe(401);
   });
+  itR('paciente: vê os pedidos com o nome do médico, liga um exame ao pedido e marca "já fiz"; outro usuário não acessa', async () => {
+    const order = await api().post(`/api/doctor/patients/${ctx.patient.id}/documents`).set(authHeader(doc.token)).send({ kind: 'exam-order', exams: ['TSH', 'Ultrassom de abdome total'] });
+    const orderId = order.body.document.id;
+    const mine = async () => (await api().get('/api/collection-checklist/orders').set(authHeader(ctx.token))).body.orders;
+
+    let o = (await mine())[0];
+    expect(o).toMatchObject({ id: orderId, total: 2, done: 0 });
+    expect(o.doctorName).toBeTruthy();
+
+    // exame colhido ANTES do pedido: só conta porque o paciente disse que é deste pedido
+    const exam = await createExam(ctx.patient.id, { performedAt: new Date(Date.now() - 40 * 86400000) });
+    await createItem(exam.id, { nameCanonical: 'TSH', valueNumeric: 2.1, unit: 'mUI/L' });
+    expect((await mine())[0].done).toBe(0);
+    expect((await api().put(`/api/collection-checklist/orders/${orderId}/link`).set(authHeader(ctx.token)).send({ examId: exam.id })).status).toBe(200);
+    expect((await mine())[0].done).toBe(1);
+    expect((await api().put(`/api/collection-checklist/orders/${orderId}/link`).set(authHeader(ctx.token)).send({ examId: 'nao-existe' })).status).toBe(400);
+
+    // "já fiz" no exame de imagem → o médico vê a baixa como informada pelo paciente
+    expect((await api().put(`/api/collection-checklist/orders/${orderId}/done`).set(authHeader(ctx.token)).send({ exam: 'Ultrassom de abdome total' })).status).toBe(200);
+    const seenByDoctor = (await api().get(`/api/doctor/patients/${ctx.patient.id}/orders`).set(authHeader(doc.token))).body.orders[0];
+    expect(seenByDoctor).toMatchObject({ done: 2, state: 'complete' });
+    expect(seenByDoctor.items.find((i: any) => i.name === 'Ultrassom de abdome total')).toMatchObject({ status: 'manual', by: 'patient' });
+
+    // outra conta não enxerga nem altera
+    const stranger = await createUser();
+    expect((await api().get('/api/collection-checklist/orders').set(authHeader(stranger.token))).body.orders).toEqual([]);
+    expect((await api().put(`/api/collection-checklist/orders/${orderId}/done`).set(authHeader(stranger.token)).send({ exam: 'TSH' })).status).toBe(404);
+    expect((await api().put(`/api/collection-checklist/orders/${orderId}/link`).set(authHeader(stranger.token)).send({ examId: exam.id })).status).toBe(404);
+    expect((await api().get('/api/collection-checklist/orders')).status).toBe(401);
+  });
 });
