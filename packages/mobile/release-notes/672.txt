@@ -1,0 +1,3 @@
+• Médico: ao entrar, o painel mostra quando voltou resultado de um pedido seu
+• O cartão diz quantos exames voltaram e quantos estão fora da faixa
+• Um toque abre a ficha do paciente já nos pedidos

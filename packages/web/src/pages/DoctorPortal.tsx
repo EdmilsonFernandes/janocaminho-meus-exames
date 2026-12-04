@@ -452,6 +452,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
   // Documentos (04/12/26): a barra de ações abre o montador direto; planTick recarrega o plano de coleta.
   const [docOpen, setDocOpen] = useState<{ kind: DocKind; tick: number }>({ kind: 'exam-order', tick: 0 });
   const [planTick, setPlanTick] = useState(0);
+  const [orderResults, setOrderResults] = useState<any[]>([]); // resultados de pedidos meus (cartão do "Para hoje")
   const [reqOpenId, setReqOpenId] = useState<string | null>(null); // drawer "Pedir exame" (id da teleconsulta de origem)
   const [telePatId, setTelePatId] = useState<string>('');
   const [teleFilter, setTeleFilter] = useState<'all' | 'today' | 'upcoming' | 'past'>('all');
@@ -606,6 +607,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
   };
   useEffect(() => {
     fetch(`${API_URL}/doctor/me`, { headers: h }).then((r) => r.json()).then((d) => setDoctor(d.doctor)).catch(() => {});
+    fetch(`${API_URL}/doctor/orders/results`, { headers: h }).then((r) => (r.ok ? r.json() : { items: [] })).then((d) => setOrderResults(d.items ?? [])).catch(() => {});
     loadPatients(); /* eslint-disable-next-line react-hooks/exhaustive-deps */
     fetch(`${API_URL}/doctor/me/plan`, { headers: h }).then((r) => r.json()).then(setPlanInfo).catch(() => {});
     fetch(`${API_URL}/doctor/invites`, { headers: h }).then((r) => r.json()).then((d) => setInvites(d.items ?? [])).catch(() => {});
@@ -1697,6 +1699,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
             onNewInvite={() => { setInvResult(null); setInviteOpen(true); }}
             onSetPatAlertOnly={setPatAlertOnly}
             teleconsultas={doctorTele}
+            orderResults={orderResults}
             seen={seen}
             onCancelTele={cancelTele}
             onEnterTele={handleEnterTele}

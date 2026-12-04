@@ -3,6 +3,7 @@ import { Box, Stack, Typography, Button, CardContent, Avatar, LinearProgress, Ch
 import GroupsIcon from '@mui/icons-material/Groups';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import QuestionAnswerIcon from '@mui/icons-material/QuestionAnswer';
+import AssignmentTurnedInOutlinedIcon from '@mui/icons-material/AssignmentTurnedInOutlined';
 import PersonAddAlt1Icon from '@mui/icons-material/PersonAddAlt1';
 import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import { AppCard } from '../../AppCard';
@@ -24,6 +25,7 @@ import { hasNewExam, pickToday, queueWeight, type SeenMap, type TodayKind } from
 const TODAY_TONE: Record<TodayKind, { label: string; light: string; dark: string; icon: ReactNode }> = {
   consulta: { label: 'Consulta', light: '#0e7490', dark: '#67e8f9', icon: <VideocamIcon /> },
   'exame-novo': { label: 'Exame novo', light: '#0f766e', dark: '#5eead4', icon: <FiberNewRoundedIcon /> },
+  pedido: { label: 'Seu pedido', light: '#0f766e', dark: '#5eead4', icon: <AssignmentTurnedInOutlinedIcon /> },
   pergunta: { label: 'Pergunta', light: '#b45309', dark: '#fbbf24', icon: <QuestionAnswerIcon /> },
   alteracao: { label: 'Fora da faixa', light: '#b91c1c', dark: '#fca5a5', icon: <WarningAmberIcon /> },
 };
@@ -34,6 +36,8 @@ interface PortalOverviewProps {
   teleconsultas?: any[];
   /** paciente → quando o médico abriu a ficha pela última vez (para o que é NOVO). */
   seen?: SeenMap;
+  /** Por paciente: pedido de exames deste médico com resultado já enviado (GET /doctor/orders/results). */
+  orderResults?: Array<{ patientId: string; orderId?: string; done: number; total: number; abnormal?: number; lastResultAt: string }>;
   doctorName?: string;
   planInfo?: any;
   onStartCheckout?: (method: 'pix' | 'card') => void;
@@ -57,6 +61,7 @@ interface PortalOverviewProps {
  * Globais sem paciente (máx. 2): Panorama da Carteira + Ações do consultório (Pro embutido).
  */
 export const PortalOverview = ({
+  orderResults,
   patients,
   invites,
   teleconsultas,
@@ -149,6 +154,7 @@ export const PortalOverview = ({
       if (!cur || dueTs(tc) < dueTs(cur)) teleMap.set(pid, tc);
     }
 
+    const orderMap = new Map((orderResults ?? []).map((o) => [o.patientId, o]));
     const list = patients.map((p) => {
       const pid = p.patient?.id;
       const tele = pid ? teleMap.get(pid) ?? null : null;
@@ -163,11 +169,13 @@ export const PortalOverview = ({
       // 03/12/26: peso em utils/doctorToday (testado). Antes o alerta era permanente e ficava acima
       // até da consulta de hoje — o crônico nunca saía do topo. Agora: hoje → novo → pergunta →
       // alteração ainda não vista → consulta futura → alteração já vista → renovar.
-      const priorityWeight = queueWeight({ ...p, teleToday, hasTele, hasAlert, isStale }, seen);
+      const orderResult = pid ? orderMap.get(pid) ?? null : null;
+      const priorityWeight = queueWeight({ ...p, teleToday, hasTele, hasAlert, isStale, orderResult }, seen);
       const isNew = hasNewExam(p, seen);
 
       return {
         ...p,
+        orderResult,
         tele,
         teleToday,
         hasTele,
@@ -204,7 +212,7 @@ export const PortalOverview = ({
     }
 
     return list.sort((a, b) => b.priorityWeight - a.priorityWeight);
-  }, [patients, teleconsultas, seen]);
+  }, [patients, teleconsultas, seen, orderResults]);
 
   // PARA HOJE: até 3 cartões, um por paciente, pelo motivo mais forte (consulta, exame novo, pergunta).
   const todayCards = useMemo(() => pickToday(unifiedList, seen), [unifiedList, seen]);
@@ -405,7 +413,7 @@ export const PortalOverview = ({
                   role="button"
                   tabIndex={0}
                   aria-label={`${tone.label}: ${c.title}. ${c.reason}`}
-                  {...a11yClick(() => { if (c.kind === 'consulta' && onEnterTele && c.patient.tele && isTeleLiveNow(c.patient.tele.dueDate)) onEnterTele(c.patient.tele, c.patient.patient?.fullName); else onOpenPatient(c.patient); })}
+                  {...a11yClick(() => { if (c.kind === 'consulta' && onEnterTele && c.patient.tele && isTeleLiveNow(c.patient.tele.dueDate)) onEnterTele(c.patient.tele, c.patient.patient?.fullName); else onOpenPatient(c.patient, c.kind === 'pedido' ? 'notes' : undefined); })}
                   sx={{
                     ...focusRingSx, cursor: 'pointer', borderRadius: '16px', border: '1px solid', p: 1.5, minHeight: 76, display: 'flex', alignItems: 'center', gap: 1.5,
                     borderColor: (th) => (th.palette.mode === 'dark' ? `${tone.color}55` : `${tone.color}44`),

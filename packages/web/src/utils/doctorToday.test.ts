@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hasNewExam, pickToday, queueWeight, type QueuePatient, type SeenMap } from './doctorToday';
+import { hasNewExam, hasNewOrderResult, pickToday, queueWeight, type QueuePatient, type SeenMap } from './doctorToday';
 
 const NOW = Date.parse('2026-12-03T12:00:00Z');
 const D = 86_400_000;
@@ -16,6 +16,33 @@ describe('hasNewExam', () => {
     expect(hasNewExam(pt('a', { lastExamAt: iso(3) }), {}, NOW)).toBe(true);
     expect(hasNewExam(pt('a', { lastExamAt: iso(40) }), {}, NOW)).toBe(false);
     expect(hasNewExam(pt('a', { lastExamAt: null }), {}, NOW)).toBe(false);
+  });
+});
+
+describe('resultado de pedido do médico', () => {
+  const withOrder = (daysAgo: number, over: Partial<NonNullable<QueuePatient['orderResult']>> = {}) => pt('a', { lastExamAt: iso(daysAgo), orderResult: { done: 5, total: 7, abnormal: 2, lastResultAt: iso(daysAgo), ...over } });
+  it('é novidade quando chegou depois da última abertura (ou nas últimas 2 semanas, sem "visto em")', () => {
+    expect(hasNewOrderResult(withOrder(2), { a: iso(5) }, NOW)).toBe(true);
+    expect(hasNewOrderResult(withOrder(9), { a: iso(5) }, NOW)).toBe(false);
+    expect(hasNewOrderResult(withOrder(3), {}, NOW)).toBe(true);
+    expect(hasNewOrderResult(withOrder(40), {}, NOW)).toBe(false);
+    expect(hasNewOrderResult(withOrder(2, { done: 0 }), {}, NOW)).toBe(false);
+    expect(hasNewOrderResult(pt('a'), {}, NOW)).toBe(false);
+  });
+  it('vira cartão próprio no "Para hoje", na frente do exame novo comum e atrás da consulta de hoje', () => {
+    const cards = pickToday([pt('b', { lastExamAt: iso(1) }), withOrder(2), pt('c', { teleToday: true, tele: { dueDate: new Date(NOW).toISOString() } })], {}, NOW);
+    expect(cards.map((c) => c.kind)).toEqual(['consulta', 'pedido', 'exame-novo']);
+    expect(cards[1].title).toBe('Resultado do seu pedido: Paciente a');
+    expect(cards[1].reason).toContain('Voltaram 5 de 7 exames');
+    expect(cards[1].reason).toContain('2 fora da faixa');
+  });
+  it('paciente com consulta hoje: o cartão da consulta avisa que voltou resultado do pedido', () => {
+    const c = pickToday([{ ...withOrder(1), teleToday: true, tele: { dueDate: new Date(NOW).toISOString() } }], {}, NOW)[0];
+    expect(c.kind).toBe('consulta');
+    expect(c.reason).toContain('voltou resultado do seu pedido');
+  });
+  it('pedido completo diz que voltaram todos', () => {
+    expect(pickToday([withOrder(1, { done: 7, abnormal: 0 })], {}, NOW)[0].reason).toMatch(/^Voltaram os 7 exames/);
   });
 });
 

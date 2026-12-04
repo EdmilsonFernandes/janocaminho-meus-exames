@@ -23,10 +23,12 @@ export interface QueuePatient {
   hasTele?: boolean;
   isStale?: boolean;
   tele?: { dueDate?: string } | null;
+  /** Pedido de exames DESTE médico com resultado já enviado pelo paciente (GET /doctor/orders/results). */
+  orderResult?: { orderId?: string; done: number; total: number; abnormal?: number; lastResultAt: string } | null;
 }
 
 export type SeenMap = Record<string, string>; // patientId → ISO da última abertura
-export type TodayKind = 'consulta' | 'exame-novo' | 'pergunta' | 'alteracao';
+export type TodayKind = 'consulta' | 'pedido' | 'exame-novo' | 'pergunta' | 'alteracao';
 export interface TodayCard<P extends QueuePatient = QueuePatient> { kind: TodayKind; patient: P; title: string; reason: string }
 
 export const TODAY_MAX = 3;
@@ -56,6 +58,16 @@ export function hasNewExam(p: QueuePatient, seen: SeenMap, now = Date.now()): bo
   return now - last <= NEW_WINDOW_FIRST_MS;
 }
 
+/** Chegou resultado de um pedido deste médico que ele ainda não viu? (mesma regra do exame novo) */
+export function hasNewOrderResult(p: QueuePatient, seen: SeenMap, now = Date.now()): boolean {
+  const at = p.orderResult?.lastResultAt ? Date.parse(p.orderResult.lastResultAt) : NaN;
+  if (!Number.isFinite(at) || !p.orderResult || p.orderResult.done <= 0) return false;
+  const pid = p.patient?.id;
+  const seenAt = pid && seen[pid] ? Date.parse(seen[pid]) : NaN;
+  if (Number.isFinite(seenAt)) return at > seenAt;
+  return now - at <= NEW_WINDOW_FIRST_MS;
+}
+
 /** O médico já abriu a ficha deste paciente neste aparelho? */
 export const wasSeen = (p: QueuePatient, seen: SeenMap): boolean => !!(p.patient?.id && seen[p.patient.id]);
 
@@ -67,6 +79,7 @@ export function queueWeight(p: QueuePatient, seen: SeenMap, now = Date.now()): n
   let w = 0;
   const fresh = hasNewExam(p, seen, now);
   if (p.teleToday) w += 2000;
+  if (hasNewOrderResult(p, seen, now)) w += 1500;
   if (fresh) w += 1200 + (p.hasAlert ? 200 : 0);
   if ((p.openQuestions ?? 0) > 0) w += 700 + Math.min((p.openQuestions ?? 0) * 20, 100);
   if (p.hasAlert) w += wasSeen(p, seen) && !fresh ? 250 : 600 + (p.maxPriority === 'importante' ? 300 : p.maxPriority === 'moderada' ? 150 : 50);
@@ -92,7 +105,12 @@ export function pickToday<P extends QueuePatient>(list: P[], seen: SeenMap, now 
     const name = first(p.patient.fullName);
     const q = p.openQuestions ?? 0;
     if (p.teleToday) {
-      cards.push({ kind: 'consulta', patient: p, w: 4000, title: `Consulta hoje às ${hm(p.tele?.dueDate)}`, reason: `${name}${hasNewExam(p, seen, now) ? ' · trouxe exame novo' : q > 0 ? ` · ${q} ${q === 1 ? 'pergunta' : 'perguntas'}` : ''}` });
+      cards.push({ kind: 'consulta', patient: p, w: 4000, title: `Consulta hoje às ${hm(p.tele?.dueDate)}`, reason: `${name}${hasNewOrderResult(p, seen, now) ? ' · voltou resultado do seu pedido' : hasNewExam(p, seen, now) ? ' · trouxe exame novo' : q > 0 ? ` · ${q} ${q === 1 ? 'pergunta' : 'perguntas'}` : ''}` });
+    } else if (hasNewOrderResult(p, seen, now)) {
+      // Resultado de um pedido DELE: mais específico que "exame novo" — diz o que voltou do que ele pediu.
+      const o = p.orderResult!;
+      const out = o.abnormal ?? 0;
+      cards.push({ kind: 'pedido', patient: p, w: 3400 + (out > 0 ? 300 : 0), title: `Resultado do seu pedido: ${name}`, reason: `${o.done === o.total ? `Voltaram os ${o.total} exames` : `Voltaram ${o.done} de ${o.total} exames`} · ${dm(o.lastResultAt, now)}${out > 0 ? ` · ${out} fora da faixa` : ''}` });
     } else if (hasNewExam(p, seen, now)) {
       cards.push({ kind: 'exame-novo', patient: p, w: 3000 + (p.hasAlert ? 300 : 0), title: `Exame novo de ${name}`, reason: `Chegou em ${dm(p.lastExamAt, now)}${p.hasAlert ? ' · tem valor fora da faixa' : ''}` });
     } else if (q > 0) {

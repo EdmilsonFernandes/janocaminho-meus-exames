@@ -209,26 +209,29 @@ router.post('/patients/:patientId/documents', requireDoctor, async (req: any, re
 const DAY_BEFORE = 86_400_000;
 type OrderItem = { name: string; canonical: string; status: 'done' | 'manual' | 'pending'; result: any | null };
 
-export async function buildOrders(doctorId: string, patientId: string) {
+/** Pedidos de UM paciente (ficha) ou, sem `patientId`, de toda a carteira nos últimos 180 dias (painel). */
+export async function buildOrders(doctorId: string, patientId?: string) {
   const docs = await prisma.doctorDocument.findMany({
-    where: { doctorId, patientId, kind: 'exam-order' }, orderBy: { createdAt: 'desc' }, take: 30, select: DOC_SELECT,
+    where: { doctorId, kind: 'exam-order', ...(patientId ? { patientId } : { createdAt: { gte: new Date(Date.now() - 180 * MS_DAY) } }) },
+    orderBy: { createdAt: 'desc' }, take: patientId ? 30 : 200, select: { ...DOC_SELECT, patientId: true },
   });
   if (!docs.length) return [];
+  const pids = Array.from(new Set(docs.map((d) => d.patientId)));
   const oldest = docs[docs.length - 1].createdAt;
   const perDoc = docs.map((d) => ({ d, exams: sanitizeExamList((d.payload as any)?.exams).map((name) => ({ name, canonical: canonicalName(name) })) }));
   const canon = Array.from(new Set(perDoc.flatMap((x) => x.exams.map((e) => e.canonical)).filter(Boolean)));
   const results = canon.length ? await prisma.examItem.findMany({
-    where: { nameCanonical: { in: canon }, exam: { patientId, createdAt: { gte: oldest } } },
+    where: { nameCanonical: { in: canon }, exam: { patientId: { in: pids }, createdAt: { gte: oldest } } },
     select: {
       nameCanonical: true, valueNumeric: true, valueText: true, unit: true, refLow: true, refHigh: true, refText: true, flag: true, isAbnormal: true, examId: true,
-      exam: { select: { createdAt: true, performedAt: true, title: true } },
+      exam: { select: { createdAt: true, performedAt: true, title: true, patientId: true } },
     },
     orderBy: { exam: { createdAt: 'asc' } },
-    take: 2000,
+    take: 4000,
   }) : [];
   let dueByOrder = new Map<string, Date>();
   try {
-    const cl = await prisma.collectionChecklistItem.findMany({ where: { patientId, orderId: { in: docs.map((d) => d.id) } }, select: { orderId: true, dueAt: true } });
+    const cl = await prisma.collectionChecklistItem.findMany({ where: { orderId: { in: docs.map((d) => d.id) } }, select: { orderId: true, dueAt: true } });
     dueByOrder = new Map(cl.map((c) => [c.orderId as string, c.dueAt]));
   } catch { /* coluna ainda não migrada: segue sem o prazo do plano */ }
 
@@ -238,12 +241,12 @@ export async function buildOrders(doctorId: string, patientId: string) {
     const received = new Set<string>(Array.isArray(p.received) ? p.received.map(String) : []);
     const since = d.createdAt.getTime();
     const items: OrderItem[] = exams.map((e) => {
-      const hit = results.find((r) => r.nameCanonical === e.canonical
+      const hit = results.find((r) => r.nameCanonical === e.canonical && r.exam.patientId === d.patientId
         && r.exam.createdAt.getTime() >= since
         && (!r.exam.performedAt || r.exam.performedAt.getTime() >= since - DAY_BEFORE));
       if (hit) {
         return { ...e, status: 'done', result: {
-          examId: hit.examId, examTitle: hit.exam.title ?? null, at: hit.exam.performedAt ?? hit.exam.createdAt,
+          examId: hit.examId, examTitle: hit.exam.title ?? null, at: hit.exam.performedAt ?? hit.exam.createdAt, arrivedAt: hit.exam.createdAt,
           valueNumeric: hit.valueNumeric, valueText: hit.valueText, unit: hit.unit, refLow: hit.refLow, refHigh: hit.refHigh, refText: hit.refText,
           flag: hit.flag, isAbnormal: hit.isAbnormal,
         } };
@@ -253,7 +256,9 @@ export async function buildOrders(doctorId: string, patientId: string) {
     const done = items.filter((i) => i.status !== 'pending').length;
     const dueAt = (p.dueAt ? new Date(p.dueAt) : dueByOrder.get(d.id)) ?? null;
     const state = done === items.length && items.length ? 'complete' : dueAt && dueAt.getTime() < now ? 'expired' : done > 0 ? 'partial' : 'waiting';
-    return { id: d.id, createdAt: d.createdAt, dueAt, indication: p.indication ?? '', planned: !!dueAt, items, done, total: items.length, abnormal: items.filter((i) => i.result?.isAbnormal).length, state };
+    const arrived = items.map((i) => (i.result ? new Date(i.result.arrivedAt).getTime() : 0));
+    const lastResultAt = Math.max(0, ...arrived) ? new Date(Math.max(...arrived)) : null;
+    return { id: d.id, patientId: d.patientId, lastResultAt, createdAt: d.createdAt, dueAt, indication: p.indication ?? '', planned: !!dueAt, items, done, total: items.length, abnormal: items.filter((i) => i.result?.isAbnormal).length, state };
   });
 }
 
@@ -264,6 +269,31 @@ router.get('/patients/:patientId/orders', requireDoctor, async (req: any, res, n
     res.json({ orders: await buildOrders(req.doctorId, patientId) });
   } catch (e) {
     if (missingTable(e)) { res.json({ orders: [] }); return; }
+    next(e);
+  }
+});
+
+// PAINEL: por paciente, o pedido mais recente que JÁ TEM resultado enviado — o "Para hoje" do
+// médico mostra "resultado do seu pedido" sem ele precisar abrir ficha por ficha. Só pacientes com
+// compartilhamento ATIVO de exames (acesso revogado não vaza resultado pelo painel).
+router.get('/orders/results', requireDoctor, async (req: any, res, next) => {
+  try {
+    const shares = await prisma.doctorShare.findMany({
+      where: { doctorId: req.doctorId, active: true, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
+      select: { patientId: true, scopes: true },
+    });
+    const allowed = new Set(shares.filter((s) => s.scopes.includes('exams')).map((s) => s.patientId));
+    const orders = (await buildOrders(req.doctorId)).filter((o) => allowed.has(o.patientId) && o.lastResultAt);
+    const byPatient = new Map<string, any>();
+    for (const o of orders) {
+      const cur = byPatient.get(o.patientId);
+      if (!cur || o.lastResultAt!.getTime() > new Date(cur.lastResultAt).getTime()) {
+        byPatient.set(o.patientId, { patientId: o.patientId, orderId: o.id, orderedAt: o.createdAt, done: o.done, total: o.total, abnormal: o.abnormal, lastResultAt: o.lastResultAt });
+      }
+    }
+    res.json({ items: Array.from(byPatient.values()) });
+  } catch (e) {
+    if (missingTable(e)) { res.json({ items: [] }); return; }
     next(e);
   }
 });

@@ -170,4 +170,19 @@ describe('doctor-docs: rotas', () => {
     expect((await api().get(`/api/doctor/patients/${ctx.patient.id}/orders`).set(authHeader(other.token))).body.orders).toEqual([]);
     expect((await api().put(`/api/doctor/patients/${ctx.patient.id}/orders/${orderId}/received`).set(authHeader(other.token)).send({ exam: 'TSH' })).status).toBe(404);
   });
+  itR('painel: resultado de pedido aparece por paciente; sem resultado ou com acesso revogado, não aparece', async () => {
+    await api().post(`/api/doctor/patients/${ctx.patient.id}/documents`).set(authHeader(doc.token)).send({ kind: 'exam-order', exams: ['TSH', 'Ferritina'] });
+    const get = async () => (await api().get('/api/doctor/orders/results').set(authHeader(doc.token))).body.items;
+    expect(await get()).toEqual([]); // pedido sem resultado ainda
+
+    await createItem((await createExam(ctx.patient.id, { performedAt: new Date() })).id, { nameCanonical: 'TSH', valueNumeric: 9.1, unit: 'mUI/L', isAbnormal: true, flag: 'HIGH' });
+    const items = await get();
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ patientId: ctx.patient.id, done: 1, total: 2, abnormal: 1 });
+    expect(items[0].lastResultAt).toBeTruthy();
+
+    await prisma.doctorShare.updateMany({ where: { doctorId: doc.doctor.id, patientId: ctx.patient.id }, data: { active: false } });
+    expect(await get()).toEqual([]);
+    expect((await api().get('/api/doctor/orders/results')).status).toBe(401);
+  });
 });
