@@ -1,0 +1,3 @@
+• Entrada com biometria de cara nova: sensor de digital grande no centro da tela
+• Saudação pelo seu nome ao voltar ao app
+• Entrar com e-mail e senha continua a um toque

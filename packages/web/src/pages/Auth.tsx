@@ -1,4 +1,4 @@
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, useEffect, useMemo, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useLogin, useNotify, useTranslate } from 'react-admin';
 
@@ -14,7 +14,7 @@ export const postLoginGo = (): string | null => {
   } catch { return null; }
 };
 import { GoogleLogin } from '@react-oauth/google';
-import { Box, Typography, Button, Link, CircularProgress, Stack, TextField, InputAdornment, IconButton, Checkbox, FormControlLabel, Accordion, AccordionSummary, AccordionDetails } from '@mui/material';
+import { Box, ButtonBase, Typography, Button, Link, CircularProgress, Stack, TextField, InputAdornment, IconButton, Checkbox, FormControlLabel, Accordion, AccordionSummary, AccordionDetails } from '@mui/material';
 import { keyframes } from '@mui/material/styles';
 import { DrExame } from '../components/DrExame';
 import { MascotPulse } from '../components/MascotPulse';
@@ -259,6 +259,12 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
   // Quick-login só aparece se a aba atual bate com o role matriculado (paciente ≠ médico)
   const enrolledRole = BiometricService.getEnrolledRole();
   const bioReady = BiometricService.isSupported() && BiometricService.hasEnrollment() && enrolledRole === (role === 'medico' ? 'doctor' : 'patient');
+
+  /** Primeiro nome de quem entrou por último neste aparelho (só para a saudação da biometria). */
+  const bioFirstName = useMemo(() => {
+    if (role === 'medico') return '';
+    try { return String(JSON.parse(localStorage.getItem('user') || 'null')?.name ?? '').trim().split(/\s+/)[0].slice(0, 24); } catch { return ''; }
+  }, [role]);
 
   const trackCaps = (e: React.KeyboardEvent) => { try { setCapsOn(!!e.getModifierState?.('CapsLock')); } catch { /* alguns WebView não expõem */ } };
 
@@ -519,11 +525,41 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
         {bioReady && !showForm ? (
           /* Caminho de zero-fricção (padrão app de banco): com biometria matriculada, ela É a
            * ação primária; o form de senha fica a um toque — não na frente do usuário. */
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-            <Button variant="contained" size="large" fullWidth startIcon={<I.Shield />} disabled={loading} onClick={bioLogin} sx={primaryBtnSx}>
-              {loading ? <CircularProgress size={22} color="inherit" /> : translate('auth.biometry_cta')}
-            </Button>
-            <Button type="button" variant="outlined" size="large" fullWidth startIcon={<I.Lock />} onClick={() => setShowForm(true)} sx={tokenBtnSx}>
+          <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', pt: 1.5, pb: 0.5 }}>
+            {/* Volta de quem já tem a digital cadastrada (04/12/26): o SENSOR é a tela — um alvo
+                redondo no centro, como em app de banco; a senha vira um caminho discreto. */}
+            <Typography component="h2" sx={{ fontFamily: '"Poppins",sans-serif', fontWeight: 700, fontSize: 20, letterSpacing: '-0.01em', color: 'text.primary', lineHeight: 1.25 }}>
+              {bioFirstName ? `Que bom te ver, ${bioFirstName}` : 'Que bom te ver de novo'}
+            </Typography>
+            <Typography sx={{ fontSize: 14, color: 'text.secondary', mt: 0.5, mb: 3 }}>
+              Sua conta está protegida neste aparelho.
+            </Typography>
+            <ButtonBase
+              onClick={bioLogin} disabled={loading} aria-label={translate('auth.biometry_cta')}
+              sx={{
+                position: 'relative', width: 104, height: 104, borderRadius: '50%', color: '#fff',
+                background: 'linear-gradient(145deg, #20b2aa 0%, #0f766e 100%)',
+                boxShadow: '0 0 0 8px rgba(32,178,170,.14), 0 12px 28px rgba(15,118,110,.32)',
+                transition: 'transform .15s ease-out',
+                '&:active': { transform: 'scale(.96)' },
+                '&.Mui-disabled': { opacity: 0.85 },
+                '&:focus-visible': { outline: '3px solid #0f766e', outlineOffset: 6 },
+                '&::after': {
+                  content: '""', position: 'absolute', inset: -8, borderRadius: '50%', border: '2px solid rgba(32,178,170,.55)',
+                  animation: 'bioPulse 2.2s ease-out infinite', pointerEvents: 'none',
+                },
+                '@keyframes bioPulse': { '0%': { transform: 'scale(1)', opacity: 0.9 }, '70%, 100%': { transform: 'scale(1.32)', opacity: 0 } },
+                '@media (prefers-reduced-motion: reduce)': { '&::after': { animation: 'none', opacity: 0 }, transition: 'none' },
+              }}
+            >
+              {loading ? <CircularProgress size={34} color="inherit" /> : <I.Fingerprint width={48} height={48} strokeWidth={1.6} />}
+            </ButtonBase>
+            <Typography sx={{ fontSize: 15, fontWeight: 600, color: 'text.primary', mt: 2.5 }} aria-live="polite">
+              {loading ? 'Confirmando…' : 'Toque para entrar com a biometria'}
+            </Typography>
+            <Typography sx={{ fontSize: 13, color: 'text.secondary', mt: 0.25 }}>Digital ou rosto, como no desbloqueio do celular.</Typography>
+            <Button type="button" variant="text" startIcon={<I.Lock />} onClick={() => setShowForm(true)}
+              sx={{ mt: 2.5, minHeight: 44, px: 2, borderRadius: '12px', textTransform: 'none', fontWeight: 600, fontSize: 14, color: LINK }}>
               {translate('auth.use_password')}
             </Button>
           </Box>
