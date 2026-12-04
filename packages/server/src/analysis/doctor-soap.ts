@@ -7,7 +7,7 @@
  */
 import { prisma } from '../prisma';
 import { getLlm, getModel } from '../llm';
-import { HEALTH_SYSTEM, diagnosticGuard } from './system';
+import { DOCTOR_SYSTEM } from './system';
 import { buildCurrentHealthSummary, formatSnapshotContext } from './health-state';
 import { latestRiskAssessment } from './risk-service';
 import { appendAiFooter } from '../utils/aiFooter';
@@ -55,12 +55,13 @@ export async function generateSoap(patientId: string): Promise<{ contentMd: stri
 
   const s = await getLlm().stream({
     model: getModel(), maxTokens: 2000,
-    system: HEALTH_SYSTEM + '\n\nVocê gera SOAP clínico para prontuário médico. Tom técnico, conciso, SEM diagnóstico definitivo. Devolva o Markdown DIRETAMENTE — NÃO envolva em bloco de código (três crases ```); escreva o conteúdo normalmente.',
+    system: DOCTOR_SYSTEM + '\n\nNesta tarefa você gera um SOAP para o prontuário. Use exatamente os quatro cabeçalhos pedidos (## S, ## O, ## A, ## P), com itens em lista curta; em O, um valor por linha, com o nome do exame em negrito.',
     messages: [{ role: 'user', content: userContent }] as any,
   });
   const response = await s.final();
   if (!response) throw new Error('SOAP: resposta vazia');
 
-  const contentMd = appendAiFooter(diagnosticGuard(response.text || '').text);
+  // Sem o aviso educativo do paciente (diagnosticGuard): o leitor é o médico. Fica só o carimbo da Res. CFM.
+  const contentMd = appendAiFooter((response.text || '').trim());
   return { contentMd, modelUsed: response.model || getModel() };
 }

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { prisma } from '../src/prisma';
 import { api, createUser, createExam, createItem, createDoctor, resetDb } from './helpers';
 
@@ -80,6 +80,65 @@ describe('Doctor: SOAP (POST /soap)', () => {
     const { patient } = await createUser();
     const { token } = await mkDoctor();
     const r = await api().post(`/api/doctor/patients/${patient.id}/soap`).set(authH(token));
+    expect(r.status).toBe(403);
+  });
+});
+
+// Rascunho reaproveitado (04/12/26): sem exame novo, o servidor devolve o SOAP salvo — não chama a
+// IA de novo nem gasta a cota do médico. Exame novo ou `force` geram de novo.
+describe('Doctor: SOAP reaproveitado quando nada mudou', () => {
+  beforeEach(async () => { await resetDb(); });
+
+  it('2ª chamada devolve o salvo (cached), sem chamar a IA e sem gastar cota; force e exame novo geram de novo', async () => {
+    const { generateSoap } = await import('../src/analysis/doctor-soap');
+    const spy = vi.mocked(generateSoap);
+    const { patientId, token } = await setupPatientWithDoctor();
+    const used = async () => (await api().get('/api/doctor/me/plan').set(authH(token))).body.freeUsed;
+
+    const before = spy.mock.calls.length;
+    const first = await api().post(`/api/doctor/patients/${patientId}/soap`).set(authH(token)).send({});
+    expect(first.status).toBe(201);
+    expect(first.body.cached).toBe(false);
+    expect(await used()).toBe(1);
+
+    const second = await api().post(`/api/doctor/patients/${patientId}/soap`).set(authH(token)).send({});
+    expect(second.status).toBe(200);
+    expect(second.body.cached).toBe(true);
+    expect(second.body.contentMd).toBe(first.body.contentMd);
+    expect(second.body.generatedAt).toBeTruthy();
+    expect(spy.mock.calls.length - before).toBe(1);
+    expect(await used()).toBe(1);
+
+    const forced = await api().post(`/api/doctor/patients/${patientId}/soap`).set(authH(token)).send({ force: true });
+    expect(forced.status).toBe(201);
+    expect(spy.mock.calls.length - before).toBe(2);
+    expect(await used()).toBe(2);
+
+    // chega um exame novo → o salvo deixa de valer
+    await new Promise((r) => setTimeout(r, 20));
+    await createItem((await createExam(patientId)).id, { nameCanonical: 'TSH', valueNumeric: 9, unit: 'mUI/L', isAbnormal: true, flag: 'HIGH' });
+    const afterExam = await api().post(`/api/doctor/patients/${patientId}/soap`).set(authH(token)).send({});
+    expect(afterExam.status).toBe(201);
+    expect(afterExam.body.cached).toBe(false);
+    expect(spy.mock.calls.length - before).toBe(3);
+  });
+
+  it('rascunho antigo (sem a marca de versão) não é reaproveitado', async () => {
+    const { patientId, token } = await setupPatientWithDoctor();
+    await new Promise((r) => setTimeout(r, 20));
+    await prisma.aiAnalysis.create({ data: { patientId, examId: null, type: 'SUMMARY', userMessage: 'doctor:soap', contentMd: 'Não posso montar um plano para o médico.' } });
+    const kind = (await import('../src/utils/analysisDoc')).DOC_KIND.SOAP;
+    await prisma.aiAnalysis.updateMany({ where: { patientId }, data: { userMessage: kind } });
+    const r = await api().post(`/api/doctor/patients/${patientId}/soap`).set(authH(token)).send({});
+    expect(r.status).toBe(201);
+    expect(r.body.contentMd).toContain('Subjetivo');
+  });
+
+  it('sem compartilhamento não devolve o salvo de outro médico', async () => {
+    const { patientId, token } = await setupPatientWithDoctor();
+    await api().post(`/api/doctor/patients/${patientId}/soap`).set(authH(token)).send({});
+    const outsider = await mkDoctor();
+    const r = await api().post(`/api/doctor/patients/${patientId}/soap`).set(authH(outsider.token)).send({});
     expect(r.status).toBe(403);
   });
 });

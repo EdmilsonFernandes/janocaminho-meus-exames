@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, FileText, ImagePlus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ReuiTextarea } from '@/components/reui/form-controls';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Frame, FrameDescription, FrameHeader, FramePanel, FrameTitle } from '@/components/reui/frame';
 import { IconTile } from '@/components/reui/icon-tile';
 import { Badge } from '@/components/reui/badge';
 import { useReuiThemeSync } from '@/components/reui/use-reui-theme';
-import { EMPTY_LETTERHEAD, buildLetterheadPreviewHtml, hasLetterhead, type DocDoctor, type Letterhead } from '../../../utils/clinicDoc';
+import { EMPTY_LETTERHEAD, buildLetterheadPreviewHtml, crmLabel, hasLetterhead, type DocDoctor, type Letterhead } from '../../../utils/clinicDoc';
 import { A4Preview } from './A4Preview';
 import { useDocSettings } from './useDocSettings';
 
@@ -38,7 +39,7 @@ async function fileToLogo(file: File): Promise<string> {
   } finally { URL.revokeObjectURL(url); }
 }
 
-type FieldKey = Exclude<keyof Letterhead, 'logoDataUrl'>;
+type FieldKey = 'clinicName' | 'tagline' | 'address' | 'cityUf' | 'phone' | 'email' | 'site' | 'footerNote';
 const FIELDS: { key: FieldKey; label: string; placeholder: string; max: number; wide?: boolean; inputMode?: 'tel' | 'email' | 'url' }[] = [
   { key: 'clinicName', label: 'Nome do consultório ou clínica', placeholder: 'Como aparece no topo da folha', max: 80, wide: true },
   { key: 'tagline', label: 'Linha de apoio', placeholder: 'Ex.: Endocrinologia e metabologia', max: 120, wide: true },
@@ -47,11 +48,12 @@ const FIELDS: { key: FieldKey; label: string; placeholder: string; max: number; 
   { key: 'phone', label: 'Telefone', placeholder: '(11) 0000-0000', max: 40, inputMode: 'tel' },
   { key: 'email', label: 'E-mail', placeholder: 'contato@consultorio.com.br', max: 120, inputMode: 'email' },
   { key: 'site', label: 'Site ou rede social', placeholder: 'Opcional', max: 120, inputMode: 'url' },
+  { key: 'footerNote', label: 'Linha extra do rodapé', placeholder: 'Opcional. Ex.: outra unidade de atendimento', max: 160, wide: true },
 ];
 
 /** Campos + prévia A4 ao vivo. A prévia é a mesma folha que vai para a impressão. */
 export function LetterheadForm({ value, doctor, onSave }: { value: Letterhead | null; doctor: any; onSave: (l: Letterhead) => Promise<string | null> }) {
-  const initial = useMemo<Letterhead>(() => value ?? { ...EMPTY_LETTERHEAD, clinicName: doctor?.clinicName ?? '', cityUf: doctor?.clinicCity ?? '', phone: doctor?.phone ?? '', tagline: doctor?.specialty ?? '' }, [value, doctor]);
+  const initial = useMemo<Letterhead>(() => (value ? { ...EMPTY_LETTERHEAD, ...value } : null) ?? { ...EMPTY_LETTERHEAD, clinicName: doctor?.clinicName ?? '', cityUf: doctor?.clinicCity ?? '', phone: doctor?.phone ?? '', tagline: doctor?.specialty ?? '' }, [value, doctor]);
   const [form, setForm] = useState<Letterhead>(initial);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -91,10 +93,23 @@ export function LetterheadForm({ value, doctor, onSave }: { value: Letterhead | 
           {FIELDS.map((f) => (
             <label key={f.key} className={`flex flex-col gap-1 ${f.wide ? 'sm:col-span-2' : ''}`}>
               <span className="text-sm font-medium text-foreground">{f.label}</span>
-              <Input value={form[f.key]} inputMode={f.inputMode} onChange={(e) => { setForm((x) => ({ ...x, [f.key]: e.target.value.slice(0, f.max) })); setMsg(null); }} placeholder={f.placeholder} className="h-11 bg-card text-base" />
+              <Input value={form[f.key] ?? ''} inputMode={f.inputMode} onChange={(e) => { setForm((x) => ({ ...x, [f.key]: e.target.value.slice(0, f.max) })); setMsg(null); }} placeholder={f.placeholder} className="h-11 bg-card text-base" />
             </label>
           ))}
         </div>
+        <fieldset className="m-0 flex flex-col gap-3 rounded-xl border border-solid border-border bg-muted/30 p-3">
+          <legend className="px-1 text-sm font-semibold text-foreground">Como você assina</legend>
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-foreground">Nome na folha</span>
+            <Input value={form.doctorName ?? ''} onChange={(e) => { setForm((x) => ({ ...x, doctorName: e.target.value.slice(0, 80) })); setMsg(null); }} placeholder={doctor?.name ?? 'Seu nome'} className="h-11 bg-card text-base" />
+            <span className="text-xs text-muted-foreground">Em branco, sai o nome do cadastro. O CRM é sempre o do cadastro{crmLabel({ crm: doctor?.crm, crmUf: doctor?.crmUf }) ? ` (${crmLabel({ crm: doctor?.crm, crmUf: doctor?.crmUf })})` : ''}.</span>
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-sm font-medium text-foreground">Especialidade e títulos</span>
+            <ReuiTextarea value={form.credentials ?? ''} onChange={(e) => { setForm((x) => ({ ...x, credentials: e.target.value.slice(0, 240) })); setMsg(null); }} placeholder={'Uma linha por item. Ex.:\nCirurgia bariátrica e metabólica\nMembro titular da sociedade da especialidade'} className="min-h-24 bg-card text-base" />
+            <span className="text-xs text-muted-foreground">Até 4 linhas, do seu jeito. Em branco, sai a especialidade do cadastro{doctor?.specialty ? ` (${doctor.specialty})` : ''}.</span>
+          </label>
+        </fieldset>
         <div className="flex flex-col gap-2">
           <Button className="h-12 text-base sm:self-start sm:px-6" disabled={saving || !dirty} onClick={() => void save()}>{saving ? 'Salvando…' : 'Salvar timbrado'}</Button>
           {msg ? <p className={`m-0 flex items-start gap-1.5 text-sm ${msg.ok ? 'text-foreground' : 'text-destructive'}`} role="status">{msg.ok ? <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" /> : null}{msg.text}</p> : null}

@@ -35,6 +35,10 @@ export function sanitizeLetterhead(raw: any) {
     phone: str(raw?.phone, 40),
     email: str(raw?.email, 120),
     site: str(raw?.site, 120),
+    // Como o médico se apresenta NA FOLHA (o CRM vem sempre do cadastro verificado, não é editável aqui).
+    doctorName: str(raw?.doctorName, 80),
+    credentials: text(raw?.credentials, 240),
+    footerNote: str(raw?.footerNote, 160),
     logoDataUrl: logo,
   };
 }

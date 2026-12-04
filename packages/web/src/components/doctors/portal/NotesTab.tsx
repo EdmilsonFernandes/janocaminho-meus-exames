@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { ClinicalMarkdown, looksLikeMarkdown } from './ClinicalMarkdown';
 import { Box, CircularProgress, Typography, Card, CardContent } from '@mui/material';
 import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
@@ -113,8 +114,8 @@ export const Empty = ({ label, icon = '📭' }: { label: string; icon?: string }
    anotação" transforma em nota normal do prontuário do médico (nada vai ao paciente por aqui). */
 
 type DraftKind = 'soap' | 'plan' | 'pes';
-type Draft = { kind: DraftKind; text: string; modelUsed: string | null };
-type DraftBody = { contentMd?: string; modelUsed?: string; text?: string; cid10?: unknown[]; message?: string; error?: string } | null;
+type Draft = { kind: DraftKind; text: string; modelUsed: string | null; cached?: boolean; generatedAt?: string | null };
+type DraftBody = { cached?: boolean; generatedAt?: string; contentMd?: string; modelUsed?: string; text?: string; cid10?: unknown[]; message?: string; error?: string } | null;
 type PlanInfo = { isPremium?: boolean; freeUsed?: number; freeLimit?: number } | null;
 
 const KIND_LABEL: Record<DraftKind, string> = { soap: 'Rascunho SOAP (IA)', plan: 'Plano de acompanhamento (IA)', pes: 'Resumo + CID-10 (PES)' };
@@ -168,6 +169,7 @@ export const NotesTab = ({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<'ok' | 'fail' | null>(null);
   const [plan, setPlan] = useState<PlanInfo>(null);
+  const [editingDraft, setEditingDraft] = useState(false); // rascunho abre formatado para LER; editar é um toque
   const [pendingAdd, setPendingAdd] = useState(false); // "Salvar na anotação": dispara onAdd quando newNote já tem o texto
 
   const templates = getTemplates(patient);
@@ -200,7 +202,7 @@ export const NotesTab = ({
     onAdd();
   }, [pendingAdd, newNote, onAdd]);
 
-  const generate = async (kind: DraftKind) => {
+  const generate = async (kind: DraftKind, force = false) => {
     const tok = readDoctorToken(token);
     if (!patientId || !tok) { setError('Abra o paciente no portal para gerar o rascunho.'); return; }
     setBusyKind(kind);
@@ -209,13 +211,15 @@ export const NotesTab = ({
       const r = await fetch(`${API_URL}/doctor/patients/${patientId}${KIND_PATH[kind]}`, {
         method: kind === 'pes' ? 'GET' : 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
+        ...(kind === 'pes' ? {} : { body: JSON.stringify(force ? { force: true } : {}) }),
       });
       let body: DraftBody = null;
       try { body = (await r.json()) as DraftBody; } catch { body = null; }
       if (!r.ok || !body) { setError(draftErrorMessage(r.status, body)); return; }
       const text = kind === 'pes' ? body.text ?? '' : body.contentMd ?? '';
       if (!text.trim()) { setError(draftErrorMessage(500)); return; }
-      setDraft({ kind, text, modelUsed: kind === 'pes' ? null : body.modelUsed ?? null });
+      setDraft({ kind, text, modelUsed: kind === 'pes' ? null : body.modelUsed ?? null, cached: !!body.cached, generatedAt: body.generatedAt ?? null });
+      setEditingDraft(kind === 'pes');
     } catch {
       setError(draftErrorMessage(0));
     } finally {
@@ -394,13 +398,35 @@ export const NotesTab = ({
                 </Alert>
               )}
 
-              <ReuiTextarea
-                value={draft.text}
-                onChange={(e) => setDraft((d) => (d ? { ...d, text: e.target.value } : d))}
-                rows={12}
-                aria-label={`Texto editável: ${KIND_LABEL[draft.kind]}`}
-                className="min-h-48 text-[0.85rem] leading-relaxed"
-              />
+              {draft.cached && draft.kind !== 'pes' && (
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-solid border-border bg-muted/40 px-3 py-1.5">
+                  <p className="m-0 min-w-0 flex-1 text-xs text-muted-foreground">
+                    Rascunho salvo{draft.generatedAt ? ` em ${new Date(draft.generatedAt).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' })}` : ''}: não há exame novo desde então, então a IA não foi chamada de novo (não contou na cota).
+                  </p>
+                  <button type="button" disabled={busyKind !== null} onClick={() => void generate(draft.kind, true)} className="min-h-11 cursor-pointer rounded-lg border-0 bg-transparent px-1 text-xs font-bold text-primary font-[inherit] hover:underline disabled:opacity-50">
+                    {busyKind === draft.kind ? 'Gerando…' : 'Gerar de novo'}
+                  </button>
+                </div>
+              )}
+
+              {editingDraft ? (
+                <ReuiTextarea
+                  value={draft.text}
+                  onChange={(e) => setDraft((d) => (d ? { ...d, text: e.target.value } : d))}
+                  rows={12}
+                  aria-label={`Texto editável: ${KIND_LABEL[draft.kind]}`}
+                  className="min-h-64 text-[0.85rem] leading-relaxed"
+                />
+              ) : (
+                <div className="rounded-xl border border-solid border-border bg-card p-3.5">
+                  <ClinicalMarkdown text={draft.text} />
+                </div>
+              )}
+              {draft.kind !== 'pes' && (
+                <button type="button" onClick={() => setEditingDraft((v) => !v)} className={`${draftBtn} border border-solid border-border bg-background text-foreground hover:bg-muted`}>
+                  {editingDraft ? 'Ver formatado' : 'Editar texto'}
+                </button>
+              )}
 
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => void copyDraft()} className={`${draftBtn} bg-primary text-primary-foreground shadow-sm hover:opacity-95`}>
@@ -541,9 +567,15 @@ export const NotesTab = ({
                           </div>
                         </div>
                       ) : (
-                        <div className="rounded-xl border border-border bg-muted/25 p-3 text-sm leading-relaxed text-foreground whitespace-pre-wrap">
-                          {n.content}
-                        </div>
+                        looksLikeMarkdown(String(n.content ?? '')) ? (
+                          <div className="rounded-xl border border-border bg-card p-3.5">
+                            <ClinicalMarkdown text={String(n.content)} clamp />
+                          </div>
+                        ) : (
+                          <div className="rounded-xl border border-border bg-muted/25 p-3 text-sm leading-relaxed text-foreground whitespace-pre-wrap">
+                            {n.content}
+                          </div>
+                        )
                       )}
                     </TimelineContent>
                   </TimelineItem>

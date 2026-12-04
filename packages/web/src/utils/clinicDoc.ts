@@ -16,12 +16,18 @@ export interface Letterhead {
   email: string;
   site: string;
   logoDataUrl: string;
+  /** Como o médico assina na folha (vazio = nome do cadastro). O CRM vem sempre do cadastro. */
+  doctorName?: string;
+  /** Especialidade e títulos, uma linha por item (vazio = especialidade do cadastro). */
+  credentials?: string;
+  /** Linha extra do rodapé (ex.: outra unidade, convênios, horário). */
+  footerNote?: string;
 }
 
 export interface DocDoctor { name: string; crm?: string | null; crmUf?: string | null; specialty?: string | null }
 export interface RxItem { name: string; quantity: string; instructions: string }
 
-export const EMPTY_LETTERHEAD: Letterhead = { clinicName: '', tagline: '', address: '', cityUf: '', phone: '', email: '', site: '', logoDataUrl: '' };
+export const EMPTY_LETTERHEAD: Letterhead = { clinicName: '', tagline: '', address: '', cityUf: '', phone: '', email: '', site: '', logoDataUrl: '', doctorName: '', credentials: '', footerNote: '' };
 
 const LOGO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
 
@@ -42,7 +48,7 @@ export function crmLabel(d: Pick<DocDoctor, 'crm' | 'crmUf'>): string {
 }
 
 /** O timbrado tem o mínimo para sair com cara de consultório? (senão a tela convida a configurar) */
-export const hasLetterhead = (l?: Partial<Letterhead> | null): boolean => !!(l && (l.clinicName?.trim() || l.logoDataUrl));
+export const hasLetterhead = (l?: Partial<Letterhead> | null): boolean => !!(l && (l.clinicName?.trim() || l.logoDataUrl || l.credentials?.trim()));
 
 export const longDate = (d: Date): string => d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -59,6 +65,8 @@ body { font-family: Inter, 'Segoe UI', system-ui, sans-serif; color: #1c2733; fo
 .head .tag { font-size: 10pt; color: #55636f; margin-top: 2px; }
 .head .doc { text-align: right; font-size: 10pt; color: #33414d; line-height: 1.35; }
 .head .doc b { display: block; font-size: 11pt; color: #10302e; }
+.head .doc span, .head .tag span, .sign .rule span { display: block; }
+.sign .rule span { font-size: 9.5pt; color: #33414d; line-height: 1.35; }
 h1 { font-size: 12pt; letter-spacing: .16em; text-transform: uppercase; text-align: center; margin: 22px 0 16px; color: #10302e; font-weight: 700; }
 .meta { display: flex; justify-content: space-between; gap: 16px; font-size: 11.5pt; padding: 8px 0; border-bottom: .75pt solid #d5dde3; }
 .meta span b { font-weight: 600; }
@@ -95,19 +103,24 @@ function sheet(f: Frame): string {
   const l = { ...EMPTY_LETTERHEAD, ...(f.letterhead ?? {}) };
   const logo = LOGO_RE.test(l.logoDataUrl) ? `<img src="${l.logoDataUrl}" alt="">` : '';
   const crm = crmLabel(f.doctor);
-  const docLine = [crm, f.doctor.specialty].filter(Boolean).map(escapeHtml).join(' · ');
+  const name = l.doctorName?.trim() || f.doctor.name;
+  // Especialidade e títulos escritos pelo médico (uma linha cada); sem isso, a especialidade do cadastro.
+  const creds = (l.credentials ?? '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean).slice(0, 4);
+  const lines = creds.length ? creds : f.doctor.specialty ? [f.doctor.specialty] : [];
+  const docLine = [crm, ...(creds.length ? [] : lines)].filter(Boolean).map(escapeHtml).join(' · ')
+    + creds.map((c) => `<span>${escapeHtml(c)}</span>`).join('');
   // Sem timbrado configurado, o cabeçalho é o próprio médico (o documento continua apresentável).
   const who = l.clinicName
-    ? `<div class="who"><div class="clinic">${escapeHtml(l.clinicName)}</div>${l.tagline ? `<div class="tag">${escapeHtml(l.tagline)}</div>` : ''}</div><div class="doc"><b>${escapeHtml(f.doctor.name)}</b>${docLine}</div>`
-    : `<div class="who"><div class="clinic">${escapeHtml(f.doctor.name)}</div>${docLine ? `<div class="tag">${docLine}</div>` : ''}</div>`;
-  const footParts = [[l.address, l.cityUf].filter(Boolean).join(' · '), [l.phone, l.email, l.site].filter(Boolean).join(' · ')].filter(Boolean).map(escapeHtml);
+    ? `<div class="who"><div class="clinic">${escapeHtml(l.clinicName)}</div>${l.tagline ? `<div class="tag">${escapeHtml(l.tagline)}</div>` : ''}</div><div class="doc"><b>${escapeHtml(name)}</b>${docLine}</div>`
+    : `<div class="who"><div class="clinic">${escapeHtml(name)}</div>${docLine ? `<div class="tag">${docLine}</div>` : ''}</div>`;
+  const footParts = [[l.address, l.cityUf].filter(Boolean).join(' · '), [l.phone, l.email, l.site].filter(Boolean).join(' · '), l.footerNote ?? ''].filter(Boolean).map(escapeHtml);
   const city = l.cityUf.split(/\s*[-–/]\s*/)[0]?.trim();
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(f.title)}</title><style>${CSS}</style></head><body><div class="sheet">`
     + `<div class="head">${logo}${who}</div>`
     + `<h1>${escapeHtml(f.heading)}</h1>`
     + `<div class="meta"><span><b>Paciente:</b> ${escapeHtml(f.patientName)}</span><span><b>Data:</b> ${f.date.toLocaleDateString('pt-BR')}</span></div>`
     + f.body
-    + `<div class="sign"><div class="where">${escapeHtml(city ? `${city}, ${longDate(f.date)}` : longDate(f.date))}</div><div class="rule"><b>${escapeHtml(f.doctor.name)}</b>${docLine}<div class="stamp">assinatura e carimbo</div></div></div>`
+    + `<div class="sign"><div class="where">${escapeHtml(city ? `${city}, ${longDate(f.date)}` : longDate(f.date))}</div><div class="rule"><b>${escapeHtml(name)}</b>${docLine}<div class="stamp">assinatura e carimbo</div></div></div>`
     + (footParts.length ? `<div class="foot">${footParts.join('<br>')}</div>` : '')
     + `</div></body></html>`;
 }

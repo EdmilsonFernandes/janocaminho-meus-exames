@@ -57,7 +57,9 @@ describe('doctor-docs: rotas', () => {
     expect(kits.body.examKits).toEqual([{ id: 'k1', name: 'Tireoide', exams: ['TSH', 'T4 livre'] }]);
 
     const lh = await api().put('/api/doctor/doc-settings').set(authHeader(doc.token))
-      .send({ letterhead: { clinicName: 'Clínica Teste', phone: '(11) 0000-0000', logoDataUrl: LOGO } });
+      .send({ letterhead: { clinicName: 'Clínica Teste', phone: '(11) 0000-0000', logoDataUrl: LOGO, doctorName: 'Dr. Teste', credentials: 'Linha 1\nLinha 2' } });
+    expect(lh.body.letterhead.doctorName).toBe('Dr. Teste');
+    expect(lh.body.letterhead.credentials).toBe('Linha 1\nLinha 2');
     expect(lh.status).toBe(200);
     expect(lh.body.letterhead.clinicName).toBe('Clínica Teste');
     expect(lh.body.letterhead.logoDataUrl).toBe(LOGO);

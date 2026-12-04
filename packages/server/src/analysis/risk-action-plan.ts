@@ -13,7 +13,7 @@
  */
 import { prisma } from '../prisma';
 import { getLlm, getModel } from '../llm';
-import { HEALTH_SYSTEM, diagnosticGuard } from './system';
+import { HEALTH_SYSTEM, DOCTOR_SYSTEM, diagnosticGuard } from './system';
 import { MEDICAL_DISCLAIMER } from './risk-rules';
 import { knowledgeFor } from './knowledge';
 
@@ -23,6 +23,11 @@ const PLAN_SYSTEM =
   'Estruture em Markdown curto, prático e não-alarmista. NÃO repita diagnósticos, NÃO prescreva. ' +
   'Foque em: o que o paciente pode fazer (hábitos/prevenção), quando refazer exames, e perguntas concretas para o médico. ' +
   'IMPORTANTE: devolva o Markdown DIRETAMENTE no corpo da resposta — NÃO envolva o texto em bloco de código (três crases ```); escreva o conteúdo normalmente, começando direto pelos cabeçalhos (###, **negrito**, listas).';
+
+const DOCTOR_PLAN_SYSTEM =
+  DOCTOR_SYSTEM +
+  '\n\nNesta tarefa você escreve um PLANO DE ACOMPANHAMENTO para o médico, a partir de achados de risco JÁ CALCULADOS pelo sistema (não inferir novos). ' +
+  'Use os cabeçalhos pedidos, em Markdown curto, com itens em lista. Comece direto pelo primeiro cabeçalho.';
 
 export interface ActionResult {
   contentMd: string;
@@ -63,10 +68,10 @@ export async function generateActionPlan(patientId: string, audience: 'patient' 
     (kb ? `BASE DE CONHECIMENTO CLÍNICO (use como referência factual; NÃO invente além do que está aqui):\n${kb}\n\n` : '') +
     (isDoctor
       ? `Monte em Markdown CLÍNICO (sem prescrever, sem diagnóstico fechado, máx ~250 palavras):\n` +
-        `- Contexto objetivo (achados + possível significado clínico)\n` +
-        `- Investigação complementar sugerida (exames/diferenciais a considerar)\n` +
-        `- Follow-up (quando reavaliar, sinais de alerta)\n` +
-        `- Observações pra consulta\n`
+        `## Contexto\n- achados e possível significado clínico\n\n` +
+        `## Investigação complementar\n- exames e diferenciais a considerar\n\n` +
+        `## Seguimento\n- quando reavaliar e sinais de alerta\n\n` +
+        `## Pontos para a consulta\n- o que conferir com o paciente\n`
       : `Monte o plano em Markdown com:\n` +
         `- 1 parágrafo curto de contexto (o que os achados podem indicar, em linguagem de risco/possível)\n` +
         `- "O que você pode fazer" (3 a 4 ações práticas de hábito/prevenção, educativas — sem prescrever)\n` +
@@ -80,7 +85,7 @@ export async function generateActionPlan(patientId: string, audience: 'patient' 
     const s = await getLlm().stream({
       model: getModel(),
       maxTokens: 2000,
-      system: PLAN_SYSTEM,
+      system: isDoctor ? DOCTOR_PLAN_SYSTEM : PLAN_SYSTEM,
       messages: [{ role: 'user', content: userContent }],
     });
     response = await s.final();
@@ -90,7 +95,8 @@ export async function generateActionPlan(patientId: string, audience: 'patient' 
   }
 
   const raw = response.text;
-  const contentMd = diagnosticGuard(raw).text + `\n\n*${MEDICAL_DISCLAIMER}*`;
+  // Médico: sem aviso educativo do paciente (a rota carimba a Res. CFM). Paciente: como sempre.
+  const contentMd = isDoctor ? String(raw ?? '').trim() : diagnosticGuard(raw).text + `\n\n*${MEDICAL_DISCLAIMER}*`;
 
   return {
     contentMd,

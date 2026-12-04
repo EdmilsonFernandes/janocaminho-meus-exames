@@ -1903,8 +1903,32 @@ router.get('/patients/:patientId/risk/history', requireDoctor, async (req: any, 
   } catch (e) { next(e); }
 });
 
+// RASCUNHO REAPROVEITADO (04/12/26): se já existe um SOAP/plano salvo e NADA mudou nos exames do
+// paciente desde então, o servidor devolve o salvo — não chama a IA de novo e não gasta a cota do
+// médico. `force: true` no corpo gera de novo. A versão (v) descarta rascunhos anteriores à troca
+// de instrução (tinham aviso de paciente / recusa da IA).
+const DOCTOR_DOC_V = 2;
+const serveSavedDoc = (kind: string) => async (req: any, res: any, next: any): Promise<void> => {
+  try {
+    if (req.body?.force === true) { next(); return; }
+    const patientId = String(req.params.patientId);
+    if (!(await requireShare(req.doctorId, patientId))) { res.status(403).json({ error: 'Sem permissão.' }); return; }
+    const doc = await getLatestAnalysisDoc(patientId, kind);
+    const meta = (doc?.structured ?? {}) as any;
+    if (!doc?.contentMd || meta.v !== DOCTOR_DOC_V) { next(); return; }
+    const changed = await prisma.exam.count({ where: { patientId, OR: [{ createdAt: { gt: doc.createdAt } }, { updatedAt: { gt: doc.createdAt } }] } });
+    if (changed > 0) { next(); return; }
+    if (kind === DOC_KIND.ACTION_PLAN_DOCTOR) {
+      // o plano nasce da leitura de risco: leitura nova = plano novo
+      const last = await prisma.riskAssessment.findFirst({ where: { patientId }, orderBy: { createdAt: 'desc' }, select: { id: true } });
+      if (!last || last.id !== meta.basedOn?.assessmentId) { next(); return; }
+    }
+    res.json({ contentMd: doc.contentMd, modelUsed: doc.modelUsed ?? null, basedOn: meta.basedOn ?? undefined, cached: true, generatedAt: doc.createdAt });
+  } catch { next(); /* dúvida = gera de novo */ }
+};
+
 // PLANO DE AÇÃO CLÍNICO (C2) — versão MÉDICO (audience='doctor', tom técnico), GRÁTIS.
-router.post('/patients/:patientId/action-plan', requireDoctor, checkPremiumFeature, async (req: any, res, next) => {
+router.post('/patients/:patientId/action-plan', requireDoctor, serveSavedDoc(DOC_KIND.ACTION_PLAN_DOCTOR), checkPremiumFeature, async (req: any, res, next) => {
   try {
     if (!(await requireShare(req.doctorId, req.params.patientId))) { res.status(403).json({ error: 'Sem permissão.' }); return; }
     void auditLog(req, 'doctor_generated_action_plan', String(req.params.patientId));
@@ -1913,8 +1937,8 @@ router.post('/patients/:patientId/action-plan', requireDoctor, checkPremiumFeatu
     // já no servidor — idempotente, então o rascunho editado pelo médico não ganha 2ª cópia.
     const contentMd = appendAiFooter(generated.contentMd);
     const { basedOn } = generated;
-    await saveAnalysisDoc({ patientId: String(req.params.patientId), kind: DOC_KIND.ACTION_PLAN_DOCTOR, contentMd, structured: { basedOn } });
-    res.json({ contentMd, basedOn });
+    await saveAnalysisDoc({ patientId: String(req.params.patientId), kind: DOC_KIND.ACTION_PLAN_DOCTOR, contentMd, structured: { basedOn, v: DOCTOR_DOC_V } });
+    res.json({ contentMd, basedOn, cached: false, generatedAt: new Date().toISOString() });
   } catch (e: any) {
     if (e?.status === 409) { res.status(409).json({ error: 'no_risk_assessment', message: e.message }); return; }
     if (!res.headersSent) res.status(500).json({ error: 'Não foi possível gerar o plano agora.' });
@@ -2017,13 +2041,13 @@ router.get('/patients/:patientId/pre-visit', requireDoctor, async (req: any, res
 });
 
 // SOAP RASCUNHO (IA preenche, médico edita) — grátis pro médico.
-router.post('/patients/:patientId/soap', requireDoctor, checkPremiumFeature, async (req: any, res, next) => {
+router.post('/patients/:patientId/soap', requireDoctor, serveSavedDoc(DOC_KIND.SOAP), checkPremiumFeature, async (req: any, res, next) => {
   try {
     if (!(await requireShare(req.doctorId, req.params.patientId))) { res.status(403).json({ error: 'Sem permissão.' }); return; }
     void auditLog(req, 'doctor_generated_soap', String(req.params.patientId));
     const { contentMd, modelUsed } = await generateSoap(String(req.params.patientId));
-    await saveAnalysisDoc({ patientId: String(req.params.patientId), kind: DOC_KIND.SOAP, contentMd, modelUsed });
-    res.status(201).json({ contentMd, modelUsed });
+    await saveAnalysisDoc({ patientId: String(req.params.patientId), kind: DOC_KIND.SOAP, contentMd, modelUsed, structured: { v: DOCTOR_DOC_V } });
+    res.status(201).json({ contentMd, modelUsed, cached: false, generatedAt: new Date().toISOString() });
   } catch (e: any) {
     if (e?.status === 400) { res.status(400).json({ error: 'Sem exames extraídos pra gerar SOAP.' }); return; }
     if (!res.headersSent) res.status(500).json({ error: 'Não foi possível gerar o SOAP agora.' });

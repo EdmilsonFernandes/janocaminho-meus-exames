@@ -1,0 +1,4 @@
+• Médico: SOAP e plano de acompanhamento agora aparecem formatados, fáceis de ler no celular
+• Rascunho de IA é reaproveitado quando não há exame novo (não gasta a cota)
+• Plano de acompanhamento do médico corrigido: texto clínico, sem avisos de paciente
+• Timbrado: escolha como seu nome, especialidade e títulos saem na folha

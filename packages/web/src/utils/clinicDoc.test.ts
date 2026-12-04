@@ -55,6 +55,14 @@ describe('clinicDoc', () => {
     expect(html).toContain('Orientações');
     expect(html.match(/<li>/g)).toHaveLength(1);
   });
+  it('assinatura do médico: nome e títulos escritos por ele valem na folha; o CRM continua o do cadastro', () => {
+    const html = buildExamOrderHtml({ letterhead: { clinicName: 'Clínica', doctorName: 'Dr. Teste Silva', credentials: 'Cirurgia bariátrica e metabólica\nTitular da sociedade de teste', footerNote: 'Atendimento também na unidade 2' }, doctor, patientName: 'P', date, exams: ['TSH'] });
+    expect(html).toContain('<b>Dr. Teste Silva</b>CRM-SP 12345<span>Cirurgia bariátrica e metabólica</span><span>Titular da sociedade de teste</span>');
+    expect(html).not.toContain('Endocrinologia');
+    expect(html).toContain('Atendimento também na unidade 2');
+    const plain = buildExamOrderHtml({ letterhead: { clinicName: 'Clínica' }, doctor, patientName: 'P', date, exams: ['TSH'] });
+    expect(plain).toContain('<b>Dra. Teste da Silva</b>CRM-SP 12345 · Endocrinologia');
+  });
   it('hasLetterhead', () => {
     expect(hasLetterhead(null)).toBe(false);
     expect(hasLetterhead({ clinicName: '  ' })).toBe(false);
