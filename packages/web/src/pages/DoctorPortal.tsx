@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useMemo, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
-import { Box, Card, CardContent, Typography, TextField, Button, CircularProgress, Stack, Chip, Avatar, Menu, MenuItem, Alert, Divider, InputAdornment, IconButton, Link, Drawer, List, ListItemButton, ListItemText, ListItemIcon, Accordion, AccordionSummary, AccordionDetails, Badge, InputBase, Paper, useMediaQuery, useTheme, Dialog, DialogTitle, DialogContent, DialogActions, Tabs, Tab, Tooltip, Switch } from '@mui/material';
+import { Box, ButtonBase, Card, CardContent, Typography, TextField, Button, CircularProgress, Stack, Chip, Avatar, Menu, MenuItem, Alert, Divider, InputAdornment, IconButton, Link, Drawer, List, ListItemButton, ListItemText, ListItemIcon, Accordion, AccordionSummary, AccordionDetails, Badge, InputBase, Paper, useMediaQuery, useTheme, Dialog, DialogTitle, DialogContent, DialogActions, Tabs, Tab, Tooltip, Switch } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import type { Theme } from '@mui/material/styles';
 import { useNavigate } from 'react-router-dom';
@@ -164,6 +164,7 @@ import { Receipt, Flag, ChartLineUp, FileText, ChatCircle, NotePencil, Stethosco
 import { tealText } from '../theme';
 import { ListEmpty } from '@/components/reui/list-empty';
 import { copyText } from '../utils/clipboard';
+import { hasNewExam, loadSeen, markSeen, type SeenMap } from '../utils/doctorToday';
 
 const SCOPE_META: Record<string, { label: string; icon: ReactElement }> = {
   resumo: { label: 'Resumo', icon: <Stethoscope size={22} weight="duotone" /> },
@@ -175,6 +176,16 @@ const SCOPE_META: Record<string, { label: string; icon: ReactElement }> = {
   questions: { label: 'Perguntas', icon: <ChatCircle size={22} weight="duotone" /> },
   notes: { label: 'Anotações', icon: <NotePencil size={22} weight="duotone" /> },
 };
+
+/** Famílias de abas da ficha do paciente. Ordem = ordem na barra. */
+const TAB_FAMILIES: Array<{ id: string; label: string; icon: ReactElement; tabs: string[] }> = [
+  { id: 'f-resumo', label: 'Resumo', icon: <Stethoscope size={22} weight="duotone" />, tabs: ['resumo'] },
+  { id: 'f-exames', label: 'Exames', icon: <Receipt size={22} weight="duotone" />, tabs: ['exams', 'alterados', 'tendencias', 'relatorio', 'sports'] },
+  { id: 'f-plano', label: 'Anotar e pedir', icon: <NotePencil size={22} weight="duotone" />, tabs: ['notes'] },
+  { id: 'f-conversa', label: 'Perguntas', icon: <ChatCircle size={22} weight="duotone" />, tabs: ['questions'] },
+];
+/** Rótulo de cada sub-aba dentro da família Exames. */
+const SUB_LABEL: Record<string, string> = { exams: 'Laudos', alterados: 'Fora da faixa', tendencias: 'Tendências', relatorio: 'Relatório', sports: 'Esportivo' };
 
 /** Abas do portal = 4 destinos CLÍNICOS grandes (feedback 2026-08-19): Exames, Alterados,
  *  Tendências (scope 'exams') + Relatório (scope 'summary'). Perguntas e Anotações SAEM da barra
@@ -478,6 +489,11 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [teleOpen]);
   const openSeq = useRef(0); // guarda de race: só aplica estado do openPatient mais recente
+  // "Visto em" por paciente (03/12/26): o que chegou depois da última abertura é NOVO. Mora no aparelho.
+  const [seen, setSeen] = useState<SeenMap>(() => loadSeen('me'));
+  const [newSince, setNewSince] = useState<string | null>(null);
+  /** De onde o médico abriu a ficha: a seta de voltar devolve para lá (antes sempre caía na lista). */
+  const cameFrom = useRef<'overview' | 'patients'>('patients');
   const [doctor, setDoctor] = useState<any>(null);
   const [view, setView] = useState<'overview' | 'patients' | 'teleconsultas' | 'finance' | 'invites' | 'questions' | 'profile' | 'password'>('overview');
   const [photoVer, setPhotoVer] = useState(0);
@@ -648,6 +664,12 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
   // Abas disponíveis = escopos que o paciente autorizou (e que suportamos visualmente)
   const scopes: string[] = selected?.scopes ?? [];
   const supportedTabs = computeTabs(scopes);
+  // FAMÍLIAS (03/12/26): até 8 abas numa linha viraram 4 famílias; as abas de exame viram sub-abas.
+  // Os ids das abas NÃO mudaram (focusTab('alterados') e os atalhos seguem valendo) e nenhuma tela saiu.
+  const families = TAB_FAMILIES.map((f) => ({ ...f, tabs: f.tabs.filter((x) => supportedTabs.includes(x)) })).filter((f) => f.tabs.length > 0);
+  const curFamily = families.find((f) => f.tabs.includes(tab)) ?? null;
+  const lastSub = useRef<Record<string, string>>({});
+  if (curFamily) lastSub.current[curFamily.id] = tab; // volta para a sub-aba em que o médico estava
 
   // --- Anotações ---
   const addNote = async () => {
@@ -669,6 +691,12 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
   };
 
   const openPatient = async (p: any, tabOverride?: string) => {
+    if (!selected) cameFrom.current = view === 'overview' ? 'overview' : 'patients';
+    // selo "Exame novo desde dd/mm": calcula com o "visto em" ANTERIOR, depois marca como visto agora
+    const opid: string | undefined = p?.patient?.id;
+    const before = opid ? seen[opid] : undefined;
+    setNewSince(before && hasNewExam(p, seen) ? new Date(before).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : null);
+    if (opid) setSeen(markSeen('me', opid));
     setSelected(p);
     setView('patients');
     const pScopes: string[] = p.scopes ?? [];
@@ -1661,6 +1689,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
             onNewInvite={() => { setInvResult(null); setInviteOpen(true); }}
             onSetPatAlertOnly={setPatAlertOnly}
             teleconsultas={doctorTele}
+            seen={seen}
             onCancelTele={cancelTele}
             onEnterTele={handleEnterTele}
             onViewTeleconsultas={() => setView('teleconsultas')}
@@ -1802,7 +1831,8 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
               teleconsultas={patientTele}
               loading={detailLoading}
               showBody={tab === 'resumo' && !selExam}
-              onBack={() => { setSelected(null); setSelExam(null); }}
+              newSince={newSince}
+              onBack={() => { setSelected(null); setSelExam(null); if (cameFrom.current === 'overview') setView('overview'); }}
               onSwitchPatient={(pid) => { const np = patients.find((x: any) => (x.patient?.id || x.id) === pid); if (np) openPatient(np); }}
               onOpenTab={(k) => focusTab(k)}
               onEnterTele={(tc) => handleEnterTele(tc, selected?.patient?.fullName || 'Paciente')}
@@ -1821,8 +1851,8 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                 <Tabs
                   /* A aba ativa pode ser um destino de TILE (questions/notes) que não está na
                      barra — value=false evita warning do MUI e mantém nenhuma aba marcada. */
-                  value={supportedTabs.includes(tab) ? tab : false}
-                  onChange={(_, v) => { setTab(v); setSelExam(null); }}
+                  value={curFamily?.id ?? false}
+                  onChange={(_, v) => { const f = families.find((x) => x.id === v); if (f) { setTab(f.tabs.includes(lastSub.current[f.id]) ? lastSub.current[f.id] : f.tabs[0]); setSelExam(null); } }}
                   variant="scrollable"
                   scrollButtons="auto"
                   allowScrollButtonsMobile
@@ -1863,9 +1893,10 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                     },
                   }}
                 >
-                  {supportedTabs.map((s) => {
-                    const meta = SCOPE_META[s] || { icon: <DescriptionIcon />, label: s };
-                    const count = s === 'questions' ? questions.filter((q: any) => q.status !== 'answered').length : 0; // um número só, onde ele pede ação
+                  {families.map((f) => {
+                    const s = f.id;
+                    const meta = { icon: f.icon, label: f.label };
+                    const count = f.tabs.includes('questions') ? questions.filter((q: any) => q.status !== 'answered').length : 0; // um número só, onde ele pede ação
                     return (
                       <Tab
                         key={s}
@@ -1900,6 +1931,22 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                     );
                   })}
                 </Tabs>
+                {/* SUB-ABAS da família (só Exames tem mais de uma): Laudos · Fora da faixa · Tendências · Relatório. */}
+                {curFamily && curFamily.tabs.length > 1 && (
+                  <Box role="tablist" aria-label={`${curFamily.label}: visões`} sx={{ display: 'flex', gap: 0.5, p: 0.5, mt: 0.5, mb: 0.75, borderRadius: '12px', overflowX: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, bgcolor: (t: Theme) => (t.palette.mode === 'dark' ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.045)') }}>
+                    {curFamily.tabs.map((s) => {
+                      const on = tab === s;
+                      const n = s === 'alterados' ? new Set(abnormalItems.filter((it: any) => it.isCurrent !== false && !it.isNormalizedInNewerExam).map((it: any) => String(it.nameCanonical || it.name || '').toUpperCase())).size : 0;
+                      return (
+                        <ButtonBase key={s} role="tab" aria-selected={on} onClick={() => { setTab(s); setSelExam(null); }}
+                          sx={{ flex: '1 0 auto', minHeight: 44, px: 1.5, borderRadius: '9px', whiteSpace: 'nowrap', fontFamily: 'inherit', fontSize: 13.5, fontWeight: on ? 800 : 600, gap: 0.6, color: on ? 'text.primary' : 'text.secondary', bgcolor: on ? 'background.paper' : 'transparent', boxShadow: on ? '0 1px 3px rgba(0,0,0,.08)' : 'none' }}>
+                          {SUB_LABEL[s] ?? s}
+                          {n > 0 && <Box component="span" sx={{ fontSize: 12, fontWeight: 800, px: 0.6, borderRadius: '999px', bgcolor: 'rgba(217,119,6,.16)', color: 'warning.dark' }}>{n}</Box>}
+                        </ButtonBase>
+                      );
+                    })}
+                  </Box>
+                )}
               </Box>
               ) : null}
             />

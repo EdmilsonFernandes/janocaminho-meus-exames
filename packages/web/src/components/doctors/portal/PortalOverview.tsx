@@ -16,11 +16,24 @@ import { Frame, FrameHeader, FrameTitle, FrameDescription, FramePanel, FrameFoot
 import { Badge as ReuiBadge } from '@/components/reui/badge';
 import { IconTile } from '@/components/reui/icon-tile';
 import { useReuiThemeSync } from '@/components/reui/use-reui-theme';
+import FiberNewRoundedIcon from '@mui/icons-material/FiberNewRounded';
+import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
+import { hasNewExam, pickToday, queueWeight, type SeenMap, type TodayKind } from '../../../utils/doctorToday';
+
+/** Cor e rótulo de cada motivo do "Para hoje" (o rótulo escrito acompanha a cor: nunca só cor). */
+const TODAY_TONE: Record<TodayKind, { label: string; color: string; icon: ReactNode }> = {
+  consulta: { label: 'Consulta', color: '#0e7490', icon: <VideocamIcon /> },
+  'exame-novo': { label: 'Exame novo', color: '#0f766e', icon: <FiberNewRoundedIcon /> },
+  pergunta: { label: 'Pergunta', color: '#b45309', icon: <QuestionAnswerIcon /> },
+  alteracao: { label: 'Fora da faixa', color: '#b91c1c', icon: <WarningAmberIcon /> },
+};
 
 interface PortalOverviewProps {
   patients: any[];
   invites: any[];
   teleconsultas?: any[];
+  /** paciente → quando o médico abriu a ficha pela última vez (para o que é NOVO). */
+  seen?: SeenMap;
   doctorName?: string;
   planInfo?: any;
   onStartCheckout?: (method: 'pix' | 'card') => void;
@@ -47,6 +60,7 @@ export const PortalOverview = ({
   patients,
   invites,
   teleconsultas,
+  seen = {},
   doctorName,
   planInfo,
   onStartCheckout,
@@ -64,7 +78,7 @@ export const PortalOverview = ({
   const t = useTheme();
   const premium = premiumText(t.palette.mode); // indigo AA no modo atual (dark usa o claro)
 
-  const [queueFilter, setQueueFilter] = useState<'all' | 'tele' | 'alerts' | 'questions' | 'stale'>('all');
+  const [queueFilter, setQueueFilter] = useState<'all' | 'tele' | 'alerts' | 'questions' | 'stale' | 'ok'>('all');
 
   // Alfabética: organização previsível pro médico
   const alerts = useMemo(() => [...patients]
@@ -146,12 +160,11 @@ export const PortalOverview = ({
 
       // Urgência: alerta > consulta hoje > pergunta > consulta futura > renovar.
       // (alerta/alterados são o mesmo sinal no payload: hasAlerts + maxPriority.)
-      let priorityWeight = 0;
-      if (hasAlert) priorityWeight += 1000 + (p.maxPriority === 'importante' ? 300 : p.maxPriority === 'moderada' ? 150 : 50);
-      if (teleToday) priorityWeight += 800;
-      if (hasQuestions) priorityWeight += 400 + Math.min((p.openQuestions ?? 0) * 20, 100);
-      if (hasTele && !teleToday) priorityWeight += 300;
-      if (isStale) priorityWeight += 100;
+      // 03/12/26: peso em utils/doctorToday (testado). Antes o alerta era permanente e ficava acima
+      // até da consulta de hoje — o crônico nunca saía do topo. Agora: hoje → novo → pergunta →
+      // alteração ainda não vista → consulta futura → alteração já vista → renovar.
+      const priorityWeight = queueWeight({ ...p, teleToday, hasTele, hasAlert, isStale }, seen);
+      const isNew = hasNewExam(p, seen);
 
       return {
         ...p,
@@ -161,6 +174,7 @@ export const PortalOverview = ({
         hasAlert,
         hasQuestions,
         isStale,
+        isNew,
         priorityWeight,
       };
     });
@@ -184,12 +198,16 @@ export const PortalOverview = ({
         isStale: false,
         examsCount: 0,
         lastExamAt: null,
-        priorityWeight: teleToday ? 800 : 300,
+        isNew: false,
+        priorityWeight: teleToday ? 2000 : 300,
       });
     }
 
     return list.sort((a, b) => b.priorityWeight - a.priorityWeight);
-  }, [patients, teleconsultas]);
+  }, [patients, teleconsultas, seen]);
+
+  // PARA HOJE: até 3 cartões, um por paciente, pelo motivo mais forte (consulta, exame novo, pergunta).
+  const todayCards = useMemo(() => pickToday(unifiedList, seen), [unifiedList, seen]);
 
   const teleCount = useMemo(() => unifiedList.filter((p) => p.hasTele).length, [unifiedList]);
   const alertCount = alerts.length;
@@ -202,6 +220,7 @@ export const PortalOverview = ({
     if (queueFilter === 'alerts') return unifiedList.filter((p) => p.hasAlert);
     if (queueFilter === 'questions') return unifiedList.filter((p) => p.hasQuestions);
     if (queueFilter === 'stale') return unifiedList.filter((p) => p.isStale);
+    if (queueFilter === 'ok') return unifiedList.filter((p) => !p.hasTele && !p.hasAlert && !p.hasQuestions && !p.isStale);
     // 'all': SÓ quem tem pendência — sem pendências, o empty state assume
     // (antes: despejava a carteira inteira na "fila prioritária" = painel solto).
     return unifiedList.filter((p) => p.hasTele || p.hasAlert || p.hasQuestions || p.isStale);
@@ -339,7 +358,7 @@ export const PortalOverview = ({
                 >
                   <QuestionAnswerIcon sx={{ fontSize: 13, color: 'warning.main' }} />
                   <Typography sx={{ fontSize: 12, fontWeight: 700, color: 'warning.main' }}>
-                    {openQP.length === 1 ? '1 dúvida pendente' : `${openQP.length} dúvidas pendentes`}
+                    {openQCount === 1 ? '1 dúvida pendente' : `${openQCount} dúvidas pendentes`}
                   </Typography>
                 </Stack>
               )}
@@ -360,6 +379,42 @@ export const PortalOverview = ({
           </Box>
         </Stack>
       </Box>
+
+      {/* PARA HOJE (03/12/26) — o que pede o médico AGORA, com o motivo escrito. Borda sutil +
+          fundo tingido leve; sem sombra. Some quando não há novidade (nunca inventa cartão). */}
+      {todayCards.length > 0 && (
+        <Box component="section" aria-label="Para hoje">
+          <Stack direction="row" alignItems="baseline" justifyContent="space-between" sx={{ mb: 1, px: 0.25 }}>
+            <Typography component="h2" sx={{ fontFamily: 'Poppins, Inter, sans-serif', fontWeight: 700, fontSize: 17 }}>Para hoje</Typography>
+            <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{todayCards.length === 1 ? '1 paciente pede atenção agora' : `${todayCards.length} pacientes pedem atenção agora`}</Typography>
+          </Stack>
+          <Box sx={{ display: 'grid', gap: 1.25, gridTemplateColumns: { xs: '1fr', md: `repeat(${todayCards.length}, minmax(0, 1fr))` } }}>
+            {todayCards.map((c) => {
+              const tone = TODAY_TONE[c.kind];
+              return (
+                <Box
+                  key={`${c.kind}-${c.patient.patient?.id}`}
+                  {...a11yClick(() => { if (c.kind === 'consulta' && onEnterTele && c.patient.tele && isTeleLiveNow(c.patient.tele.dueDate)) onEnterTele(c.patient.tele, c.patient.patient?.fullName); else onOpenPatient(c.patient); })}
+                  sx={{
+                    ...focusRingSx, cursor: 'pointer', borderRadius: '16px', border: '1px solid', p: 1.5, minHeight: 76, display: 'flex', alignItems: 'center', gap: 1.5,
+                    borderColor: (th) => (th.palette.mode === 'dark' ? `${tone.color}55` : `${tone.color}44`),
+                    background: (th) => `linear-gradient(135deg, ${tone.color}${th.palette.mode === 'dark' ? '26' : '14'}, ${th.palette.background.paper} 72%)`,
+                    transition: 'transform .15s', '&:active': { transform: 'scale(.985)' },
+                  }}
+                >
+                  <Box aria-hidden sx={{ width: 44, height: 44, borderRadius: '13px', flex: 'none', display: 'grid', placeItems: 'center', bgcolor: `${tone.color}22`, color: tone.color }}>{tone.icon}</Box>
+                  <Box sx={{ minWidth: 0, flex: 1 }}>
+                    <Typography sx={{ fontSize: 11, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: tone.color }}>{tone.label}</Typography>
+                    <Typography sx={{ fontFamily: 'Poppins, Inter, sans-serif', fontWeight: 700, fontSize: 14.5, lineHeight: 1.2 }}>{c.title}</Typography>
+                    <Typography sx={{ fontSize: 12.5, color: 'text.secondary', lineHeight: 1.35 }}>{c.reason}</Typography>
+                  </Box>
+                  <ChevronRightRoundedIcon sx={{ color: 'text.secondary', flex: 'none' }} />
+                </Box>
+              );
+            })}
+          </Box>
+        </Box>
+      )}
 
       {/* 4 CARDS DE KPI (Estilo SaaS / Hospital Management com Soft Badges) */}
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.75 }}>
@@ -557,7 +612,10 @@ export const PortalOverview = ({
                         if (!p.patient) return;
                         // Deep-link esperto: abre direto na aba da pendência principal
                         // (openPatient valida se o paciente autorizou o escopo da aba).
-                        onOpenPatient(p, p.hasAlert ? 'alterados' : p.hasQuestions ? 'questions' : undefined);
+                        // 03/12/26: SEMPRE no Resumo. Antes abria em Alterados/Perguntas e o paciente com
+                        // alteração pulava justamente a ficha organizada (que já lista o que está fora da faixa
+                        // e o que o paciente quer saber).
+                        onOpenPatient(p);
                       }}
                       sx={{
                         border: '1px solid',
@@ -720,6 +778,14 @@ export const PortalOverview = ({
                                   bgcolor: 'rgba(245,158,11,0.08)', color: '#d97706',
                                   '& .MuiChip-icon': { color: '#d97706' }, borderRadius: '8px',
                                 }}
+                              />
+                            )}
+                            {p.isNew && (
+                              <Chip
+                                size="small"
+                                icon={<FiberNewRoundedIcon sx={{ fontSize: 15 }} />}
+                                label="Exame novo"
+                                sx={{ height: 24, fontSize: 12, fontWeight: 700, borderRadius: '8px', bgcolor: 'rgba(15,118,110,.12)', color: (th) => tealText(th.palette.mode), '& .MuiChip-icon': { color: 'inherit' } }}
                               />
                             )}
                             {p.isStale && !p.hasAlert && (
@@ -898,8 +964,8 @@ export const PortalOverview = ({
                 <div className="mt-3 grid grid-cols-3 gap-2">
                   <button
                     type="button"
-                    onClick={() => setQueueFilter('all')}
-                    className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition-all cursor-pointer ${queueFilter === 'all'
+                    onClick={() => setQueueFilter(queueFilter === 'ok' ? 'all' : 'ok')}
+                    className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition-all cursor-pointer ${queueFilter === 'ok'
                         ? 'border-emerald-500/40 bg-emerald-500/10'
                         : 'border-border bg-card hover:bg-muted/50'
                       }`}

@@ -59,6 +59,8 @@ type Props = {
   loading: boolean;
   /** false nas outras abas: fica só a barra do paciente + segurança + abas. */
   showBody: boolean;
+  /** "dd/mm" da última vez que o médico abriu esta ficha, quando chegou exame depois disso. */
+  newSince?: string | null;
   /** Barra de abas do portal — entra logo abaixo da faixa de segurança. */
   tabs?: ReactNode;
   onBack: () => void;
@@ -180,6 +182,17 @@ export const ConsultaFicha = (p: Props) => {
   const name: string = p.patient?.patient?.fullName ?? 'Paciente';
   const age: number | null = p.patient?.age ?? null;
   const sex = p.patient?.sex ?? p.patient?.patient?.gender ?? null;
+
+  // linha de resumo do cabeçalho
+  const lastExam = useMemo(() => {
+    const iso = p.patient?.lastExamAt;
+    const ts = iso ? Date.parse(iso) : NaN;
+    if (!Number.isFinite(ts)) return null;
+    const days = Math.max(0, Math.floor((Date.now() - ts) / 86_400_000));
+    const ago = days < 1 ? 'hoje' : days < 30 ? `há ${days} ${days === 1 ? 'dia' : 'dias'}` : days < 365 ? `há ${Math.floor(days / 30)} ${Math.floor(days / 30) === 1 ? 'mês' : 'meses'}` : `há ${Math.floor(days / 365)} ${Math.floor(days / 365) === 1 ? 'ano' : 'anos'}`;
+    return { date: new Date(ts).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit' }), ago };
+  }, [p.patient?.lastExamAt]);
+  const openQn = (p.questions ?? []).filter((q: any) => q?.status !== 'answered').length;
 
   const [pre, setPre] = useState<any>(null);
   const [ctx, setCtx] = useState<any>(null);
@@ -366,6 +379,29 @@ export const ConsultaFicha = (p: Props) => {
             </Button>
           </span>
         </Tooltip>
+      </Stack>
+      {/* RESUMO EM UMA LINHA (03/12/26) — visível em TODAS as abas: de quando é o último exame, quantos
+          resultados estão fora da faixa agora e quantas perguntas esperam. Antes isso só existia no
+          Resumo e sumia nas outras abas. Todo número vem com data ou rótulo; a cor nunca vai sozinha. */}
+      <Stack direction="row" useFlexGap flexWrap="wrap" sx={{ mt: 0.75, px: 0.75, columnGap: 1.5, rowGap: 0.25, alignItems: 'center' }} aria-label="Resumo do paciente">
+        {p.newSince ? (
+          <Box component="span" sx={{ fontSize: 12, fontWeight: 800, px: 0.9, py: 0.25, borderRadius: '999px', bgcolor: alpha('#0f766e', dark ? 0.28 : 0.12), color: tealText(t.palette.mode) }}>
+            Exame novo desde {p.newSince}
+          </Box>
+        ) : null}
+        <Typography component="span" sx={{ fontSize: 12.5, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+          {lastExam ? <>Último exame <Box component="strong" sx={{ color: 'text.primary', fontWeight: 700 }}>{lastExam.date}</Box> · {lastExam.ago}</> : 'Sem exame compartilhado'}
+        </Typography>
+        {p.canSeeHealth && !p.loading ? (
+          <ButtonBase onClick={() => p.onOpenTab('alterados')} sx={{ fontSize: 12.5, borderRadius: '6px', px: 0.5, minHeight: 28, color: current.length ? sem('warn') : 'text.secondary', fontWeight: current.length ? 700 : 500 }}>
+            {current.length === 0 ? 'nada fora da faixa agora' : `${current.length} fora da faixa agora`}
+          </ButtonBase>
+        ) : null}
+        {openQn > 0 ? (
+          <ButtonBase onClick={() => p.onOpenTab('questions')} sx={{ fontSize: 12.5, borderRadius: '6px', px: 0.5, minHeight: 28, color: copperText(t.palette.mode), fontWeight: 700 }}>
+            {openQn === 1 ? '1 pergunta aguardando' : `${openQn} perguntas aguardando`}
+          </ButtonBase>
+        ) : null}
       </Stack>
       {/* Alergia + condições: segurança na primeira dobra, sempre */}
       <Stack direction="row" spacing={0.75} useFlexGap flexWrap="wrap" sx={{ mt: 1, px: 0.75 }}>
