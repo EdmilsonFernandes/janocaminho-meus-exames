@@ -1,0 +1,201 @@
+// DOCUMENTOS DO MÉDICO (04/12/26) — pedido de exames e receita em papel timbrado.
+// Montado em /api/doctor:
+//   GET/PUT  /doc-settings                      → timbrado, kits de exame e modelos de receita do médico
+//   GET/POST /patients/:patientId/documents      → documentos emitidos (para reimprimir) e emissão
+// Regras:
+//  - A receita guarda SÓ o que o médico escreveu. Nenhuma rota aqui chama IA nem sugere medicamento.
+//  - O pedido de exames pode virar plano de coleta do paciente (mesma tabela do checklist): UM
+//    lembrete e UM push NEUTRO por pedido — nenhum nome de exame viaja na notificação.
+//  - O PDF/impressão é montado no aparelho do médico; o servidor guarda só os dados do documento.
+import { Router } from 'express';
+import { prisma } from '../prisma';
+import { canonicalName } from '../utils/normalize';
+import { sendPushToUser } from '../utils/push';
+import { requireDoctor, requireExamsShare } from './collection.routes';
+
+const MS_DAY = 86_400_000;
+const ALLOWED_DUE_DAYS = new Set([30, 60, 90, 180]);
+const KINDS = new Set(['exam-order', 'prescription']);
+/** Logo do timbrado: imagem pequena embutida (o aparelho reduz antes de enviar). */
+const LOGO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const LOGO_MAX_CHARS = 400_000;
+
+const str = (v: unknown, max: number): string => (typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim().slice(0, max);
+/** Texto com quebras de linha preservadas (posologia, orientações). */
+const text = (v: unknown, max: number): string => (typeof v === 'string' ? v : '').replace(/\r\n/g, '\n').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, max);
+const id = (v: unknown): string => str(v, 40) || Math.random().toString(36).slice(2, 12);
+
+export function sanitizeLetterhead(raw: any) {
+  const logo = typeof raw?.logoDataUrl === 'string' && raw.logoDataUrl.length <= LOGO_MAX_CHARS && LOGO_RE.test(raw.logoDataUrl) ? raw.logoDataUrl : '';
+  return {
+    clinicName: str(raw?.clinicName, 80),
+    tagline: str(raw?.tagline, 120),
+    address: str(raw?.address, 160),
+    cityUf: str(raw?.cityUf, 80),
+    phone: str(raw?.phone, 40),
+    email: str(raw?.email, 120),
+    site: str(raw?.site, 120),
+    logoDataUrl: logo,
+  };
+}
+
+export function sanitizeExamList(raw: unknown, max = 60): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of raw) {
+    const name = str(v, 120);
+    const key = name.toLowerCase();
+    if (name.length < 2 || seen.has(key)) continue;
+    seen.add(key);
+    out.push(name);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+export function sanitizeRxItems(raw: unknown, max = 30) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map((it: any) => ({ name: str(it?.name, 160), quantity: str(it?.quantity, 60), instructions: text(it?.instructions, 400) }))
+    .filter((it) => it.name.length >= 2)
+    .slice(0, max);
+}
+
+const sanitizeKits = (raw: unknown) => (Array.isArray(raw) ? raw : [])
+  .map((k: any) => ({ id: id(k?.id), name: str(k?.name, 60), exams: sanitizeExamList(k?.exams) }))
+  .filter((k) => k.name && k.exams.length)
+  .slice(0, 30);
+
+const sanitizeRxTemplates = (raw: unknown) => (Array.isArray(raw) ? raw : [])
+  .map((t: any) => ({ id: id(t?.id), name: str(t?.name, 60), items: sanitizeRxItems(t?.items), notes: text(t?.notes, 1000) }))
+  .filter((t) => t.name && t.items.length)
+  .slice(0, 40);
+
+const SETTINGS_SELECT = { letterhead: true, examKits: true, rxTemplates: true } as const;
+const settingsOut = (row: any) => ({
+  letterhead: row?.letterhead ?? null,
+  examKits: Array.isArray(row?.examKits) ? row.examKits : [],
+  rxTemplates: Array.isArray(row?.rxTemplates) ? row.rxTemplates : [],
+});
+const missingTable = (e: unknown) => /relation "doctor_(doc_settings|documents)" does not exist/i.test(String((e as Error)?.message));
+
+const router = Router();
+
+router.get('/doc-settings', requireDoctor, async (req: any, res, next) => {
+  try {
+    const row = await prisma.doctorDocSettings.findUnique({ where: { doctorId: req.doctorId }, select: SETTINGS_SELECT });
+    res.json(settingsOut(row));
+  } catch (e) {
+    if (missingTable(e)) { res.json(settingsOut(null)); return; }
+    next(e);
+  }
+});
+
+// Atualização PARCIAL: só o que veio no corpo muda (o timbrado é salvo no Perfil; kits e modelos,
+// de dentro do montador). Assim uma tela não apaga o que a outra gravou.
+router.put('/doc-settings', requireDoctor, async (req: any, res, next) => {
+  try {
+    const body = req.body ?? {};
+    const data: Record<string, unknown> = {};
+    if ('letterhead' in body) {
+      if (typeof body.letterhead?.logoDataUrl === 'string' && body.letterhead.logoDataUrl && (body.letterhead.logoDataUrl.length > LOGO_MAX_CHARS || !LOGO_RE.test(body.letterhead.logoDataUrl))) {
+        res.status(400).json({ error: 'Logo inválido ou grande demais. Use PNG ou JPG menor.' }); return;
+      }
+      data.letterhead = sanitizeLetterhead(body.letterhead);
+    }
+    if ('examKits' in body) data.examKits = sanitizeKits(body.examKits);
+    if ('rxTemplates' in body) data.rxTemplates = sanitizeRxTemplates(body.rxTemplates);
+    if (!Object.keys(data).length) { res.status(400).json({ error: 'Nada para salvar.' }); return; }
+    const row = await prisma.doctorDocSettings.upsert({
+      where: { doctorId: req.doctorId },
+      update: data,
+      create: { doctorId: req.doctorId, ...data },
+      select: SETTINGS_SELECT,
+    });
+    res.json(settingsOut(row));
+  } catch (e) { next(e); }
+});
+
+const DOC_SELECT = { id: true, kind: true, payload: true, createdAt: true } as const;
+
+router.get('/patients/:patientId/documents', requireDoctor, async (req: any, res, next) => {
+  try {
+    const patientId = String(req.params.patientId);
+    if (!(await requireExamsShare(req.doctorId, patientId))) { res.status(403).json({ error: 'Sem permissão.' }); return; }
+    // Só os documentos DESTE médico — outro médico do mesmo paciente não vê a receita alheia.
+    const items = await prisma.doctorDocument.findMany({
+      where: { doctorId: req.doctorId, patientId },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+      select: DOC_SELECT,
+    });
+    res.json({ items });
+  } catch (e) {
+    if (missingTable(e)) { res.json({ items: [] }); return; }
+    next(e);
+  }
+});
+
+router.post('/patients/:patientId/documents', requireDoctor, async (req: any, res, next) => {
+  try {
+    const patientId = String(req.params.patientId);
+    if (!(await requireExamsShare(req.doctorId, patientId))) { res.status(403).json({ error: 'Sem permissão.' }); return; }
+    const kind = String(req.body?.kind ?? '');
+    if (!KINDS.has(kind)) { res.status(400).json({ error: 'Tipo de documento inválido.' }); return; }
+
+    const patient = await prisma.patient.findUnique({ where: { id: patientId }, select: { id: true, ownerId: true } });
+    if (!patient) { res.status(404).json({ error: 'Paciente não encontrado.' }); return; }
+
+    if (kind === 'prescription') {
+      const items = sanitizeRxItems(req.body?.items);
+      if (!items.length) { res.status(400).json({ error: 'Inclua ao menos um item na receita.' }); return; }
+      const doc = await prisma.doctorDocument.create({
+        data: { doctorId: req.doctorId, patientId, kind, payload: { items, notes: text(req.body?.notes, 1000) } },
+        select: DOC_SELECT,
+      });
+      res.status(201).json({ document: doc, planned: 0 });
+      return;
+    }
+
+    const exams = sanitizeExamList(req.body?.exams);
+    if (!exams.length) { res.status(400).json({ error: 'Selecione ao menos um exame.' }); return; }
+    const rawDue = req.body?.collectionPlan?.dueInDays;
+    const dueInDays = rawDue == null ? null : Number(rawDue);
+    if (dueInDays != null && !ALLOWED_DUE_DAYS.has(dueInDays)) { res.status(400).json({ error: 'Prazo inválido (use 30, 60, 90 ou 180 dias).' }); return; }
+
+    const doc = await prisma.doctorDocument.create({
+      data: { doctorId: req.doctorId, patientId, kind, payload: { exams, indication: text(req.body?.indication, 300) } },
+      select: DOC_SELECT,
+    });
+
+    // Plano de coleta do paciente: um item por exame que ainda NÃO está pendente (não duplica).
+    let planned = 0;
+    if (dueInDays != null) {
+      const dueAt = new Date(Date.now() + dueInDays * MS_DAY);
+      const pending = await prisma.collectionChecklistItem.findMany({ where: { patientId, status: 'pending' }, select: { analyteCanonical: true } });
+      const have = new Set(pending.map((p) => p.analyteCanonical));
+      const fresh = exams
+        .map((name) => ({ analyteName: name, analyteCanonical: canonicalName(name) }))
+        .filter((x) => x.analyteCanonical && !have.has(x.analyteCanonical) && (have.add(x.analyteCanonical), true));
+      if (fresh.length) {
+        const r = await prisma.collectionChecklistItem.createMany({
+          data: fresh.map((x) => ({ patientId, doctorId: req.doctorId, analyteName: x.analyteName, analyteCanonical: x.analyteCanonical, dueAt })),
+        });
+        planned = r.count;
+        await prisma.reminder.create({
+          data: {
+            patientId, ownerId: patient.ownerId, title: 'Plano de coleta', dueDate: dueAt,
+            note: 'Você tem exames para coletar — toque para ver.', type: 'exame',
+            createdByDoctorId: req.doctorId, notifyOffsetsMin: [1440, 0],
+          },
+        }).catch(() => { /* o plano vive sem o lembrete */ });
+        await sendPushToUser(patient.ownerId, 'Plano de coleta', 'Você tem exames para coletar — toque para ver', { type: 'collection_checklist', patientId: patient.id })
+          .catch((e: any) => console.error('[doctor-docs] push do plano falhou:', e?.message));
+      }
+    }
+    res.status(201).json({ document: doc, planned });
+  } catch (e) { next(e); }
+});
+
+export default router;

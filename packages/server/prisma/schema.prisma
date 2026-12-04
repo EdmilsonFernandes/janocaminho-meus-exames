@@ -274,6 +274,7 @@ model Patient {
   ownerId      String
   owner        User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   notes        DoctorNote[]
+  doctorDocuments DoctorDocument[] // pedidos de exame e receitas emitidos pelo médico (04/12/26)
   fullName     String
   relationship String?   // parentesco: "Titular", "Filha", "Mãe", "Cônjuge"...
   gender       String?   // "male" | "female" — define a coluna de referência (Homens/Mulheres)
@@ -1229,6 +1230,8 @@ model Doctor {
   patientConsultations PatientConsultation[]
   insurances           DoctorInsurance[]
   notes        DoctorNote[]
+  docSettings  DoctorDocSettings? // papel timbrado + kits de exame + modelos de receita (04/12/26)
+  documents    DoctorDocument[]
   reviews      DoctorReview[]
   questions    DoctorQuestion[]
   invites      PatientInvite[]
@@ -2240,4 +2243,34 @@ model ConsultLink {
 
   @@index([patientId, createdAt])
   @@map("consult_links")
+}
+
+// DOCUMENTOS DO MÉDICO (04/12/26) — pedido de exames e receita impressos em papel timbrado.
+// Tabelas NOVAS (nada muda em doctors/patients): o timbrado, os kits de exame e os modelos de
+// receita são do médico; cada documento emitido fica guardado para reimpressão.
+// A receita sai SÓ do que o médico escreveu (modelos dele) — a IA não sugere medicamento.
+model DoctorDocSettings {
+  id          String   @id @default(cuid())
+  doctorId    String   @unique
+  doctor      Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  letterhead  Json?    // { clinicName, tagline, address, cityUf, phone, email, site, logoDataUrl }
+  examKits    Json?    // [{ id, name, exams: string[] }]
+  rxTemplates Json?    // [{ id, name, items: [{ name, quantity, instructions }], notes }]
+  updatedAt   DateTime @updatedAt
+
+  @@map("doctor_doc_settings")
+}
+
+model DoctorDocument {
+  id        String   @id @default(cuid())
+  doctorId  String
+  doctor    Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
+  patientId String
+  patient   Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  kind      String   // exam-order | prescription
+  payload   Json     // exam-order: { exams: string[], indication } · prescription: { items: [...], notes }
+  createdAt DateTime @default(now())
+
+  @@index([doctorId, patientId, createdAt])
+  @@map("doctor_documents")
 }

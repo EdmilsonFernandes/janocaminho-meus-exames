@@ -52,6 +52,8 @@ import { DoctorProfileForm } from '../components/doctors/portal/DoctorProfileFor
 import { DoctorChangePasswordForm } from '../components/doctors/portal/DoctorChangePasswordForm';
 import { NotesTab, Empty } from '../components/doctors/portal/NotesTab';
 import { CollectionChecklistPanel } from '../components/doctors/portal/CollectionChecklistPanel';
+import { ClinicDocsCard, type DocKind } from '../components/doctors/docs/ClinicDocsCard';
+import { LetterheadCard } from '../components/doctors/docs/Letterhead';
 import { PortalInvites } from '../components/doctors/portal/PortalInvites';
 import { PortalQuestions } from '../components/doctors/portal/PortalQuestions';
 import { PortalOverview } from '../components/doctors/portal/PortalOverview';
@@ -447,6 +449,9 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
   const [postSummary, setPostSummary] = useState<TeleconsultaSummary | null>(null);
   const [postTranscript, setPostTranscript] = useState<{ text: string | null; transcriptAt: string | null } | null>(null);
   const [teleSummaries, setTeleSummaries] = useState<Record<string, TeleconsultaSummary>>({});
+  // Documentos (04/12/26): a barra de ações abre o montador direto; planTick recarrega o plano de coleta.
+  const [docOpen, setDocOpen] = useState<{ kind: DocKind; tick: number }>({ kind: 'exam-order', tick: 0 });
+  const [planTick, setPlanTick] = useState(0);
   const [reqOpenId, setReqOpenId] = useState<string | null>(null); // drawer "Pedir exame" (id da teleconsulta de origem)
   const [telePatId, setTelePatId] = useState<string>('');
   const [teleFilter, setTeleFilter] = useState<'all' | 'today' | 'upcoming' | 'past'>('all');
@@ -666,6 +671,8 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
   const supportedTabs = computeTabs(scopes);
   // FAMÍLIAS (03/12/26): até 8 abas numa linha viraram 4 famílias; as abas de exame viram sub-abas.
   // Os ids das abas NÃO mudaram (focusTab('alterados') e os atalhos seguem valendo) e nenhuma tela saiu.
+  // Atalho do pedido de exames: nomes do que está fora da faixa AGORA (o médico decide se repete).
+  const docSuggested = useMemo(() => [...new Set(abnormalItems.filter((it: any) => it.isCurrent !== false && !it.isNormalizedInNewerExam).map((it: any) => String(it.name || '').trim()).filter(Boolean))].slice(0, 12) as string[], [abnormalItems]);
   const families = TAB_FAMILIES.map((f) => ({ ...f, tabs: f.tabs.filter((x) => supportedTabs.includes(x)) })).filter((f) => f.tabs.length > 0);
   const curFamily = families.find((f) => f.tabs.includes(tab)) ?? null;
   const lastSub = useRef<Record<string, string>>({});
@@ -1615,6 +1622,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
 
       <Box sx={{ maxWidth: LAYOUT.content, mx: 'auto', p: { xs: 2, md: 3 }, pb: { xs: 11, md: 4 }, bgcolor: 'background.default', minHeight: '100dvh', overflowX: 'hidden', width: '100%' }}>
         {view === 'profile' && <DoctorProfileForm token={token} doctor={doctor} onBack={() => setView('patients')} onSaved={(d) => setDoctor(d)} onPhoto={() => setPhotoVer((v) => v + 1)} photoVer={photoVer} isPremium={!!planInfo?.isPremium} />}
+        {view === 'profile' && <LetterheadCard token={token} doctor={doctor} />}
         {view === 'profile' && (
           <Box sx={{ maxWidth: 720, mx: 'auto', mt: 2, mb: 2 }}>
             <Button fullWidth variant="outlined" color="error" startIcon={<LogoutIcon />}
@@ -2037,6 +2045,23 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                   </Stack>
                 )}
 
+                {/* DOCUMENTOS (04/12/26): pedido de exames e receita em papel timbrado — primeiro
+                    bloco da aba, porque é o que a barra de ações abre. */}
+                {tab === 'notes' && !selExam && selected?.patient && (
+                  <Box sx={{ mb: 2 }}>
+                    <ClinicDocsCard
+                      token={token}
+                      patientId={selected.patient.id}
+                      patientName={selected.patient.fullName || selected.patient.name || 'Paciente'}
+                      doctor={doctor}
+                      suggested={docSuggested}
+                      openKind={docOpen.kind}
+                      openTick={docOpen.tick}
+                      onChanged={() => setPlanTick((v) => v + 1)}
+                    />
+                  </Box>
+                )}
+
                 {tab === 'notes' && !selExam && (
                   <NotesTab notes={notes} newNote={newNote} setNewNote={setNewNote} onAdd={addNote} onDelete={delNote} onSave={saveNote} patient={selected?.patient} />
                 )}
@@ -2046,7 +2071,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                     (mesmo contexto clínico do painel do paciente). */}
                 {tab === 'notes' && !selExam && selected?.patient && (
                   <Box id="plano-coleta" sx={{ scrollMarginTop: '140px' }}>
-                    <CollectionChecklistPanel patientId={selected.patient.id} token={token} />
+                    <CollectionChecklistPanel key={`${selected.patient.id}-${planTick}`} patientId={selected.patient.id} token={token} />
                   </Box>
                 )}
           </Box>
@@ -2304,7 +2329,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
         {(view === 'patients' && selected ? ([
           // PACIENTE ABERTO: a barra vira AÇÕES no polegar (painel de médicos: "pedir exame e
           // anotar resolvem 80% do que eu faço"). Voltar = seta da barra do paciente.
-          { label: 'Pedir exame', on: false, onClick: () => { focusTab('notes'); setTimeout(() => document.getElementById('plano-coleta')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250); }, icon: <AssignmentAddIcon />, badge: 0 },
+          { label: 'Pedir exame', on: false, onClick: () => { focusTab('notes'); setDocOpen((d) => ({ kind: 'exam-order', tick: d.tick + 1 })); }, icon: <AssignmentAddIcon />, badge: 0 },
           { label: 'Anotar', on: tab === 'notes' && !selExam, onClick: () => focusTab('notes'), icon: <NotePencil size={22} weight="duotone" />, badge: 0 },
           { label: 'Responder', on: tab === 'questions' && !selExam, onClick: () => focusTab('questions'), icon: <QuestionAnswerIcon />, badge: questions.filter((q: any) => q.status !== 'answered').length },
         ] as const) : ([

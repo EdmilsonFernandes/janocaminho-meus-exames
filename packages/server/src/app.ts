@@ -96,6 +96,7 @@ import specialistsRoutes from './routes/specialists.routes';
 // CHECKLIST DE COLETA (T2, 28/10/26): plano de exames a coletar definido pelo médico —
 // paciente vê em /api/collection-checklist; rotas do médico em /api/doctor/patients/:id/checklist.
 import collectionChecklistRoutes, { doctorRouter as collectionChecklistDoctorRouter } from './routes/collection.routes';
+import doctorDocsRoutes from './routes/doctorDocs.routes';
 import doctorVerificationRoutes from './routes/doctor-verification.routes';
 import { uaiidWebhookHandler } from './routes/uaiid-webhook.routes';
 // PATROCINADORES & CAMPANHAS (02/11/26): popup pós-login (paciente em /api/campaigns,
@@ -489,6 +490,7 @@ app.use('/api/doctor', feedbackDoctorRoutes); // /api/doctor/feedback/* (sem ove
 app.use('/api/doctor', doctorVerificationRoutes);
 app.use('/api/doctor', teleconsultaQueueDoctorRoutes); // fila imediata: online-presence + queue/calls (sem overlap)
 app.use('/api/doctor', collectionChecklistDoctorRouter); // checklist de coleta: patients/:id/checklist (sem overlap)
+app.use('/api/doctor', doctorDocsRoutes); // timbrado, kits, modelos e documentos emitidos: doc-settings + patients/:id/documents (sem overlap)
 app.use('/api/doctor-shares', doctorShareRoutes);
 app.use('/api/my-doctors', myDoctorsRoutes); // vínculo privado paciente↔médico (§1)
 app.use('/api/my-consultations', myConsultationsRoutes); // consultas registradas pelo paciente (§2)

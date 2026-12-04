@@ -1,0 +1,5 @@
+• Médico: pedido de exames em papel timbrado, com kits, catálogo e texto livre
+• Médico: receita a partir dos seus próprios modelos, pronta para imprimir e assinar
+• Timbrado do consultório no Perfil: logo, endereço e telefone, com prévia da folha
+• O pedido pode virar plano de coleta do paciente, com lembrete no app
+• Documentos emitidos ficam na ficha para reimprimir

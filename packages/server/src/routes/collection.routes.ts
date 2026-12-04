@@ -26,7 +26,7 @@ const ALLOWED_DUE_DAYS = new Set([30, 60, 90, 180]);
 const verifyDoctorToken = (token: string): any => {
   try { const p: any = jwt.verify(token, config.jwtSecret); return p?.type === 'doctor' ? p : null; } catch { return null; }
 };
-const requireDoctor = async (req: any, res: any, next: any) => {
+export const requireDoctor = async (req: any, res: any, next: any) => {
   const auth = req.headers.authorization;
   if (!auth?.startsWith('Bearer ')) { res.status(401).json({ error: 'Token obrigatório.' }); return; }
   const payload = verifyDoctorToken(auth.slice(7));
@@ -40,7 +40,7 @@ const requireDoctor = async (req: any, res: any, next: any) => {
 };
 
 /** Share ativo com scope 'exams' (mesma família clínica do /vitals e /context). */
-async function requireExamsShare(doctorId: string, patientId: string): Promise<boolean> {
+export async function requireExamsShare(doctorId: string, patientId: string): Promise<boolean> {
   const share = await prisma.doctorShare.findFirst({
     where: { doctorId, patientId, active: true, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
     select: { scopes: true },
