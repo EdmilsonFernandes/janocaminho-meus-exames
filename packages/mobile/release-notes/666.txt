@@ -1,0 +1,5 @@
+• Médico: "Para hoje" mostra quem precisa de você agora e o motivo
+• Ficha do paciente abre sempre no Resumo, com último exame e o que está fora da faixa
+• Abas organizadas: Resumo, Exames, Anotar e pedir, Perguntas
+• Valor alterado mostra se está acima ou abaixo e a referência
+• Seta de voltar retorna para onde você estava
