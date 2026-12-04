@@ -51,23 +51,27 @@ export const WatchPhoneSection = () => {
   return (
     <section
       id="relogio"
-      className="scroll-mt-20 border-y border-border bg-card py-14 sm:py-20"
+      className="scroll-mt-20 border-y border-border/80 bg-card/55 py-12 sm:py-18"
       aria-labelledby="watch-heading"
     >
       <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12 lg:gap-10">
-          {/* Coluna esquerda: Palco visual Smartwatch 3D realista + Celular Dr. Exame + 4 métricas confirmadas ao redor sem colisão */}
+        <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12 lg:gap-10">
+          {/* Coluna esquerda: Palco visual Smartwatch 3D realista + Celular Dr. Exame LADO A LADO em todos os tamanhos */}
           <div className="min-w-0 lg:col-span-7">
-            <div className="relative overflow-hidden rounded-2xl border border-border bg-background p-5 sm:p-7">
+            <div className="dx-glass-surface relative overflow-hidden rounded-2xl p-4 sm:p-7">
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-20 right-0 size-72 rounded-full bg-primary/10 blur-3xl"
+                className="pointer-events-none absolute -top-20 right-0 size-72 rounded-full bg-primary/14 blur-3xl"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -bottom-24 -left-12 size-64 rounded-full bg-copper-500/12 blur-3xl"
               />
 
-              {/* Palco de estúdio: Relógio e Celular lado a lado com respiro limpo (zero texto obstruído) */}
-              <div className="relative mx-auto flex flex-col items-center justify-center gap-5 py-2 sm:flex-row sm:items-center sm:gap-7">
+              {/* Palco de estúdio: Relógio e Celular SEMPRE lado a lado (cabe limpo em 360px e 390px!) */}
+              <div className="relative mx-auto flex flex-row items-center justify-center gap-2.5 py-2 sm:gap-7">
                 {/* Smartwatch 3D realista */}
-                <div className="relative w-[158px] shrink-0 sm:w-[178px]">
+                <div className="relative w-[118px] shrink-0 sm:w-[178px]">
                   <img
                     src={`${base}landing/smartwatch-studio.webp`}
                     alt="Smartwatch compatível com Google Health Connect no Android"
@@ -82,7 +86,7 @@ export const WatchPhoneSection = () => {
                     className="pointer-events-none absolute inset-x-0 top-[50%] flex -translate-y-1/2 items-center justify-center"
                     aria-hidden="true"
                   >
-                    <div className="relative flex size-[116px] flex-col items-center justify-center text-center sm:size-[130px]">
+                    <div className="relative flex size-[86px] flex-col items-center justify-center text-center sm:size-[130px]">
                       <svg
                         viewBox="0 0 120 120"
                         className="absolute inset-0 size-full -rotate-90"
@@ -94,7 +98,7 @@ export const WatchPhoneSection = () => {
                           r="52"
                           fill="none"
                           stroke="rgba(95, 201, 195, 0.16)"
-                          strokeWidth="5.5"
+                          strokeWidth="6"
                         />
                         <circle
                           cx="60"
@@ -102,19 +106,19 @@ export const WatchPhoneSection = () => {
                           r="52"
                           fill="none"
                           stroke="#5fc9c3"
-                          strokeWidth="5.5"
+                          strokeWidth="6"
                           strokeLinecap="round"
                           strokeDasharray="326.73"
                           strokeDashoffset="52.28"
                         />
                       </svg>
-                      <span className="font-heading text-lg font-extrabold leading-none tabular-nums text-white sm:text-xl">
+                      <span className="font-heading text-sm font-extrabold leading-none tabular-nums text-white sm:text-xl">
                         8.420
                       </span>
-                      <span className="mt-0.5 text-xs font-semibold text-[#5fc9c3]">
+                      <span className="mt-0.5 text-[11px] font-semibold text-[#5fc9c3] sm:text-xs">
                         passos
                       </span>
-                      <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-xs font-bold tabular-nums text-white/95">
+                      <span className="mt-1 hidden items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 text-xs font-bold tabular-nums text-white/95 sm:inline-flex">
                         <HeartPulse className="size-3 text-[#5fc9c3]" />
                         62 bpm
                       </span>
@@ -124,28 +128,28 @@ export const WatchPhoneSection = () => {
 
                 {/* Smartphone mostrando a interface viva do Dr. Exame */}
                 <div
-                  className="relative w-full max-w-[276px] shrink-0 rounded-[28px] border-[5px] border-[#1c2426] bg-[#101819] p-1 shadow-[0_24px_48px_-16px_rgba(15,23,42,0.34)] dark:border-[#2e3d3f] dark:ring-1 dark:ring-white/15"
+                  className="relative w-[190px] shrink-0 rounded-[24px] border-[4px] border-[#1c2426] bg-[#101819] p-1 shadow-[0_24px_48px_-16px_rgba(15,23,42,0.34)] dark:border-[#2e3d3f] dark:ring-1 dark:ring-white/15 sm:w-[276px] sm:rounded-[28px] sm:border-[5px]"
                   aria-label="Celular exibindo a tela Sinais e exames do aplicativo Dr. Exame (exemplo ilustrativo)"
                 >
                   <div
                     aria-hidden="true"
-                    className="mx-auto mt-1.5 mb-1 size-2 rounded-full bg-[#2a3436]"
+                    className="mx-auto mt-1 mb-1 size-1.5 rounded-full bg-[#2a3436] sm:mt-1.5 sm:size-2"
                   />
-                  <div className="overflow-hidden rounded-[20px] bg-card text-foreground">
+                  <div className="overflow-hidden rounded-[18px] bg-card text-foreground sm:rounded-[20px]">
                     {/* AppBar fiel ao app */}
-                    <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
-                      <div className="flex items-center gap-2">
-                        <DrExame size={22} sx={{ borderRadius: '6px' }} />
+                    <div className="flex items-center justify-between border-b border-border px-2.5 py-2 sm:px-3 sm:py-2.5">
+                      <div className="flex items-center gap-1.5 sm:gap-2">
+                        <DrExame size={20} sx={{ borderRadius: '6px' }} />
                         <span className="font-heading text-xs font-extrabold text-foreground">
                           Dr. Exame
                         </span>
                       </div>
-                      <span className="rounded-full bg-primary/12 px-2.5 py-0.5 text-xs font-bold text-primary">
+                      <span className="rounded-full bg-primary/12 px-2 py-0.5 text-xs font-bold text-primary">
                         Sinais
                       </span>
                     </div>
 
-                    <div className="space-y-2.5 p-3">
+                    <div className="space-y-2 p-2.5 sm:space-y-2.5 sm:p-3">
                       {/* Grade de atividade do celular aparece a partir de sm — no celular estreito as 4 métricas ficam nos cards logo abaixo */}
                       <div className="hidden rounded-xl border border-border bg-background p-2.5 sm:block">
                         <div className="flex items-center justify-between gap-2">
@@ -180,29 +184,29 @@ export const WatchPhoneSection = () => {
                         </div>
                       </div>
 
-                      <div className="rounded-xl border border-border bg-background p-2.5">
-                        <div className="flex items-center justify-between gap-2">
+                      <div className="rounded-xl border border-border bg-background p-2 sm:p-2.5">
+                        <div className="flex items-center justify-between gap-1.5">
                           <span className="text-xs font-bold text-foreground">Último exame</span>
-                          <span className="text-xs tabular-nums text-muted-foreground">
+                          <span className="hidden text-xs tabular-nums text-muted-foreground sm:inline">
                             {DEMO_EXAM_META.collectionDateLabel}
                           </span>
                         </div>
-                        <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="mt-1.5 flex items-center justify-between gap-1 text-xs">
                           <span className="text-muted-foreground">Glicemia</span>
-                          <span className="inline-flex items-center gap-1 font-bold tabular-nums text-success-foreground dark:text-success">
-                            <Check className="size-3" aria-hidden="true" />
-                            92 mg/dL
+                          <span className="inline-flex items-center gap-0.5 font-bold tabular-nums text-success-foreground dark:text-success">
+                            <Check className="size-3 shrink-0" aria-hidden="true" />
+                            92
                           </span>
                         </div>
-                        <div className="mt-1.5 flex items-center justify-between gap-2 text-xs">
-                          <span className="text-muted-foreground">Triglicerídeos</span>
-                          <span className="inline-flex items-center gap-1 font-bold tabular-nums text-warning-foreground dark:text-warning">
+                        <div className="mt-1 flex items-center justify-between gap-1 text-xs">
+                          <span className="text-muted-foreground">Triglic.</span>
+                          <span className="inline-flex items-center gap-0.5 font-bold tabular-nums text-warning-foreground dark:text-warning">
                             <ArrowUp className="size-3 shrink-0" aria-hidden="true" />
-                            186 mg/dL
+                            186
                           </span>
                         </div>
                         <p className="mt-1 mb-0 text-right text-xs font-semibold text-warning-foreground dark:text-warning">
-                          Acima da ref. (&lt; 150) · em queda
+                          Acima da ref. (&lt; 150)
                         </p>
                       </div>
                     </div>
@@ -211,13 +215,13 @@ export const WatchPhoneSection = () => {
               </div>
 
               {/* 4 métricas confirmadas do Health Connect em componentes reais da página — sempre 100% legíveis */}
-              <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+              <div className="mt-5 grid grid-cols-2 gap-2.5 sm:mt-6 sm:grid-cols-4">
                 {DEMO_WEARABLE_METRICS.map((item) => {
                   const Icon = METRIC_ICONS[item.id];
                   return (
                     <div
                       key={item.id}
-                      className="rounded-xl border border-border bg-card p-3"
+                      className="rounded-xl border border-border/80 bg-card/85 p-3"
                     >
                       <div className="flex items-center gap-1.5 text-xs font-semibold leading-tight text-muted-foreground">
                         <Icon className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
@@ -234,7 +238,7 @@ export const WatchPhoneSection = () => {
               </div>
 
               {/* Selo explícito de plataforma compatível e integração real */}
-              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-border/80 pt-4">
                 <div className="flex items-center gap-2.5">
                   <img
                     src={`${base}hc-icon.png`}
@@ -267,7 +271,7 @@ export const WatchPhoneSection = () => {
               >
                 Dados do relógio e histórico de exames no mesmo ambiente
               </h2>
-              <p className="mt-3 mb-0 text-base leading-relaxed text-muted-foreground">
+              <p className="mt-2.5 mb-0 text-sm leading-relaxed text-muted-foreground sm:text-base">
                 No app Android, o Dr. Exame lê sob sua permissão os registros de <strong>passos</strong>,{' '}
                 <strong>frequência cardíaca</strong>, <strong>calorias ativas</strong>,{' '}
                 <strong>distância</strong>, <strong>exercício</strong> e <strong>composição corporal</strong> do Google Health Connect — e reúne tudo ao lado dos seus exames de sangue.
@@ -275,7 +279,7 @@ export const WatchPhoneSection = () => {
             </div>
 
             {/* Card de tendência do exame ao lado dos sinais sincronizados */}
-            <div className="rounded-2xl border border-border bg-background p-4 sm:p-5">
+            <div className="dx-glass-surface rounded-2xl p-4 sm:p-5">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div>
                   <h3 className="m-0 font-heading text-base font-bold text-foreground">

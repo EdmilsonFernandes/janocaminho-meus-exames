@@ -12,6 +12,7 @@ import { WatchPhoneSection } from './WatchPhoneSection';
 import { AudiencePathsSection } from './AudiencePathsSection';
 import { MoreFeaturesSection } from './MoreFeaturesSection';
 import { PricingSection } from './PricingSection';
+import { Glp1PenShowcaseSection } from './Glp1PenShowcaseSection';
 
 const PLANS = {
   plan: {
@@ -144,6 +145,27 @@ describe('Landing redesign — contratos de produto e dados', () => {
     expect(offenders).toEqual([]);
     expect(classAttrs.some((cls) => cls.includes('linear-gradient(135deg,#147d77,#0f5f5a)') && cls.includes('text-white'))).toBe(true);
     expect(DEMO_SUMMARY.disclaimer).toContain('não realiza diagnóstico');
+  });
+
+  it('destaca a calculadora de canetas com atalhos reais e aviso de que não indica dose', () => {
+    const html = strip(
+      renderToString(
+        <MemoryRouter>
+          <Glp1PenShowcaseSection />
+        </MemoryRouter>,
+      ),
+    );
+    for (const route of [
+      '/calculadora-mounjaro',
+      '/calculadora-tirzepatida',
+      '/calculadora-ozempic',
+      '/calculadora-wegovy',
+      '/calculadora-retatrutida',
+    ]) {
+      expect(html).toContain(route);
+    }
+    expect(html).toContain('não indica dose');
+    expect(html).toContain('30 cliques');
   });
 
   it('links de privacidade respeitam a base do app (funciona em /minhasaude/ e no domínio próprio)', () => {

@@ -33,6 +33,7 @@ const chartConfig: ChartConfig = {
 
 export const ClinicalPanelSection = () => {
   const [activeKey, setActiveKey] = useState<DemoMarkerKey>('ldl');
+  const [mobileView, setMobileView] = useState<'evolucao' | 'tabela' | 'resumo'>('evolucao');
   const chartCardRef = useRef<HTMLDivElement>(null);
   const activeMarker = useMemo(() => getDemoMarker(activeKey), [activeKey]);
 
@@ -61,11 +62,11 @@ export const ClinicalPanelSection = () => {
   return (
     <section
       id="painel"
-      className="scroll-mt-20 bg-background py-14 sm:py-20"
+      className="scroll-mt-20 bg-transparent py-12 sm:py-18"
       aria-labelledby="panel-heading"
     >
       <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
           <div className="max-w-2xl">
             <h2
               id="panel-heading"
@@ -73,7 +74,7 @@ export const ClinicalPanelSection = () => {
             >
               Reúna exames antigos e acompanhe cada indicador ao longo do tempo
             </h2>
-            <p className="mt-3 mb-0 text-base leading-relaxed text-muted-foreground">
+            <p className="mt-2.5 mb-0 text-sm leading-relaxed text-muted-foreground sm:text-base">
               Um exame isolado mostra apenas uma foto. No Dr. Exame, laudos de meses e anos anteriores ficam lado a lado no gráfico e na tabela.
             </p>
           </div>
@@ -82,15 +83,56 @@ export const ClinicalPanelSection = () => {
           </Badge>
         </div>
 
-        {/* Grade responsiva: Gráfico (7 col) + Resumo/Alerta (5 col) + Tabela (12 col) */}
-        <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Barra segmentada de vidro só no mobile (< lg) — corta 2 telas de rolagem empilhada */}
+        <div
+          role="tablist"
+          aria-label="Visualizações do painel de exames no celular"
+          className="dx-glass-pill mt-5 grid grid-cols-3 gap-1 rounded-2xl p-1 lg:hidden"
+        >
+          {(
+            [
+              ['evolucao', 'Evolução'],
+              ['tabela', `Resultados (${DEMO_MARKERS.length})`],
+              ['resumo', 'Resumo'],
+            ] as const
+          ).map(([id, label]) => {
+            const active = mobileView === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setMobileView(id)}
+                className={[
+                  'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border-0 px-2 text-xs font-bold transition-colors',
+                  active
+                    ? 'bg-[#115e59] text-white'
+                    : 'bg-transparent text-muted-foreground hover:text-foreground',
+                ].join(' ')}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Grade responsiva: no desktop mostra os 3 juntos; no mobile alterna pela barra acima */}
+        <div className="mt-5 grid grid-cols-1 gap-5 lg:mt-8 lg:grid-cols-12">
           {/* Card 1: Gráfico de evolução */}
           <div
             ref={chartCardRef}
-            className="flex min-w-0 scroll-mt-24 flex-col rounded-2xl border border-border bg-card p-5 lg:col-span-7"
+            className={[
+              'dx-glass-surface min-w-0 scroll-mt-24 flex-col rounded-2xl p-4 sm:p-5 lg:col-span-7 lg:flex',
+              mobileView === 'evolucao' ? 'flex' : 'hidden',
+            ].join(' ')}
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Selecionar biomarcador no gráfico">
+            <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <div
+                className="dx-snap-row -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0"
+                role="group"
+                aria-label="Selecionar biomarcador no gráfico"
+              >
                 {PANEL_CHART_KEYS.map((key) => {
                   const m = getDemoMarker(key);
                   const isActive = key === activeKey;
@@ -101,10 +143,10 @@ export const ClinicalPanelSection = () => {
                       aria-pressed={isActive}
                       onClick={() => setActiveKey(key)}
                       className={[
-                        'inline-flex min-h-11 cursor-pointer items-center rounded-xl border px-3 text-xs font-bold transition-colors sm:text-sm',
+                        'inline-flex min-h-11 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-xl border px-3 text-xs font-bold transition-colors sm:text-sm',
                         isActive
                           ? 'border-primary bg-primary text-primary-foreground'
-                          : 'border-border bg-background text-foreground hover:bg-muted',
+                          : 'border-border bg-card/80 text-foreground hover:bg-muted',
                       ].join(' ')}
                     >
                       {m.shortName}
@@ -231,7 +273,12 @@ export const ClinicalPanelSection = () => {
           </div>
 
           {/* Card 2: Resumo e alertas do mesmo exame */}
-          <div className="flex min-w-0 flex-col justify-between gap-4 rounded-2xl border border-border bg-card p-5 lg:col-span-5">
+          <div
+            className={[
+              'dx-glass-surface min-w-0 flex-col justify-between gap-4 rounded-2xl p-4 sm:p-5 lg:col-span-5 lg:flex',
+              mobileView === 'resumo' ? 'flex' : 'hidden',
+            ].join(' ')}
+          >
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -294,7 +341,12 @@ export const ClinicalPanelSection = () => {
           </div>
 
           {/* Card 3: Tabela compacta de resultados (coerente com o gráfico acima) */}
-          <div className="min-w-0 rounded-2xl border border-border bg-card lg:col-span-12">
+          <div
+            className={[
+              'dx-glass-surface min-w-0 rounded-2xl lg:col-span-12 lg:block',
+              mobileView === 'tabela' ? 'block' : 'hidden',
+            ].join(' ')}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3.5">
               <div>
                 <h3 className="m-0 font-heading text-base font-bold text-foreground">
@@ -385,7 +437,8 @@ export const ClinicalPanelSection = () => {
                     aria-pressed={isSelected}
                     onClick={() => {
                       setActiveKey(m.key);
-                      chartCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      setMobileView('evolucao');
+                      chartCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                     }}
                     className={[
                       'flex w-full cursor-pointer flex-col gap-1.5 border-0 px-4 py-3.5 text-left transition-colors',

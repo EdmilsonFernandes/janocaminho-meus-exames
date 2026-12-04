@@ -18,7 +18,7 @@ export const LandingFooter = ({ isSports = false }: LandingFooterProps) => {
   return (
     <>
       {/* Bloco de fechamento + Download Android */}
-      <section className="bg-background py-14 sm:py-20" aria-labelledby="closing-cta-heading">
+      <section className="bg-transparent py-12 sm:py-18" aria-labelledby="closing-cta-heading">
         <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
           <div className="grid grid-cols-1 items-center gap-8 rounded-2xl border border-[#1f4340] bg-[#0c2422] p-6 text-white sm:p-10 lg:grid-cols-12">
             <div className="lg:col-span-7">
@@ -108,12 +108,12 @@ export const LandingFooter = ({ isSports = false }: LandingFooterProps) => {
         </div>
       </section>
 
-      {/* Rodapé legal e navegação */}
-      <footer className="border-t border-white/10 bg-[#071514] py-12 text-[#a8c7c4]">
+      {/* Rodapé legal e navegação (compacto em 2 colunas no mobile) */}
+      <footer className="border-t border-white/10 bg-[#071514] py-10 text-[#a8c7c4] sm:py-12">
         <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-8 lg:grid-cols-4">
             {/* Coluna 1: Identidade + Disclaimer obrigatório */}
-            <div className="space-y-3">
+            <div className="col-span-2 space-y-3 lg:col-span-1">
               <div className="flex items-center gap-2.5">
                 <DrExame size={34} sx={{ borderRadius: '12px' }} />
                 <span className="font-heading text-lg font-extrabold text-white">Dr. Exame</span>
@@ -174,7 +174,7 @@ export const LandingFooter = ({ isSports = false }: LandingFooterProps) => {
             </div>
 
             {/* Coluna 4: Suporte e documentos legais */}
-            <div>
+            <div className="col-span-2 lg:col-span-1">
               <h3 className="m-0 mb-3 font-heading text-sm font-bold text-white">Suporte e legal</h3>
               <ul className="m-0 list-none space-y-1 p-0 text-sm">
                 <li>

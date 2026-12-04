@@ -22,11 +22,11 @@ export const MoreFeaturesSection = ({ familyLimit, sportsEnabled }: MoreFeatures
   return (
     <section
       id="recursos"
-      className="scroll-mt-20 border-y border-border bg-card py-14 sm:py-20"
+      className="scroll-mt-20 border-y border-border/80 bg-card/55 py-12 sm:py-18"
       aria-labelledby="more-features-heading"
     >
       <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
           <div className="max-w-2xl">
             <h2
               id="more-features-heading"
@@ -34,23 +34,26 @@ export const MoreFeaturesSection = ({ familyLimit, sportsEnabled }: MoreFeatures
             >
               Mais recursos para o acompanhamento no dia a dia
             </h2>
-            <p className="mt-3 mb-0 text-base leading-relaxed text-muted-foreground">
+            <p className="mt-2.5 mb-0 text-sm leading-relaxed text-muted-foreground sm:text-base">
               Ferramentas em operação na web e no Android, sem promessa de diagnóstico e com controle dos seus dados.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => navigate('/features')}
-            className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 self-start rounded-xl border border-border bg-background px-4 text-sm font-bold text-primary transition-colors hover:bg-muted sm:self-end"
-          >
-            <span>Explorar todos os recursos</span>
-            <ArrowRight className="size-4" aria-hidden="true" />
-          </button>
+          <div className="flex items-center justify-between gap-3 sm:justify-end">
+            <span className="text-xs font-semibold text-primary sm:hidden">Deslize os cards →</span>
+            <button
+              type="button"
+              onClick={() => navigate('/features')}
+              className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-card/85 px-4 text-sm font-bold text-primary transition-colors hover:bg-muted"
+            >
+              <span>Ver todos</span>
+              <ArrowRight className="size-4" aria-hidden="true" />
+            </button>
+          </div>
         </div>
 
-        <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="dx-snap-row -mx-4 mt-6 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-4 pb-2 sm:mx-0 sm:mt-8 sm:grid sm:grid-cols-2 sm:gap-4 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3">
           {/* 1. Saúde Esportiva */}
-          <article className="flex flex-col justify-between rounded-2xl border border-border bg-background p-5">
+          <article className="dx-glass-surface flex w-[82vw] max-w-[310px] shrink-0 snap-center flex-col justify-between rounded-2xl p-5 sm:w-auto sm:max-w-none">
             <div>
               <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
                 <Dumbbell className="size-5" aria-hidden="true" />
@@ -80,7 +83,7 @@ export const MoreFeaturesSection = ({ familyLimit, sportsEnabled }: MoreFeatures
           </article>
 
           {/* 2. Dependentes e Família */}
-          <article className="flex flex-col justify-between rounded-2xl border border-border bg-background p-5">
+          <article className="dx-glass-surface flex w-[82vw] max-w-[310px] shrink-0 snap-center flex-col justify-between rounded-2xl p-5 sm:w-auto sm:max-w-none">
             <div>
               <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
                 <Users className="size-5" aria-hidden="true" />
@@ -105,7 +108,7 @@ export const MoreFeaturesSection = ({ familyLimit, sportsEnabled }: MoreFeatures
           </article>
 
           {/* 3. Calculadoras públicas */}
-          <article className="flex flex-col justify-between rounded-2xl border border-border bg-background p-5">
+          <article className="dx-glass-surface flex w-[82vw] max-w-[310px] shrink-0 snap-center flex-col justify-between rounded-2xl p-5 sm:w-auto sm:max-w-none">
             <div>
               <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
                 <Calculator className="size-5" aria-hidden="true" />
@@ -144,7 +147,7 @@ export const MoreFeaturesSection = ({ familyLimit, sportsEnabled }: MoreFeatures
           </article>
 
           {/* 4. Acessibilidade */}
-          <article className="flex flex-col justify-between rounded-2xl border border-border bg-background p-5">
+          <article className="dx-glass-surface flex w-[82vw] max-w-[310px] shrink-0 snap-center flex-col justify-between rounded-2xl p-5 sm:w-auto sm:max-w-none">
             <div>
               <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
                 <Accessibility className="size-5" aria-hidden="true" />
@@ -162,7 +165,7 @@ export const MoreFeaturesSection = ({ familyLimit, sportsEnabled }: MoreFeatures
           </article>
 
           {/* 5. Privacidade e LGPD */}
-          <article className="flex flex-col justify-between rounded-2xl border border-border bg-background p-5">
+          <article className="dx-glass-surface flex w-[82vw] max-w-[310px] shrink-0 snap-center flex-col justify-between rounded-2xl p-5 sm:w-auto sm:max-w-none">
             <div>
               <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
                 <ShieldCheck className="size-5" aria-hidden="true" />
@@ -197,7 +200,7 @@ export const MoreFeaturesSection = ({ familyLimit, sportsEnabled }: MoreFeatures
           </article>
 
           {/* 6. Medicamentos, lembretes e QR de emergência */}
-          <article className="flex flex-col justify-between rounded-2xl border border-border bg-background p-5">
+          <article className="dx-glass-surface flex w-[82vw] max-w-[310px] shrink-0 snap-center flex-col justify-between rounded-2xl p-5 sm:w-auto sm:max-w-none">
             <div>
               <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/12 text-primary">
                 <QrCode className="size-5" aria-hidden="true" />

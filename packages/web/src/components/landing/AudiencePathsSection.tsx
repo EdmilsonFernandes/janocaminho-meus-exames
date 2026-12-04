@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   User,
@@ -13,11 +14,12 @@ import { Badge } from '@/components/reui/badge';
 
 export const AudiencePathsSection = () => {
   const navigate = useNavigate();
+  const [mobileAudience, setMobileAudience] = useState<'paciente' | 'medico'>('paciente');
 
   return (
     <section
       id="para-quem"
-      className="scroll-mt-20 bg-background py-14 sm:py-20"
+      className="scroll-mt-20 bg-transparent py-12 sm:py-18"
       aria-labelledby="audience-heading"
     >
       <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
@@ -28,14 +30,54 @@ export const AudiencePathsSection = () => {
           >
             Um fluxo claro para pacientes — e um portal organizado para médicos
           </h2>
-          <p className="mt-3 mb-0 text-base leading-relaxed text-muted-foreground">
+          <p className="mt-2.5 mb-0 text-sm leading-relaxed text-muted-foreground sm:text-base">
             O paciente decide o que compartilhar e por quanto tempo. O médico recebe o histórico estruturado antes da consulta.
           </p>
         </div>
 
-        <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Alternador de vidro no mobile (< lg) — no desktop os 2 caminhos aparecem lado a lado */}
+        <div
+          role="tablist"
+          aria-label="Escolher perfil: paciente ou médico"
+          className="dx-glass-pill mt-5 grid grid-cols-2 gap-1 rounded-2xl p-1 lg:hidden"
+        >
+          {(
+            [
+              ['paciente', 'Sou paciente'],
+              ['medico', 'Sou médico'],
+            ] as const
+          ).map(([id, label]) => {
+            const active = mobileAudience === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setMobileAudience(id)}
+                className={[
+                  'inline-flex min-h-11 cursor-pointer items-center justify-center rounded-xl border-0 px-3 text-sm font-bold transition-colors',
+                  active
+                    ? id === 'medico'
+                      ? 'bg-[#0c1d1c] text-copper-300'
+                      : 'bg-[#115e59] text-white'
+                    : 'bg-transparent text-muted-foreground hover:text-foreground',
+                ].join(' ')}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="mt-5 grid grid-cols-1 gap-6 lg:mt-8 lg:grid-cols-2">
           {/* Caminho 1: Pacientes */}
-          <article className="flex flex-col justify-between rounded-2xl border border-border bg-card p-6 sm:p-8">
+          <article
+            className={[
+              'dx-glass-surface flex-col justify-between rounded-2xl p-5 sm:p-8 lg:flex',
+              mobileAudience === 'paciente' ? 'flex' : 'hidden',
+            ].join(' ')}
+          >
             <div>
               <div className="flex items-center justify-between gap-2">
                 <Badge variant="primary-light" radius="full" size="lg" className="font-bold">
@@ -104,7 +146,12 @@ export const AudiencePathsSection = () => {
           </article>
 
           {/* Caminho 2: Médicos (identidade cobre + escuro clínico coerente com /para-medicos) */}
-          <article className="flex flex-col justify-between rounded-2xl border border-[#243d3b] bg-[#0c1d1c] p-6 text-[#e8eef0] sm:p-8">
+          <article
+            className={[
+              'flex-col justify-between rounded-2xl border border-[#243d3b] bg-[#0c1d1c] p-5 text-[#e8eef0] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] sm:p-8 lg:flex',
+              mobileAudience === 'medico' ? 'flex' : 'hidden',
+            ].join(' ')}
+          >
             <div>
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-copper-500/35 bg-copper-500/15 px-3 py-1 text-xs font-bold text-copper-300">

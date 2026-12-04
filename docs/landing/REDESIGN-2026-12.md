@@ -11,8 +11,10 @@
 | 1 | Abertura | `pages/Landing.tsx` | H1 “Entenda seus exames e acompanhe o que mudou.”, CTA principal (`/registrar`), teste sem cadastro, Google Play e login discretos |
 | 2 | Demonstração em 3 abas | `landing/HeroInteractiveDemo.tsx` | Mesmo exame fictício em **Laudo**, **Resumo por IA** e **Evolução** (Base UI Tabs, gráfico Recharts) |
 | 3 | Como funciona | `landing/HowItWorksSection.tsx` | 3 passos com recortes da interface + fluxo real “Decifre” sem cadastro (`#demo`) |
+| 3a | Canetas e seringas (GLP-1) | `landing/Glp1PenShowcaseSection.tsx` | Seletor de cliques e seringa arrastável (componentes reais do app) + atalhos Mounjaro, Tirzepatida, Ozempic, Wegovy, Retatrutida |
 | 4 | Painel de exames e histórico | `landing/ClinicalPanelSection.tsx` | Gráfico de evolução (6 marcadores, faixa de referência, linha “hoje”), card de resumo/alerta e tabela |
 | 5 | Relógio, celular e exames | `landing/WatchPhoneSection.tsx` | Smartwatch + celular com o app; métricas do Health Connect; tendência de exame ao lado |
+| 5a | Teleconsulta por vídeo | `landing/TeleconsultaShowcase.tsx` | Chamada simulada (médico + paciente), brief clínico, consentimento CFM 2.314/22 e PIX; em 4 pilares |
 | 6 | Paciente e médico | `landing/AudiencePathsSection.tsx` | Dois caminhos; teleconsulta no fluxo; destinos `/registrar`, `/entrar`, `/para-medicos`, `/entrar/medico` |
 | 7 | Mais recursos | `landing/MoreFeaturesSection.tsx` | Saúde Esportiva, dependentes, calculadoras, acessibilidade, privacidade, remédios/lembretes/QR |
 | 8 | Planos e créditos | `landing/PricingSection.tsx` | Valores lidos da API (`/billing/plans` e `/public/config`) |
@@ -69,6 +71,14 @@ Legenda: **Prod** = rota + tela + implementação; **Flag** = depende de configu
 A landing renderiza esses valores a partir da resposta da API e **omite o número** quando a API não responde.
 
 ## 4. Principais mudanças
+
+**Atualização de 04/12 (feedback do dono):** o showcase da teleconsulta voltou para a home e o celular ganhou o
+acabamento “Consultório de Vidro” — superfícies translúcidas com aresta de luz (`dx-glass-surface`,
+`dx-glass-pill`) sobre fundo atmosférico (`dx-landing-mesh`), definidos em `doctor-v2/tw.css`. No celular:
+demonstração já na 1ª dobra, relógio e celular lado a lado, passos/recursos/planos em carrossel com snap,
+painel e “paciente × médico” com barra segmentada, rodapé em 2 colunas (altura da página em 390 px: ~17.000 → ~13.700 px,
+já somando as duas seções novas). Entrou a seção **Canetas e seringas (GLP-1)** com as peças reais da calculadora.
+O vidro só em cartões de conteúdo (nunca atrás de número de exame: os painéis de dado seguem opacos).
 
 - **Abertura:** H1 novo, CTA único ligado a `/registrar`, demonstração em 3 abas com o mesmo exame fictício.
 - **Painel:** gráfico + tabela + resumo coerentes; status sempre com ícone + texto + cor; data do último resultado visível.

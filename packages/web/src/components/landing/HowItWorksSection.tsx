@@ -16,26 +16,31 @@ export const HowItWorksSection = ({
   return (
     <section
       id="como-funciona"
-      className="scroll-mt-20 border-y border-border bg-card py-14 sm:py-20"
+      className="scroll-mt-20 border-y border-border/80 bg-card/55 py-12 sm:py-18"
       aria-labelledby="how-heading"
     >
       <div className="mx-auto max-w-[1200px] px-4 sm:px-6 lg:px-8">
-        <div className="max-w-2xl">
-          <h2
-            id="how-heading"
-            className="m-0 font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-4xl"
-          >
-            Do laudo parado no celular ao histórico organizado em três passos
-          </h2>
-          <p className="mt-3 mb-0 text-base leading-relaxed text-muted-foreground">
-            Funciona com exames que você já tem — de qualquer laboratório, em PDF ou foto.
-          </p>
+        <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+          <div className="max-w-2xl">
+            <h2
+              id="how-heading"
+              className="m-0 font-heading text-2xl font-extrabold tracking-tight text-foreground sm:text-4xl"
+            >
+              Do laudo parado no celular ao histórico organizado em três passos
+            </h2>
+            <p className="mt-2.5 mb-0 text-sm leading-relaxed text-muted-foreground sm:text-base">
+              Funciona com exames que você já tem — de qualquer laboratório, em PDF ou foto.
+            </p>
+          </div>
+          <span className="text-xs font-semibold text-primary lg:hidden">
+            Deslize para ver os 3 passos →
+          </span>
         </div>
 
-        {/* 3 passos com recortes limpos da interface */}
-        <div className="mt-8 grid grid-cols-1 gap-5 lg:grid-cols-3">
+        {/* 3 passos: carrossel horizontal com snap no mobile, grade 3 colunas no desktop */}
+        <div className="dx-snap-row -mx-4 mt-6 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-4 pb-2 lg:mx-0 lg:mt-8 lg:grid lg:grid-cols-3 lg:gap-5 lg:overflow-visible lg:px-0 lg:pb-0">
           {/* Passo 1 */}
-          <article className="flex flex-col justify-between rounded-2xl border border-border bg-background p-5 transition-colors hover:border-primary/40">
+          <article className="dx-glass-surface flex w-[84vw] max-w-[330px] shrink-0 snap-center flex-col justify-between rounded-2xl p-5 transition-colors hover:border-primary/40 lg:w-auto lg:max-w-none">
             <div>
               <div className="flex items-start gap-3">
                 <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 font-heading text-sm font-extrabold tabular-nums text-primary">
@@ -80,7 +85,7 @@ export const HowItWorksSection = ({
           </article>
 
           {/* Passo 2 */}
-          <article className="flex flex-col justify-between rounded-2xl border border-border bg-background p-5 transition-colors hover:border-primary/40">
+          <article className="dx-glass-surface flex w-[84vw] max-w-[330px] shrink-0 snap-center flex-col justify-between rounded-2xl p-5 transition-colors hover:border-primary/40 lg:w-auto lg:max-w-none">
             <div>
               <div className="flex items-start gap-3">
                 <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 font-heading text-sm font-extrabold tabular-nums text-primary">
@@ -121,7 +126,7 @@ export const HowItWorksSection = ({
           </article>
 
           {/* Passo 3 */}
-          <article className="flex flex-col justify-between rounded-2xl border border-border bg-background p-5 transition-colors hover:border-primary/40">
+          <article className="dx-glass-surface flex w-[84vw] max-w-[330px] shrink-0 snap-center flex-col justify-between rounded-2xl p-5 transition-colors hover:border-primary/40 lg:w-auto lg:max-w-none">
             <div>
               <div className="flex items-start gap-3">
                 <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 font-heading text-sm font-extrabold tabular-nums text-primary">
@@ -175,7 +180,7 @@ export const HowItWorksSection = ({
         {/* Barra de ação e fluxo real "Decifre seu exame" sem cadastro (#demo) */}
         <div
           id="demo"
-          className="mt-8 scroll-mt-24 rounded-2xl border border-border bg-background p-5 sm:p-6"
+          className="dx-glass-surface mt-6 scroll-mt-24 rounded-2xl p-5 sm:mt-8 sm:p-6"
         >
           <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
             <div className="min-w-0">

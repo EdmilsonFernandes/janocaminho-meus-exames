@@ -110,7 +110,7 @@ export const PricingSection = ({ welcomeCredits, planInfo, cardEnabled }: Pricin
   return (
     <section
       id="planos"
-      className="scroll-mt-20 bg-background py-14 sm:py-20"
+      className="scroll-mt-20 bg-transparent py-12 sm:py-18"
       aria-labelledby="pricing-heading"
     >
       <div className="mx-auto max-w-[1100px] px-4 sm:px-6 lg:px-8">
@@ -121,13 +121,13 @@ export const PricingSection = ({ welcomeCredits, planInfo, cardEnabled }: Pricin
           >
             Comece grátis e pague só se precisar de mais
           </h2>
-          <p className="mt-3 mb-0 text-base leading-relaxed text-muted-foreground">
+          <p className="mt-2.5 mb-0 text-sm leading-relaxed text-muted-foreground sm:text-base">
             Sem cartão para criar conta. Os valores abaixo refletem a tabela vigente no app.
           </p>
         </div>
 
         {/* Régua transparente de créditos (100% dinâmica da API) — chips, sem separador órfão ao quebrar linha */}
-        <ul className="m-0 mt-6 flex list-none flex-wrap items-center justify-center gap-2 rounded-2xl border border-border bg-card px-4 py-3 p-0 text-xs font-semibold sm:text-sm" aria-label="Regras de créditos">
+        <ul className="dx-glass-surface m-0 mt-5 flex list-none flex-wrap items-center justify-center gap-2 rounded-2xl px-3.5 py-3 p-0 text-xs font-semibold sm:mt-6 sm:px-4 sm:text-sm" aria-label="Regras de créditos">
           {creditRules.map((rule) => (
             <li key={rule.label} className="rounded-full bg-muted/70 px-3 py-1.5 text-muted-foreground">
               <span className="text-foreground">{rule.label}:</span> {rule.value}
@@ -135,14 +135,18 @@ export const PricingSection = ({ welcomeCredits, planInfo, cardEnabled }: Pricin
           ))}
         </ul>
 
-        {/* 3 cards de plano (sem scale(1.04) nem borda+sombra pesada) */}
-        <div className="mt-7 grid grid-cols-1 gap-5 md:grid-cols-3">
+        <p className="mt-4 mb-0 text-center text-xs font-semibold text-primary md:hidden">
+          Deslize para comparar os 3 planos →
+        </p>
+
+        {/* 3 cards de plano: carrossel com snap no mobile (Mensal primeiro), grade 3 colunas no desktop */}
+        <div className="dx-snap-row -mx-4 mt-3 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-4 pb-2 md:mx-0 md:mt-7 md:grid md:grid-cols-3 md:gap-5 md:overflow-visible md:px-0 md:pb-0">
           {cards.map((card) => (
             <article
               key={card.name}
               className={[
-                'flex flex-col justify-between rounded-2xl bg-card p-6',
-                card.highlight ? 'border-2 border-primary' : 'border border-border',
+                'dx-glass-surface flex w-[84vw] max-w-[330px] shrink-0 snap-center flex-col justify-between rounded-2xl p-5 sm:p-6 md:w-auto md:max-w-none',
+                card.highlight ? 'order-first border-2 border-primary md:order-none' : '',
               ].join(' ')}
             >
               <div>

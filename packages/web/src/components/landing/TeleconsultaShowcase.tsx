@@ -11,10 +11,8 @@ import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import SignalCellularAltIcon from '@mui/icons-material/SignalCellularAlt';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
-import WatchIcon from '@mui/icons-material/Watch';
 import QrCode2Icon from '@mui/icons-material/QrCode2';
 import FactCheckOutlinedIcon from '@mui/icons-material/FactCheckOutlined';
-import PixIcon from '@mui/icons-material/Pix';
 import { DrExame } from '../DrExame';
 
 type Phase = 'prejoin' | 'connecting' | 'incall';
@@ -94,11 +92,14 @@ export const TeleconsultaShowcase = ({ onCta }: { onCta?: () => void }) => {
       id="teleconsulta"
       ref={sectionRef}
       sx={{
-        py: { xs: 6, md: 10 },
+        py: { xs: 7, md: 10 },
         scrollMarginTop: 80,
         position: 'relative',
         overflow: 'hidden',
-        bgcolor: 'background.default',
+        bgcolor: 'transparent',
+        borderTop: '1px solid',
+        borderBottom: '1px solid',
+        borderColor: 'divider',
         '&::before': {
           content: '""',
           position: 'absolute',
@@ -108,144 +109,116 @@ export const TeleconsultaShowcase = ({ onCta }: { onCta?: () => void }) => {
           height: 480,
           borderRadius: '50%',
           pointerEvents: 'none',
-          background: 'radial-gradient(circle, rgba(32,178,170,0.18) 0%, transparent 68%)',
+          background: 'radial-gradient(circle, rgba(32,178,170,0.16) 0%, transparent 68%)',
           opacity: 0.75,
         },
       }}
     >
       <Box
         sx={{
-          maxWidth: 1120,
+          maxWidth: 1200,
           mx: 'auto',
-          px: { xs: 2.5, sm: 4 },
+          px: { xs: 2, sm: 3, lg: 4 },
           display: 'grid',
           gridTemplateColumns: { xs: '1fr', md: '1.05fr 0.95fr' },
-          gap: { xs: 5, md: 8 },
+          gap: { xs: 4, md: 7 },
           alignItems: 'center',
         }}
       >
         {/* ── Coluna Textos & Vantagens ─────────────────────────────── */}
-        <Box>
-          <Chip
-            label="NOVO ✨ Telemedicina Oficial no App"
-            sx={{
-              mb: 2,
-              height: 32,
-              fontWeight: 800,
-              fontSize: 13,
-              letterSpacing: '0.02em',
-              bgcolor: 'rgba(32,178,170,0.12)',
-              color: '#0f766e',
-              border: '1px solid rgba(32,178,170,0.3)',
-            }}
-          />
+        <Box sx={{ order: { xs: 2, md: 1 } }}>
           <Typography
+            component="h2"
             sx={{
               fontFamily: '"Poppins",sans-serif',
               fontWeight: 800,
-              fontSize: { xs: '2rem', md: '2.75rem' },
-              lineHeight: 1.15,
+              fontSize: { xs: '1.65rem', sm: '2.1rem', md: '2.5rem' },
+              lineHeight: 1.12,
               letterSpacing: '-0.025em',
               color: 'text.primary',
-              mb: 2,
+              mb: 1.75,
             }}
           >
-            A consulta médica agora acontece{' '}
-            <Box
-              component="span"
-              sx={{
-                fontFamily: "'Instrument Serif', Georgia, serif",
-                fontStyle: 'italic',
-                fontWeight: 400,
-                color: '#178f89',
-              }}
-            >
-              aqui dentro
-            </Box>
+            Teleconsulta por vídeo direto no app, com seus exames na tela do médico
           </Typography>
           <Typography
             sx={{
               color: 'text.secondary',
-              fontSize: 16.5,
-              lineHeight: 1.75,
-              maxWidth: 500,
+              fontSize: { xs: 15, md: 16.5 },
+              lineHeight: 1.65,
+              maxWidth: 520,
+              mb: 3,
+            }}
+          >
+            Seu médico agenda, você aceita o termo de telemedicina e entra na chamada dentro do Dr. Exame — sem link solto em outro aplicativo e com seu histórico organizado ao lado.
+          </Typography>
+
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+              gap: 1.5,
               mb: 3.5,
             }}
           >
-            Seu médico agenda, você recebe o aviso no celular, autoriza com um único toque e entra
-            na chamada — com vídeo nítido em alta definição, histórico integrado e total segurança
-            jurídica e médica.
-          </Typography>
-
-          <Stack spacing={2} sx={{ mb: 4 }}>
             {[
               {
-                icon: <AutoAwesomeIcon sx={{ fontSize: 21 }} />,
-                title: 'Brief clínico do médico durante a chamada',
-                desc: 'Valores alterados em destaque e o histórico do paciente a um toque — sem caçar em outro app.',
+                icon: <AutoAwesomeIcon sx={{ fontSize: 19 }} />,
+                title: 'Brief clínico na chamada',
+                desc: 'Exames, valores alterados e sinais do Health Connect (passos, FC e calorias) prontos pro médico.',
               },
               {
-                icon: <WatchIcon sx={{ fontSize: 21 }} />,
-                title: 'Sinais vitais do smartwatch chegam junto',
-                desc: 'Sono, batimentos e passos (Health Connect) já na tela do médico na hora da consulta.',
+                icon: <VideocamIcon sx={{ fontSize: 19 }} />,
+                title: 'Vídeo direto no fluxo',
+                desc: 'Sala privativa com áudio e vídeo em HD e consentimento eletrônico (Art. 15 · Res. CFM 2.314/22).',
               },
               {
-                icon: <VideocamIcon sx={{ fontSize: 21 }} />,
-                title: 'Chamada de vídeo direto no app',
-                desc: 'Sem link externo, sem Google Meet ou Zoom — vídeo e áudio em alta definição, sala privativa.',
+                icon: <FactCheckOutlinedIcon sx={{ fontSize: 19 }} />,
+                title: 'Transcrição e resumo aprovados',
+                desc: 'Com seu consentimento, a IA prepara o rascunho e o médico revisa e aprova antes de liberar.',
               },
               {
-                icon: <MicIcon sx={{ fontSize: 21 }} />,
-                title: 'Transcrição da consulta por IA ✨',
-                desc: 'Só com o seu consentimento: o áudio é efêmero e o texto organizado fica no prontuário.',
-              },
-              {
-                icon: <FactCheckOutlinedIcon sx={{ fontSize: 21 }} />,
-                title: 'Resumo que o seu médico aprova ✨',
-                desc: 'A IA prepara o rascunho, seu médico revisa — e só então o resumo chega até você. Transparência em cada linha.',
-              },
-              {
-                icon: <QrCode2Icon sx={{ fontSize: 21 }} />,
-                title: 'Consulta particular com PIX no app',
-                desc: 'O médico define o valor, você paga no card da consulta — sem repasse, sem burocracia.',
-              },
-              {
-                icon: <PixIcon sx={{ fontSize: 21 }} />,
-                title: 'Não deu certo? Seu PIX volta',
-                desc: 'Se a consulta não acontece, por falta ou falha técnica, o estorno é automático. Sem pedir, sem esperar.',
-              },
-              {
-                icon: <VerifiedIcon sx={{ fontSize: 21 }} />,
-                title: 'Consentimento Art. 15 · CFM 2.314/22',
-                desc: 'Registro eletrônico de autorização antes de iniciar, cumprindo o padrão CFM.',
+                icon: <QrCode2Icon sx={{ fontSize: 19 }} />,
+                title: 'PIX no card da consulta',
+                desc: 'Em consultas particulares, o médico define o valor e você paga por PIX no próprio card.',
               },
             ].map((f) => (
-              <Stack key={f.title} direction="row" spacing={1.75} alignItems="flex-start">
+              <Box
+                key={f.title}
+                className="dx-glass-surface"
+                sx={{
+                  borderRadius: '16px',
+                  p: 1.75,
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  gap: 1.25,
+                }}
+              >
                 <Box
                   sx={{
-                    width: 42,
-                    height: 42,
-                    borderRadius: '13px',
+                    width: 36,
+                    height: 36,
+                    borderRadius: '12px',
                     display: 'grid',
                     placeItems: 'center',
-                    bgcolor: 'rgba(32,178,170,0.12)',
-                    color: '#14b8a6',
+                    bgcolor: 'rgba(17,94,89,0.12)',
+                    color: (t) => (t.palette.mode === 'dark' ? '#5fc9c3' : '#115e59'),
                     flexShrink: 0,
                   }}
                 >
                   {f.icon}
                 </Box>
-                <Box>
-                  <Typography sx={{ fontWeight: 700, fontSize: 15.5, color: 'text.primary' }}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography sx={{ fontWeight: 700, fontSize: 14, color: 'text.primary', lineHeight: 1.3 }}>
                     {f.title}
                   </Typography>
-                  <Typography sx={{ color: 'text.secondary', fontSize: 13.5, lineHeight: 1.55 }}>
+                  <Typography sx={{ color: 'text.secondary', fontSize: 12.5, lineHeight: 1.45, mt: 0.4 }}>
                     {f.desc}
                   </Typography>
                 </Box>
-              </Stack>
+              </Box>
             ))}
-          </Stack>
+          </Box>
 
           <Button
             variant="contained"
@@ -255,36 +228,37 @@ export const TeleconsultaShowcase = ({ onCta }: { onCta?: () => void }) => {
             sx={{
               textTransform: 'none',
               fontWeight: 800,
-              fontSize: 16,
-              borderRadius: '999px',
-              px: 4,
-              py: 1.5,
-              background: 'linear-gradient(135deg,#20b2aa,#0f766e)',
-              boxShadow: '0 8px 24px rgba(32,178,170,0.35)',
+              fontSize: 15,
+              minHeight: 48,
+              width: { xs: '100%', sm: 'auto' },
+              borderRadius: '12px',
+              px: 3.5,
+              bgcolor: '#115e59',
+              background: 'linear-gradient(135deg,#147d77,#0f5f5a)',
+              color: '#ffffff',
+              boxShadow: 'none',
               '&:hover': {
-                background: 'linear-gradient(135deg,#24c9c1,#118a81)',
-                boxShadow: '0 10px 28px rgba(32,178,170,0.48)',
-                transform: 'translateY(-2px)',
+                background: 'linear-gradient(135deg,#116e69,#0b4f4a)',
+                boxShadow: 'none',
               },
-              transition: 'all 0.2s ease',
             }}
           >
-            Quero consultar pelo app
+            Criar conta e conhecer no app
           </Button>
         </Box>
 
         {/* ── Simulacro de Celular Interativo Ultra-Realista ─────────── */}
-        <Box sx={{ justifySelf: { xs: 'center', md: 'end' }, position: 'relative' }}>
+        <Box sx={{ justifySelf: { xs: 'center', md: 'end' }, position: 'relative', order: { xs: 1, md: 2 } }}>
           {/* Sombra 3D e Brilho de Borda do Smartphone */}
           <Box
             sx={{
-              width: { xs: 300, sm: 330 },
-              borderRadius: '46px',
-              p: '11px',
+              width: { xs: 280, sm: 320 },
+              borderRadius: '44px',
+              p: '10px',
               position: 'relative',
               background: 'linear-gradient(165deg, #2d3f3d 0%, #101c1a 60%, #080f0e 100%)',
               boxShadow:
-                '0 30px 80px rgba(10,35,33,0.45), 0 10px 25px rgba(0,0,0,0.4), inset 0 0 0 1px rgba(255,255,255,0.15)',
+                '0 28px 70px rgba(10,35,33,0.38), 0 8px 22px rgba(0,0,0,0.34), inset 0 0 0 1px rgba(255,255,255,0.16)',
             }}
           >
             {/* Dynamic Island / Notch */}
@@ -832,13 +806,15 @@ export const TeleconsultaShowcase = ({ onCta }: { onCta?: () => void }) => {
                       textTransform: 'none',
                       fontWeight: 800,
                       fontSize: 15,
-                      borderRadius: '999px',
-                      py: 1.35,
-                      background: 'linear-gradient(135deg, #20b2aa, #0f766e)',
-                      boxShadow: '0 8px 24px rgba(32,178,170,0.45)',
+                      minHeight: 44,
+                      borderRadius: '12px',
+                      py: 1.25,
+                      bgcolor: '#115e59',
+                      background: 'linear-gradient(135deg, #147d77, #0f5f5a)',
+                      color: '#ffffff',
+                      boxShadow: 'none',
                       '&:hover': {
-                        background: 'linear-gradient(135deg, #24c9c1, #118a81)',
-                        transform: 'scale(1.03)',
+                        background: 'linear-gradient(135deg, #116e69, #0b4f4a)',
                       },
                     }}
                   >
@@ -849,11 +825,12 @@ export const TeleconsultaShowcase = ({ onCta }: { onCta?: () => void }) => {
                     sx={{
                       textAlign: 'center',
                       fontSize: 12,
-                      color: 'rgba(255,255,255,0.5)',
+                      color: 'rgba(255,255,255,0.6)',
                       mt: 1,
+                      mb: 3,
                     }}
                   >
-                    Sala médica privativa · Toque para testar
+                    Sala médica privativa
                   </Typography>
                 </Box>
               )}
@@ -861,19 +838,21 @@ export const TeleconsultaShowcase = ({ onCta }: { onCta?: () => void }) => {
               {/* Tag Discreta de Simulação no Rodapé */}
               <Chip
                 size="small"
-                label="simulação interativa ao vivo"
+                label="Simulação interativa · toque para testar"
                 sx={{
                   position: 'absolute',
-                  bottom: 8,
+                  bottom: 10,
                   left: '50%',
                   transform: 'translateX(-50%)',
                   zIndex: 25,
-                  height: 19,
-                  fontSize: 8.5,
+                  height: 22,
+                  fontSize: 11,
                   fontWeight: 700,
-                  bgcolor: 'rgba(0,0,0,0.45)',
-                  color: 'rgba(255,255,255,0.7)',
-                  backdropFilter: 'blur(4px)',
+                  bgcolor: 'rgba(0,0,0,0.62)',
+                  color: 'rgba(255,255,255,0.86)',
+                  backdropFilter: 'blur(6px)',
+                  whiteSpace: 'nowrap',
+                  '& .MuiChip-label': { whiteSpace: 'nowrap', px: 1.25 },
                 }}
               />
             </Box>

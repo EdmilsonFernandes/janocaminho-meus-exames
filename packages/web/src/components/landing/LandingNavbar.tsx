@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Menu, ArrowRight, Smartphone, Stethoscope, Calculator, ShieldCheck, HelpCircle, Sparkles, Layers } from 'lucide-react';
+import { Menu, ArrowRight, Smartphone, Stethoscope, Calculator, ShieldCheck, HelpCircle, Sparkles, Layers, Video } from 'lucide-react';
 import { DrExame } from '../DrExame';
 import { SmartAppBanner } from '../SmartAppBanner';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
@@ -36,7 +36,9 @@ export const LandingNavbar = ({ scrolled, isSports = false, onGoToSection }: Lan
 
   const navLinks = [
     { label: 'Como funciona', action: () => onGoToSection('como-funciona') },
+    { label: 'Canetas', action: () => onGoToSection('canetas') },
     { label: 'Painel', action: () => onGoToSection('painel') },
+    { label: 'Teleconsulta', action: () => onGoToSection('teleconsulta') },
     { label: 'Para médicos', action: () => navigate('/para-medicos') },
     { label: 'Planos', action: () => onGoToSection('planos') },
   ];
@@ -159,6 +161,7 @@ export const LandingNavbar = ({ scrolled, isSports = false, onGoToSection }: Lan
               { label: 'Como funciona', icon: Sparkles, fn: () => onGoToSection('como-funciona') },
               { label: 'Painel e histórico', icon: Layers, fn: () => onGoToSection('painel') },
               { label: 'Relógio e celular (Android)', icon: Smartphone, fn: () => onGoToSection('relogio') },
+              { label: 'Teleconsulta por vídeo', icon: Video, fn: () => onGoToSection('teleconsulta') },
               { label: 'Para médicos', icon: Stethoscope, fn: () => navigate('/para-medicos') },
               { label: 'Planos e créditos', icon: ShieldCheck, fn: () => onGoToSection('planos') },
               { label: 'Todos os recursos', icon: Layers, fn: () => navigate('/features') },

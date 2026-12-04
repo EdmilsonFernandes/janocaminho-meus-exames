@@ -72,6 +72,7 @@ function MiniRangeBar({ marker }: { marker: DemoMarker }) {
 
 export const HeroInteractiveDemo = ({ onTryOwnExam }: HeroInteractiveDemoProps) => {
   const [selectedEvolution, setSelectedEvolution] = useState<DemoMarkerKey>('ldl');
+  const [showAllMobileMarkers, setShowAllMobileMarkers] = useState(false);
   const activeMarker = useMemo(() => getDemoMarker(selectedEvolution), [selectedEvolution]);
 
   const nowMs = useMemo(() => Date.now(), []);
@@ -101,11 +102,11 @@ export const HeroInteractiveDemo = ({ onTryOwnExam }: HeroInteractiveDemoProps) 
 
   return (
     <div
-      className="w-full min-w-0 overflow-hidden rounded-2xl border border-border bg-card text-foreground"
+      className="dx-glass-surface w-full min-w-0 overflow-hidden rounded-2xl text-foreground"
       aria-label="Demonstração interativa do Dr. Exame com dados fictícios"
     >
       {/* Cabeçalho estilo app Dr. Exame com aviso claro de demonstração */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 bg-white/40 px-4 py-3 dark:bg-white/[0.03]">
         <div className="flex min-w-0 items-center gap-2.5">
           <DrExame size={28} sx={{ borderRadius: '12px', flexShrink: 0 }} />
           <div className="min-w-0">
@@ -123,11 +124,11 @@ export const HeroInteractiveDemo = ({ onTryOwnExam }: HeroInteractiveDemoProps) 
         </Badge>
       </div>
 
-      {/* 3 abas funcionais sem cadastro (Base UI Tabs com teclado completo) */}
+      {/* 3 abas funcionais sem cadastro (Base UI Tabs em pílula de vidro) */}
       <Tabs.Root defaultValue="laudo" className="flex flex-col">
         <Tabs.List
           aria-label="Visualizações do exame de demonstração"
-          className="grid grid-cols-3 gap-1 border-b border-border bg-muted/30 p-1.5"
+          className="grid grid-cols-3 gap-1 border-b border-border/80 bg-muted/30 p-1.5"
         >
           {[
             { value: 'laudo', label: 'Laudo', icon: FileText },
@@ -139,7 +140,7 @@ export const HeroInteractiveDemo = ({ onTryOwnExam }: HeroInteractiveDemoProps) 
               <Tabs.Tab
                 key={tab.value}
                 value={tab.value}
-                className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-transparent bg-transparent px-2 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground data-[active]:border-border data-[active]:bg-card data-[active]:text-primary sm:text-sm"
+                className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-transparent bg-transparent px-2 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground data-[active]:border-border data-[active]:bg-card data-[active]:text-primary data-[active]:shadow-xs sm:text-sm"
               >
                 <Icon className="size-4 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">{tab.label}</span>
@@ -149,21 +150,25 @@ export const HeroInteractiveDemo = ({ onTryOwnExam }: HeroInteractiveDemoProps) 
           })}
         </Tabs.List>
 
-        {/* ABA 1: LAUDO (todos os 6 marcadores — coerente com Resumo por IA e tabela do Painel) */}
-        <Tabs.Panel value="laudo" className="p-4 sm:p-5">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        {/* ABA 1: LAUDO (todos os 6 marcadores — compacto no mobile com expansão para não esticar a 1ª dobra) */}
+        <Tabs.Panel value="laudo" className="p-3.5 sm:p-5">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>{DEMO_EXAM_META.labLabel}</span>
             <span className="font-semibold text-foreground">
               {aboveCount} acima da ref. · {normalCount} na faixa
             </span>
           </div>
 
-          <div className="divide-y divide-border rounded-xl border border-border bg-background/60">
-            {DEMO_MARKERS.map((m) => {
+          <div className="divide-y divide-border/80 rounded-xl border border-border/80 bg-card/80">
+            {DEMO_MARKERS.map((m, idx) => {
               const isAbove = m.status === 'above';
+              const hiddenOnCompactMobile = !showAllMobileMarkers && idx >= 4;
               return (
-                <div key={m.key} className="px-3.5 py-2.5">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div
+                  key={m.key}
+                  className={hiddenOnCompactMobile ? 'hidden px-3.5 py-2.5 sm:block' : 'px-3.5 py-2.5'}
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-1.5">
                     <div className="min-w-0">
                       <span className="text-sm font-bold text-foreground">{m.name}</span>
                       <span className="ml-2 text-xs text-muted-foreground">Ref. {m.refText}</span>
@@ -193,6 +198,14 @@ export const HeroInteractiveDemo = ({ onTryOwnExam }: HeroInteractiveDemoProps) 
               );
             })}
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowAllMobileMarkers((v) => !v)}
+            className="mt-2.5 inline-flex min-h-11 w-full cursor-pointer items-center justify-center rounded-xl border border-border/80 bg-card/70 px-3 text-xs font-bold text-primary transition-colors hover:bg-muted sm:hidden"
+          >
+            {showAllMobileMarkers ? 'Mostrar menos marcadores' : `Ver todos os ${DEMO_MARKERS.length} marcadores do laudo`}
+          </button>
         </Tabs.Panel>
 
         {/* ABA 2: RESUMO POR IA */}

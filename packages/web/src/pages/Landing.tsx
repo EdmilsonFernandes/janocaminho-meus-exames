@@ -24,6 +24,14 @@ import { PLAY_STORE_URL } from '../utils/playStore';
 const SportsFaq = lazy(() =>
   import('../components/landing/SportsFaq').then((m) => ({ default: m.SportsFaq })),
 );
+// Teleconsulta por vídeo: lazy — não pesa o 1º paint da abertura.
+const TeleconsultaShowcase = lazy(() =>
+  import('../components/landing/TeleconsultaShowcase').then((m) => ({ default: m.TeleconsultaShowcase })),
+);
+// Calculadora interativa de canetas e seringas (GLP-1): lazy — não pesa o 1º paint da abertura.
+const Glp1PenShowcaseSection = lazy(() =>
+  import('../components/landing/Glp1PenShowcaseSection').then((m) => ({ default: m.Glp1PenShowcaseSection })),
+);
 
 export const LandingPage = () => {
   const navigate = useNavigate();
@@ -86,7 +94,7 @@ export const LandingPage = () => {
   const familyLimit = planInfo?.premiumPerks?.familyLimit ?? 10;
 
   return (
-    <div className="dx-island dx-landing min-h-dvh w-full max-w-full bg-background text-foreground">
+    <div className="dx-island dx-landing dx-landing-mesh min-h-dvh w-full max-w-full text-foreground">
       {/* Pular para conteúdo (acessibilidade teclado) */}
       <a
         href="#conteudo-principal"
@@ -165,31 +173,31 @@ export const LandingPage = () => {
         ) : (
           <section
             aria-labelledby="hero-heading"
-            className="relative overflow-hidden bg-background pb-14 [padding-top:calc(var(--dx-landing-header-h,112px)+16px)] sm:pb-20"
+            className="relative overflow-hidden bg-transparent pb-10 [padding-top:calc(var(--dx-landing-header-h,112px)+12px)] sm:pb-18"
           >
             {/* Luz ambiental suave sem poluir o texto */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -top-32 left-1/2 h-[380px] w-[720px] -translate-x-1/2 rounded-full bg-primary/10 blur-3xl"
+              className="pointer-events-none absolute -top-28 left-1/2 h-[340px] w-[680px] -translate-x-1/2 rounded-full bg-primary/14 blur-3xl"
             />
 
-            <div className="relative mx-auto grid max-w-[1200px] grid-cols-1 items-center gap-9 px-4 sm:px-6 lg:grid-cols-12 lg:gap-10 lg:px-8">
-              {/* Coluna texto + CTA principal */}
+            <div className="relative mx-auto grid max-w-[1200px] grid-cols-1 items-center gap-6 px-4 sm:gap-9 sm:px-6 lg:grid-cols-12 lg:gap-10 lg:px-8">
+              {/* Coluna texto + CTA principal (enxuto no mobile para a demo de 3 abas abrir na 1ª tela) */}
               <div className="min-w-0 lg:col-span-6">
                 <h1
                   id="hero-heading"
-                  className="dx-rise m-0 font-heading text-[clamp(2rem,4.4vw,3rem)] font-extrabold leading-[1.08] tracking-[-0.03em] text-foreground"
+                  className="dx-rise m-0 font-heading text-[clamp(1.75rem,4.4vw,3rem)] font-extrabold leading-[1.08] tracking-[-0.03em] text-foreground"
                 >
                   Entenda seus exames e acompanhe{' '}
                   <span className="text-primary">o que mudou.</span>
                 </h1>
 
-                <p className="dx-rise mt-4 mb-0 max-w-lg text-base leading-relaxed text-muted-foreground sm:text-lg">
+                <p className="dx-rise mt-3 mb-0 max-w-lg text-[15px] leading-relaxed text-muted-foreground sm:mt-4 sm:text-lg">
                   Envie o PDF ou a foto de um exame que você já possui — de qualquer laboratório. Veja cada marcador explicado em português simples e acompanhe seu histórico ao longo do tempo.
                 </p>
 
                 {/* CTA principal único + ação secundária de teste real */}
-                <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+                <div className="mt-4 flex flex-col gap-2.5 sm:mt-6 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
                   <button
                     type="button"
                     onClick={() => navigate('/registrar')}
@@ -202,7 +210,7 @@ export const LandingPage = () => {
                   <button
                     type="button"
                     onClick={openLiveDecifre}
-                    className="inline-flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-bold text-foreground transition-colors hover:bg-muted"
+                    className="dx-glass-pill hidden min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm font-bold text-foreground transition-colors hover:bg-muted sm:inline-flex"
                   >
                     <Upload className="size-4 text-primary" aria-hidden="true" />
                     <span>Testar PDF sem cadastro</span>
@@ -210,14 +218,14 @@ export const LandingPage = () => {
                 </div>
 
                 {/* Microcopy objetiva no ponto de decisão */}
-                <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-medium text-muted-foreground">
+                <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs font-medium text-muted-foreground sm:mt-4 sm:gap-x-4">
                   <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck className="size-3.5 text-primary" aria-hidden="true" />
-                    1º exame e 1º resumo grátis
+                    1º exame e resumo grátis
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <Lock className="size-3.5 text-primary" aria-hidden="true" />
-                    Conforme a LGPD
+                    LGPD
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <BookOpen className="size-3.5 text-primary" aria-hidden="true" />
@@ -225,8 +233,16 @@ export const LandingPage = () => {
                   </span>
                 </div>
 
-                {/* Acesso discreto ao Android (Google Play) e ao login — no celular o link do app vive no banner e no menu */}
-                <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-border pt-3 text-sm">
+                {/* Ações secundárias numa linha limpa no mobile (Testar PDF + Entrar) e desktop (Google Play + Entrar) */}
+                <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-border/70 pt-2 text-sm sm:mt-4 sm:pt-3">
+                  <button
+                    type="button"
+                    onClick={openLiveDecifre}
+                    className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 font-bold text-primary hover:underline sm:hidden"
+                  >
+                    <Upload className="size-4" aria-hidden="true" />
+                    <span>Testar PDF sem cadastro</span>
+                  </button>
                   <a
                     href={PLAY_STORE_URL}
                     target="_blank"
@@ -265,11 +281,21 @@ export const LandingPage = () => {
           onStartFree={() => navigate('/registrar')}
         />
 
+        {/* DESTAQUE CANETAS & DOSES (Mounjaro, Ozempic, Wegovy, Tirzepatida, Retatrutida) */}
+        <Suspense fallback={null}>
+          <Glp1PenShowcaseSection />
+        </Suspense>
+
         {/* PAINEL DE EXAMES E HISTÓRICO (gráfico + resumo/alerta + tabela coerentes) */}
         <ClinicalPanelSection />
 
         {/* RELÓGIO, CELULAR E EXAMES (Android · Health Connect + tendência no mesmo ambiente) */}
         <WatchPhoneSection />
+
+        {/* TELECONSULTA POR VÍDEO NO APP (chamada interativa médico + paciente + brief + PIX + CFM) */}
+        <Suspense fallback={null}>
+          <TeleconsultaShowcase onCta={() => navigate('/registrar')} />
+        </Suspense>
 
         {/* PACIENTE E MÉDICO (dois caminhos claros + teleconsulta no fluxo) */}
         <AudiencePathsSection />

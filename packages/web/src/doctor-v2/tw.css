@@ -129,8 +129,8 @@
   font-family: "Poppins", "Inter", "Segoe UI", sans-serif;
 }
 
-/* Landing pública: cards hairline puros (borda sutil = conteúdo; sombra só em flutuante).
-   Foco visível de teclado e números proporcionais em títulos / tabulares em tabelas. */
+/* Landing pública: linguagem "Consultório de Vidro" — superfícies translúcidas com
+   aresta luminosa especular, fundo atmosférico suave e foco visível de teclado. */
 .dx-landing [data-slot="frame"] {
   background-color: var(--card);
   box-shadow: none;
@@ -143,6 +143,65 @@
 .dx-landing button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+
+/* Fundo atmosférico clínico (dá leitura real ao vidro nos cartões — sem isso vidro sobre branco some). */
+.dx-landing-mesh {
+  background-color: #eef7f6;
+  background-image:
+    radial-gradient(ellipse 90% 45% at 15% 4%, rgba(32, 178, 170, 0.16), transparent 62%),
+    radial-gradient(ellipse 75% 40% at 88% 18%, rgba(212, 165, 116, 0.14), transparent 58%),
+    radial-gradient(ellipse 80% 45% at 50% 60%, rgba(32, 178, 170, 0.10), transparent 65%);
+}
+.dark .dx-landing-mesh,
+.dx-landing-mesh.dark {
+  background-color: #0b1414;
+  background-image:
+    radial-gradient(ellipse 90% 45% at 15% 4%, rgba(32, 178, 170, 0.20), transparent 60%),
+    radial-gradient(ellipse 75% 40% at 88% 18%, rgba(212, 165, 116, 0.12), transparent 56%),
+    radial-gradient(ellipse 80% 45% at 50% 60%, rgba(32, 178, 170, 0.12), transparent 65%);
+}
+
+/* Superfície de vidro clínico: translucidez controlada + aresta de luz superior + contraste AA preservado. */
+.dx-glass-surface {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.88) 0%, rgba(255, 255, 255, 0.74) 100%);
+  border: 1px solid rgba(17, 94, 89, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 12px 32px -20px rgba(15, 95, 90, 0.24);
+  -webkit-backdrop-filter: blur(14px) saturate(145%);
+  backdrop-filter: blur(14px) saturate(145%);
+}
+.dark .dx-glass-surface {
+  background: linear-gradient(155deg, rgba(26, 39, 39, 0.82) 0%, rgba(18, 29, 29, 0.72) 100%);
+  border: 1px solid rgba(95, 201, 195, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 16px 36px -22px rgba(0, 0, 0, 0.65);
+}
+
+/* Pílula / barra segmentada de vidro para seletores e abas no mobile e desktop. */
+.dx-glass-pill {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(17, 94, 89, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(140%);
+}
+.dark .dx-glass-pill {
+  background: rgba(24, 36, 36, 0.78);
+  border: 1px solid rgba(95, 201, 195, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* Carrossel horizontal com snap estilo app nativo (mobile). */
+.dx-snap-row {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.dx-snap-row::-webkit-scrollbar {
+  display: none;
 }
 
 @theme inline {

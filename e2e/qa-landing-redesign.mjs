@@ -58,6 +58,16 @@ async function installApiMocks(page) {
   );
 }
 
+/** Espera as fontes da marca (Google Fonts) com teto de tempo: a rede externa pode oscilar e
+ *  não pode travar a captura — depois de 8 s segue com a fonte de fallback. */
+async function settleFonts(page, maxMs = 8000) {
+  await Promise.race([
+    page.evaluate(() => (document.fonts ? document.fonts.ready : Promise.resolve())).catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, maxMs)),
+  ]);
+  await page.waitForTimeout(350);
+}
+
 const report = {
   base: BASE,
   outDir: OUT_DIR,
@@ -94,8 +104,9 @@ try {
       } catch {}
     });
 
-    await page.goto(`${BASE}/#/landing`, { waitUntil: 'networkidle' });
-    await page.waitForSelector('#hero-heading', { timeout: 15000 });
+    await page.goto(`${BASE}/#/landing`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForSelector('#hero-heading', { timeout: 20000 });
+    await settleFonts(page);
     await page.waitForTimeout(450);
 
     // Sem splash de abertura em página pública (LCP direto no hero)
@@ -120,6 +131,12 @@ try {
       if (hEl) hEl.style.visibility = 'hidden';
     });
 
+    // Captura da seção de canetas / calculadora GLP-1 (lazy)
+    await page.locator('#canetas').waitFor({ state: 'visible', timeout: 8000 });
+    await page.locator('#canetas').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(350);
+    await page.locator('#canetas').screenshot({ path: path.join(OUT_DIR, `canetas-${w}.png`) });
+
     // Captura do painel de resultados
     await page.locator('#painel').scrollIntoViewIfNeeded();
     await page.waitForTimeout(300);
@@ -129,6 +146,12 @@ try {
     await page.locator('#relogio').scrollIntoViewIfNeeded();
     await page.waitForTimeout(350);
     await page.locator('#relogio').screenshot({ path: path.join(OUT_DIR, `watch-${w}.png`) });
+
+    // Captura da seção de teleconsulta (lazy)
+    await page.locator('#teleconsulta').waitFor({ state: 'visible', timeout: 8000 });
+    await page.locator('#teleconsulta').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(350);
+    await page.locator('#teleconsulta').screenshot({ path: path.join(OUT_DIR, `teleconsulta-${w}.png`) });
 
     // Rolar até o rodapé para disparar loading="lazy" de todas as imagens da página
     await page.evaluate(async () => {
@@ -191,6 +214,7 @@ try {
       const bodyText = document.body.innerText;
       return {
         overflowX,
+        docHeight: document.body.scrollHeight,
         imgCount: imgs.length,
         brokenImgs,
         smallTargetsCount: smallTargets.length,
@@ -229,8 +253,9 @@ try {
         sessionStorage.setItem('lead_popup_seen_session', '1');
       } catch {}
     });
-    await page.goto(`${BASE}/#/landing`, { waitUntil: 'networkidle' });
-    await page.waitForSelector('#hero-heading', { timeout: 15000 });
+    await page.goto(`${BASE}/#/landing`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForSelector('#hero-heading', { timeout: 20000 });
+    await settleFonts(page);
     await page.waitForTimeout(450);
     // header oculto só nas capturas isoladas de seção (o fixo seria pintado no meio do elemento)
     await page.evaluate(() => {
@@ -264,8 +289,9 @@ try {
           localStorage.setItem('dx_smart_banner_dismissed_until', String(Date.now() + 86400000));
         } catch {}
       });
-      await popupPage.goto(`${BASE}/#/landing`, { waitUntil: 'networkidle' });
-      await popupPage.waitForSelector('#hero-heading', { timeout: 15000 });
+      await popupPage.goto(`${BASE}/#/landing`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await popupPage.waitForSelector('#hero-heading', { timeout: 20000 });
+      await settleFonts(popupPage);
       await popupPage.evaluate(() => window.scrollTo(0, (document.body.scrollHeight - window.innerHeight) * 0.62));
       let popupInfo = { open: false };
       try {
@@ -313,8 +339,9 @@ try {
     });
     const page = await context.newPage();
     await installApiMocks(page);
-    await page.goto(`${BASE}/#/landing`, { waitUntil: 'networkidle' });
-    await page.waitForSelector('#hero-heading', { timeout: 15000 });
+    await page.goto(`${BASE}/#/landing`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForSelector('#hero-heading', { timeout: 20000 });
+    await settleFonts(page);
     await page.waitForTimeout(600);
     const banner = await page.evaluate(() => {
       const h = document.querySelector('header')?.getBoundingClientRect();
@@ -345,8 +372,9 @@ try {
         sessionStorage.setItem('lead_popup_seen_session', '1');
       } catch {}
     });
-    await page.goto(`${BASE}/#/landing`, { waitUntil: 'networkidle' });
-    await page.waitForSelector('#hero-heading');
+    await page.goto(`${BASE}/#/landing`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForSelector('#hero-heading', { timeout: 20000 });
+    await settleFonts(page);
     await page.getByRole('button', { name: 'Abrir menu de navegação' }).click();
     await page.waitForTimeout(300);
     const closeBtn = await page.evaluate(() => {
@@ -392,8 +420,9 @@ try {
     });
 
     // Testar captura de UTM + abas do Hero + troca de marcador no Painel + Decifre + links
-    await page.goto(`${BASE}/?utm_source=qa_redesign&utm_campaign=lancamento#/landing`, { waitUntil: 'networkidle' });
-    await page.waitForSelector('#hero-heading', { timeout: 15000 });
+    await page.goto(`${BASE}/?utm_source=qa_redesign&utm_campaign=lancamento#/landing`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForSelector('#hero-heading', { timeout: 20000 });
+    await settleFonts(page);
 
     const utmStored = await page.evaluate(() => localStorage.getItem('signup_source'));
     report.interactions.utmPreserved = utmStored;
@@ -417,6 +446,15 @@ try {
     const glicemiaSelected = await page.getByText(/Glicemia de jejum: 92 mg\/dL/).isVisible();
 
     report.interactions.heroTabs = { resumoVisible, evolucaoVisible, glicemiaSelected };
+
+    // Seção de Canetas: alternar entre Caneta (cliques) e Seringa (UI)
+    await page.locator('#canetas').waitFor({ state: 'visible', timeout: 8000 });
+    await page.locator('#canetas').scrollIntoViewIfNeeded();
+    await page.locator('#canetas').getByRole('tab', { name: /Seringa/i }).click();
+    await page.waitForTimeout(200);
+    const syringeVisible = await page.locator('#canetas').getByText(/25 UI/).isVisible();
+    await page.screenshot({ path: path.join(OUT_DIR, 'canetas-seringa-1440.png') });
+    report.interactions.glp1Showcase = { syringeVisible };
 
     // Painel: clicar em Colesterol HDL na tabela e verificar atualização do gráfico + pílula ativa sincronizada
     await page.locator('#painel').scrollIntoViewIfNeeded();
@@ -454,22 +492,25 @@ try {
     report.interactions.primaryCtaRoute = page.url();
 
     // Voltar e testar Login → /entrar
-    await page.goto(`${BASE}/#/landing`, { waitUntil: 'networkidle' });
-    await page.waitForSelector('#hero-heading');
+    await page.goto(`${BASE}/#/landing`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForSelector('#hero-heading', { timeout: 20000 });
+    await settleFonts(page);
     await page.locator('header').getByRole('button', { name: 'Entrar' }).click();
     await page.waitForTimeout(300);
     report.interactions.loginRoute = page.url();
 
     // Voltar e testar Para médicos → /para-medicos
-    await page.goto(`${BASE}/#/landing`, { waitUntil: 'networkidle' });
-    await page.waitForSelector('#hero-heading');
+    await page.goto(`${BASE}/#/landing`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForSelector('#hero-heading', { timeout: 20000 });
+    await settleFonts(page);
     await page.locator('#para-quem').getByRole('button', { name: /Conhecer o Portal do Médico/i }).click();
     await page.waitForTimeout(400);
     report.interactions.doctorRoute = page.url();
 
     // Voltar e testar Entrar com CRM → /entrar/medico
-    await page.goto(`${BASE}/#/landing`, { waitUntil: 'networkidle' });
-    await page.waitForSelector('#hero-heading');
+    await page.goto(`${BASE}/#/landing`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForSelector('#hero-heading', { timeout: 20000 });
+    await settleFonts(page);
     await page.locator('#para-quem').getByRole('button', { name: /Entrar com CRM/i }).click();
     await page.waitForTimeout(300);
     report.interactions.doctorLoginRoute = page.url();
@@ -489,8 +530,9 @@ try {
         sessionStorage.setItem('lead_popup_seen_session', '1');
       } catch {}
     });
-    await page.goto(`${BASE}/#/landing`, { waitUntil: 'networkidle' });
-    await page.waitForSelector('#hero-heading');
+    await page.goto(`${BASE}/#/landing`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+    await page.waitForSelector('#hero-heading', { timeout: 20000 });
+    await settleFonts(page);
     await page.getByRole('button', { name: 'Abrir menu de navegação' }).click();
     await page.waitForSelector('nav[aria-label="Menu mobile"]', { state: 'visible', timeout: 5000 });
     const menuVisible = true;
@@ -547,8 +589,9 @@ try {
       const errs = [];
       const onErr = (e) => errs.push(e.message);
       page.on('pageerror', onErr);
-      await page.goto(`${BASE}${r}`, { waitUntil: 'networkidle' });
-      await page.waitForTimeout(350);
+      await page.goto(`${BASE}${r}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      await page.waitForFunction(() => document.body.innerText.trim().length > 80, { timeout: 12000 }).catch(() => {});
+      await page.waitForTimeout(250);
       const textLen = await page.evaluate(() => document.body.innerText.trim().length);
       const heading = await page.evaluate(() => document.querySelector('h1, h2')?.textContent?.trim().slice(0, 70) || '');
       report.publicRoutes[r] = { ok: textLen > 80 && errs.length === 0, textLen, heading, errs };
