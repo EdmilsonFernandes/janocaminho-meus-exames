@@ -1849,7 +1849,8 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
               onEnterTele={(tc) => handleEnterTele(tc, selected?.patient?.fullName || 'Paciente')}
               onTeleMenu={(action, tc) => {
                 if (!tc) return;
-                if (action === 'request') setReqOpenId(tc.id);
+                // "Pedir exame (PDF)" agora abre o pedido em papel timbrado (o rótulo já prometia PDF; antes abria o pedido antigo, só no app).
+                if (action === 'request') { focusTab('notes'); setDocOpen((d) => ({ kind: 'exam-order', tick: d.tick + 1 })); }
                 else if (action === 'summary') void openPost(tc.id);
                 else if (action === 'copy') { copyText(tc.linkUrl); snackbar({ message: 'Link da teleconsulta copiado!', severity: 'info' }); }
                 else if (action === 'agenda') { setTeleSearch(selected?.patient?.fullName || ''); setView('teleconsultas'); setSelected(null); setSelExam(null); }

@@ -982,6 +982,13 @@ export function fmtMarker(m: MarkerState): string {
   return `${m.name}: ${v}${m.unit ? ' ' + m.unit : ''} (ref ${ref}, ${m.flag}, ${m.priority}${delta}, ${age})${stale}${conf}${noRef}`;
 }
 
+/** Direção numérica do último valor contra o anterior; sem número nos dois, usa a seta de apoio. */
+function numArrow(m: MarkerState, fallback: string): string {
+  const a = m.latest?.valueNumeric; const b = m.prior?.valueNumeric;
+  if (a == null || b == null) return fallback;
+  return a > b ? '↑' : a < b ? '↓' : '→';
+}
+
 /** Seta de tendência p/ a linha do marcador atual (vs medição anterior).
  *  melhorou/piorou = relativa à FAIXA (clínica); aumentando/reduzindo = só numérica. */
 function trendArrow(m: MarkerState): string | null {
@@ -991,8 +998,10 @@ function trendArrow(m: MarkerState): string | null {
     : '';
   const vs = priorVal != null ? ` vs ${priorVal}${m.prior?.unit && m.unit && m.prior.unit !== m.unit ? ` ${m.prior.unit}` : ''}${when}` : '';
   switch (m.trend) {
-    case 'melhorou': return `(↑ melhorou${vs})`;
-    case 'piorou': return `(↓ piorou${vs})`;
+    // A SETA é a direção do NÚMERO (subiu/caiu); a palavra é a leitura pela faixa. Antes a seta seguia a
+    // palavra: B12 que SUBIU e saiu da faixa aparecia como "↓ piorou" (04/12/26).
+    case 'melhorou': return `(${numArrow(m, '↑')} melhorou${vs})`;
+    case 'piorou': return `(${numArrow(m, '↓')} piorou${vs})`;
     case 'estavel': return `(→ estável${vs})`;
     case 'aumentando': return `(↑ aumentou${vs} — sem faixa, só numérico)`;
     case 'reduzindo': return `(↓ reduziu${vs} — sem faixa, só numérico)`;

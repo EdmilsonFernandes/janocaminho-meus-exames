@@ -94,6 +94,10 @@ describe('fichaModel', () => {
     expect(parseAllergy('Dipirona (urticária)').has).toBe(true);
     expect(parseAllergy('Não tenho').has).toBe(false);
     expect(parseAllergy('nenhuma conhecida.').has).toBe(false);
+    // negação genérica escrita de outro jeito NÃO vira alerta vermelho (04/12/26)
+    for (const t of ['Nega alergias medicamentosas', 'Não tenho alergia a nenhum remédio.', 'Sem alergias conhecidas a medicamentos', 'Nenhuma alergia', 'Não possuo alergia alimentar nem medicamentosa', 'nega']) expect(parseAllergy(t).has, t).toBe(false);
+    // qualquer alérgeno ou palavra fora da negação genérica continua valendo como alergia (na dúvida, mostra)
+    for (const t of ['Não tolero dipirona', 'Nega alergias, exceto penicilina', 'Sem alergia a remédios, só a camarão', 'Não sei, tive reação a iodo']) expect(parseAllergy(t).has, t).toBe(true);
     expect(parseAllergy('Não sei').has).toBe(false);
     expect(parseAllergy('Sim, dipirona').text).toBe('Dipirona');
     expect(parseAllergy('Alergia a penicilina\nfrutos do mar').text).toBe('Penicilina, frutos do mar');

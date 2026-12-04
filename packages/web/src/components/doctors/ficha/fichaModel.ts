@@ -67,13 +67,25 @@ export const parseConditions = (profile?: string | null): string[] => {
   return out;
 };
 
+/** Palavras que SÓ negam alergia de forma genérica ("nega alergias medicamentosas", "não tenho alergia a
+ *  nenhum remédio"). Qualquer palavra fora desta lista (um alérgeno, "tolero", "reação"...) faz o texto
+ *  valer como alergia informada — na dúvida, a Ficha mostra o que o paciente escreveu. */
+const DENIAL_START = new Set(['nega', 'nao', 'sem', 'nenhum', 'nenhuma', 'desconheco', 'desconhece', 'nkda']);
+const DENIAL_WORDS = new Set([...DENIAL_START, 'tenho', 'possuo', 'sei', 'conheco', 'ha', 'apresenta', 'apresento', 'refere', 'refiro', 'alergia', 'alergias', 'alergico', 'alergica',
+  'conhecida', 'conhecidas', 'medicamentosa', 'medicamentosas', 'alimentar', 'alimentares', 'a', 'de', 'e', 'ou', 'nem', 'medicamento', 'medicamentos', 'remedio', 'remedios', 'alimento', 'alimentos',
+  'nada', 'que', 'eu', 'saiba', 'informada', 'informadas', 'ate', 'o', 'momento', 'nenhum', 'nenhuma', 'qualquer', 'tipo']);
+export const isGenericDenial = (bare: string): boolean => {
+  const words = bare.replace(/[.,;:!()]/g, ' ').split(/\s+/).filter(Boolean);
+  return words.length > 0 && words.length <= 10 && DENIAL_START.has(words[0]) && words.every((w) => DENIAL_WORDS.has(w));
+};
+
 /** Alergia em texto livre do paciente → { has, text } limpo p/ uma linha da ficha.
  *  Negativas ("não", "não tenho", "nenhuma conhecida", "não sei") = sem alergia informada.
  *  Tira o "Sim," / "Alergia a" do começo e junta quebras de linha com vírgula. */
 export const parseAllergy = (raw?: string | null): { has: boolean; text: string } => {
   const t = (raw || '').replace(/\s*[\r\n]+\s*/g, ', ').replace(/\s+/g, ' ').trim();
   const bare = t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[.!]+$/, '').trim();
-  if (!bare || /^(-|n\/a|nao|nega|nenhum[a]?( conhecida)?|sem alergias?( conhecidas?)?|nao (tenho|possuo|sei|conheco)( alergias?)?( nenhuma)?|desconhec[oe]|nao que eu saiba)$/.test(bare)) {
+  if (!bare || /^(-|n\/a|nao|nega|nenhum[a]?( conhecida)?|sem alergias?( conhecidas?)?|nao (tenho|possuo|sei|conheco)( alergias?)?( nenhuma)?|desconhec[oe]|nao que eu saiba)$/.test(bare) || isGenericDenial(bare)) {
     return { has: false, text: '' };
   }
   const text = t.replace(/^(sim[,:;.\s-]*)/i, '').replace(/^(tenho\s+)?alergias?\s+(a|ao|à|aos|às|de)\s+/i, '').trim();

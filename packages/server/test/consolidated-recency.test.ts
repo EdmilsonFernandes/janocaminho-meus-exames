@@ -118,6 +118,16 @@ describe('formatSnapshotContext — layout prioriza o exame mais recente', () =>
     expect(out).toContain('ESTADO ATUAL'); // compat: prompts/regras referenciam ESTADO ATUAL
   });
 
+  it('a seta segue o NÚMERO: valor que SUBIU e saiu da faixa é "↑ piorou", nunca "↓ piorou"', () => {
+    const b12 = computeMarkerState([
+      row({ name: 'Vitamina B12', nameCanonical: 'VITAMINA_B12', unit: 'pg/mL', refLow: 197, refHigh: 771, valueNumeric: 1077, valueText: '1077', performedAt: monthsAgo(0), flag: 'HIGH', isAbnormal: true }),
+      row({ name: 'Vitamina B12', nameCanonical: 'VITAMINA_B12', unit: 'pg/mL', refLow: 197, refHigh: 771, valueNumeric: 401, valueText: '401', performedAt: monthsAgo(6) }),
+    ]);
+    const txt = formatSnapshotContext(snapshotOf(b12));
+    expect(txt).toMatch(/↑ piorou vs 401/);
+    expect(txt).not.toMatch(/↓ piorou/);
+  });
+
   it('marcador atual traz valor MAIS RECENTE + seta vs anterior (14,0 ≠ 12,0 de 8m atrás)', () => {
     expect(currentSection).toContain('Hemoglobina: 14,0');
     expect(currentSection).not.toContain('Hemoglobina: 12,0'); // valor antigo NÃO é estado atual
