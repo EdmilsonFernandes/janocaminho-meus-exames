@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BUILTIN_KITS, EXAM_GROUPS, addKit, catalogName, examKey, groupSelection, inCatalog, kitFullySelected, removeKit, searchExams, toggleExam } from './examCatalog';
+import { BUILTIN_KITS, EXAM_GROUPS, addKit, catalogName, examCategory, examKey, groupSelection, inCatalog, kitFullySelected, removeKit, searchExams, splitSelection, toggleExam } from './examCatalog';
 
 describe('examCatalog', () => {
   it('catálogo sem nome repetido dentro do mesmo grupo e kits só com exames do catálogo', () => {
@@ -38,5 +38,39 @@ describe('examCatalog', () => {
     expect(g.map((x) => x.label)).toEqual(['Hematologia e coagulação', 'Tireoide', 'Outros']);
     expect(g[1].exams).toEqual(['TSH', 'T4 livre']);
     expect(g.flatMap((x) => x.exams)).toHaveLength(4);
+  });
+  it('kits de protocolo novos existem, têm id próprio e só usam o catálogo', () => {
+    for (const [id, first] of [['pos-bariatrica', 'Hemograma completo'], ['metabolico-glp1', 'Glicemia de jejum'], ['endoscopia-hpylori', 'Endoscopia digestiva alta']] as const) {
+      const kit = BUILTIN_KITS.find((k) => k.id === id)!;
+      expect(kit, id).toBeTruthy();
+      expect(kit.exams[0]).toBe(first);
+      for (const e of kit.exams) expect(inCatalog(e), `${kit.name}: ${e}`).toBe(true);
+    }
+    expect(new Set(BUILTIN_KITS.map((k) => k.id)).size).toBe(BUILTIN_KITS.length);
+    expect(BUILTIN_KITS.find((k) => k.id === 'pos-bariatrica')!.exams).toContain('Vitamina B12');
+    expect(BUILTIN_KITS.find((k) => k.id === 'metabolico-glp1')!.exams).toContain('Hemoglobina glicada (HbA1c)');
+    // endoscopia e os testes de H. pylori estão no catálogo (o médico também acha por busca)
+    expect(catalogName('endoscopia digestiva alta')).toBe('Endoscopia digestiva alta');
+    expect(searchExams('colonoscopia')).toEqual(['Colonoscopia']);
+    expect(searchExams('ureia')).toContain('Teste respiratório da ureia (13C/14C) para H. pylori');
+  });
+  it('categoria: laboratório × imagem/endoscopia, dentro e fora do catálogo', () => {
+    expect(examCategory('TSH')).toBe('laboratorio');
+    expect(examCategory('Endoscopia digestiva alta')).toBe('imagem');
+    expect(examCategory('colonoscopia')).toBe('imagem');
+    expect(examCategory('Ultrassom de abdome total')).toBe('imagem');
+    // teste de H. pylori sem aparelho não vai para o centro de diagnóstico
+    expect(examCategory('Teste respiratório da ureia (13C/14C) para H. pylori')).toBe('laboratorio');
+    expect(examCategory('Pesquisa de H. pylori (antígeno fecal)')).toBe('laboratorio');
+    // texto livre que o médico digita
+    expect(examCategory('Ressonância magnética de crânio')).toBe('imagem');
+    expect(examCategory('Exame de urina 24 horas')).toBe('laboratorio');
+    expect(examCategory('Doppler de carótidas')).toBe('imagem');
+  });
+  it('splitSelection reparte a seleção e mantém a ordem de cada guia', () => {
+    const s = splitSelection(['Endoscopia digestiva alta', 'TSH', 'Ultrassom de abdome total', 'T4 livre']);
+    expect(s).toEqual({ laboratorio: ['TSH', 'T4 livre'], imagem: ['Endoscopia digestiva alta', 'Ultrassom de abdome total'] });
+    expect(splitSelection([])).toEqual({ laboratorio: [], imagem: [] });
+    expect(splitSelection(['Hemograma completo'])).toEqual({ laboratorio: ['Hemograma completo'], imagem: [] });
   });
 });

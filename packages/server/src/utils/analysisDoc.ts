@@ -8,6 +8,9 @@ export const DOC_KIND = {
   ACTION_PLAN_PATIENT: 'kind:action_plan:patient',
   ACTION_PLAN_DOCTOR: 'kind:action_plan:doctor',
   SOAP: 'kind:soap',
+  // Apoio da consulta em JSON (04/12/26): é por médico — as dúvidas abertas que entram no briefing
+  // são as que ESTE médico ainda responde. O id do médico entra no discriminador (kind + ':' + id).
+  ASSIST_DOCTOR: 'kind:assist:doctor',
 } as const;
 
 /** UPSERT de um documento gerado (1 por paciente + kind — atualiza o existente, não acumula). */

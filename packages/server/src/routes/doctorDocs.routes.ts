@@ -7,6 +7,11 @@
 //  - O pedido de exames pode virar plano de coleta do paciente (mesma tabela do checklist): UM
 //    lembrete e UM push NEUTRO por pedido — nenhum nome de exame viaja na notificação.
 //  - O PDF/impressão é montado no aparelho do médico; o servidor guarda só os dados do documento.
+//
+// 2ª leva (04/12/26, coluna aditiva `extras`): assinatura digitalizada, vários timbrados (um por
+//  local de atendimento) e qual é o ativo. `letterhead` continua sendo o timbrado ATIVO — quem
+//  ainda lê só ele (versão antiga da tela) não percebe a lista. Banco sem a coluna: GET responde
+//  sem os campos novos e PUT recusa só o que depende deles.
 import { Router } from 'express';
 import { prisma } from '../prisma';
 import { canonicalName } from '../utils/normalize';
@@ -19,9 +24,11 @@ import { buildClinicDocPdf } from '../utils/clinicDocPdf';
 const MS_DAY = 86_400_000;
 const ALLOWED_DUE_DAYS = new Set([30, 60, 90, 180]);
 const KINDS = new Set(['exam-order', 'prescription']);
-/** Logo do timbrado: imagem pequena embutida (o aparelho reduz antes de enviar). */
-const LOGO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
-const LOGO_MAX_CHARS = 400_000;
+/** Logo do timbrado e assinatura: imagem pequena embutida (o aparelho reduz antes de enviar). */
+const IMG_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const IMG_MAX_CHARS = 400_000;
+const LOGO_MAX_CHARS = IMG_MAX_CHARS;
+export const LETTERHEADS_MAX = 6;
 
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim().slice(0, max);
 /** Texto com quebras de linha preservadas (posologia, orientações). */
@@ -29,7 +36,7 @@ const text = (v: unknown, max: number): string => (typeof v === 'string' ? v : '
 const id = (v: unknown): string => str(v, 40) || Math.random().toString(36).slice(2, 12);
 
 export function sanitizeLetterhead(raw: any) {
-  const logo = typeof raw?.logoDataUrl === 'string' && raw.logoDataUrl.length <= LOGO_MAX_CHARS && LOGO_RE.test(raw.logoDataUrl) ? raw.logoDataUrl : '';
+  const logo = typeof raw?.logoDataUrl === 'string' && raw.logoDataUrl.length <= LOGO_MAX_CHARS && IMG_RE.test(raw.logoDataUrl) ? raw.logoDataUrl : '';
   return {
     clinicName: str(raw?.clinicName, 80),
     tagline: str(raw?.tagline, 120),
@@ -61,10 +68,38 @@ export function sanitizeExamList(raw: unknown, max = 60): string[] {
   return out;
 }
 
+/** Vias aceitas no item da receita (normalizadas; fora da lista o campo é removido). */
+export const RX_VIAS = ['USO ORAL', 'USO SUBCUTÂNEO', 'USO EXTERNO', 'USO OFTÁLMICO', 'USO NASAL', 'USO VAGINAL', 'USO RETAL', 'USO INALATÓRIO', 'OUTRA'] as const;
+export type RxVia = (typeof RX_VIAS)[number];
+const VIA_ALIAS: Record<string, RxVia> = {
+  'USO ORAL': 'USO ORAL', ORAL: 'USO ORAL',
+  'USO SUBCUTANEO': 'USO SUBCUTÂNEO', 'USO SUBCUTANEA': 'USO SUBCUTÂNEO', SUBCUTANEO: 'USO SUBCUTÂNEO', SUBCUTANEA: 'USO SUBCUTÂNEO', SC: 'USO SUBCUTÂNEO',
+  'USO EXTERNO': 'USO EXTERNO', EXTERNO: 'USO EXTERNO', EXTERNA: 'USO EXTERNO',
+  'USO OFTALMICO': 'USO OFTÁLMICO', OFTALMICO: 'USO OFTÁLMICO',
+  'USO NASAL': 'USO NASAL', NASAL: 'USO NASAL',
+  'USO VAGINAL': 'USO VAGINAL', VAGINAL: 'USO VAGINAL',
+  'USO RETAL': 'USO RETAL', RETAL: 'USO RETAL',
+  'USO INALATORIO': 'USO INALATÓRIO', INALATORIO: 'USO INALATÓRIO', INALATORIA: 'USO INALATÓRIO',
+  OUTRA: 'OUTRA',
+};
+/** "uso oral" / "Uso Oral" / "subcutânea" → "USO ORAL" / "USO SUBCUTÂNEO". Desconhecida → undefined. */
+export function normalizeVia(v: unknown): RxVia | undefined {
+  const k = String(v ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+  return VIA_ALIAS[k];
+}
+
 export function sanitizeRxItems(raw: unknown, max = 30) {
   if (!Array.isArray(raw)) return [];
   return raw
-    .map((it: any) => ({ name: str(it?.name, 160), quantity: str(it?.quantity, 60), instructions: text(it?.instructions, 400) }))
+    .map((it: any) => {
+      const via = normalizeVia(it?.via);
+      const duration = str(it?.duration, 60);
+      return {
+        name: str(it?.name, 160), quantity: str(it?.quantity, 60), instructions: text(it?.instructions, 400),
+        ...(via ? { via } : {}),
+        ...(duration ? { duration } : {}),
+      };
+    })
     .filter((it) => it.name.length >= 2)
     .slice(0, max);
 }
@@ -74,18 +109,152 @@ const sanitizeKits = (raw: unknown) => (Array.isArray(raw) ? raw : [])
   .filter((k) => k.name && k.exams.length)
   .slice(0, 30);
 
+/** Guias de um pedido ("Separar guias" — laboratório / imagem): no máximo 4, e em cada uma só entra
+ *  exame que está no pedido. Rótulo curto; lista vazia é descartada. */
+const sanitizeGuides = (raw: unknown, exams: readonly string[]): Array<{ label: string; exams: string[] }> => {
+  if (!Array.isArray(raw)) return [];
+  const allowed = new Set(exams.map((e) => e.toLowerCase()));
+  return raw.slice(0, 4)
+    .map((g: any) => ({ label: str(g?.label, 60), exams: sanitizeExamList(g?.exams).filter((e) => allowed.has(e.toLowerCase())) }))
+    .filter((g) => g.label && g.exams.length);
+};
+
 const sanitizeRxTemplates = (raw: unknown) => (Array.isArray(raw) ? raw : [])
   .map((t: any) => ({ id: id(t?.id), name: str(t?.name, 60), items: sanitizeRxItems(t?.items), notes: text(t?.notes, 1000) }))
   .filter((t) => t.name && t.items.length)
   .slice(0, 40);
 
-const SETTINGS_SELECT = { letterhead: true, examKits: true, rxTemplates: true } as const;
-const settingsOut = (row: any) => ({
-  letterhead: row?.letterhead ?? null,
-  examKits: Array.isArray(row?.examKits) ? row.examKits : [],
-  rxTemplates: Array.isArray(row?.rxTemplates) ? row.rxTemplates : [],
-});
+/* ── extras: assinatura + timbrados (coluna aditiva) ─────────────────────────── */
+
+export interface LetterheadProfile { id: string; label: string; letterhead: ReturnType<typeof sanitizeLetterhead> }
+export interface DocExtras { signatureDataUrl: string; letterheads: LetterheadProfile[]; activeLetterheadId: string | null }
+export type LetterheadInput = ReturnType<typeof sanitizeLetterhead>;
+
+const letterheadEmpty = (l: LetterheadInput): boolean =>
+  !(l.clinicName || l.tagline || l.address || l.cityUf || l.phone || l.email || l.site || l.logoDataUrl || l.doctorName || l.credentials || l.footerNote);
+
+/** Logo inválido/grande demais numa lista de timbrados: campo e índice, para a mensagem. */
+const badLogoIn = (raw: unknown): { index: number } | null => {
+  if (!Array.isArray(raw)) return null;
+  for (let i = 0; i < raw.length; i++) {
+    const logo = (raw[i] as any)?.letterhead?.logoDataUrl;
+    if (typeof logo === 'string' && logo && (logo.length > LOGO_MAX_CHARS || !IMG_RE.test(logo))) return { index: i + 1 };
+  }
+  return null;
+};
+
+export function sanitizeLetterheads(raw: unknown): LetterheadProfile[] {
+  if (!Array.isArray(raw)) return [];
+  const out: LetterheadProfile[] = [];
+  const used = new Set<string>();
+  for (const x of raw.slice(0, LETTERHEADS_MAX)) {
+    const o = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>;
+    const letterhead = sanitizeLetterhead(o.letterhead);
+    if (letterheadEmpty(letterhead)) continue; // timbrado em branco não entra na lista
+    let pid = str(o.id, 40);
+    if (!pid || used.has(pid)) pid = id(undefined);
+    used.add(pid);
+    out.push({ id: pid, label: str(o.label, 40) || str(letterhead.clinicName, 40) || `Timbrado ${out.length + 1}`, letterhead });
+  }
+  return out;
+}
+
+/** Lê a coluna `extras` (JSON nosso, mas lido com defesa: dado antigo ou editado à mão não quebra). */
+export function readDocExtras(raw: unknown): DocExtras {
+  if (!raw || typeof raw !== 'object') return { signatureDataUrl: '', letterheads: [], activeLetterheadId: null };
+  const o = raw as Record<string, unknown>;
+  const signatureDataUrl = typeof o.signatureDataUrl === 'string' && o.signatureDataUrl.length <= IMG_MAX_CHARS && IMG_RE.test(o.signatureDataUrl) ? o.signatureDataUrl : '';
+  const letterheads = sanitizeLetterheads(o.letterheads);
+  const activeLetterheadId = typeof o.activeLetterheadId === 'string' && letterheads.some((l) => l.id === o.activeLetterheadId) ? o.activeLetterheadId : null;
+  return { signatureDataUrl, letterheads, activeLetterheadId };
+}
+
+const usesExtras = (body: Record<string, unknown>): boolean => 'signatureDataUrl' in body || 'letterheads' in body || 'activeLetterheadId' in body;
+
+/**
+ * Decisão pura do PUT (atualização PARCIAL): só o que veio no corpo muda. Regras de coerência:
+ *  - escolher `activeLetterheadId` copia esse timbrado para `letterhead` (o ativo, lido por todo mundo);
+ *  - salvar `letterhead` direto (tela antiga) atualiza o timbrado ativo DENTRO da lista;
+ *  - lista nova sem o ativo → o primeiro da lista vira o ativo.
+ * `current.extras === null` = banco sem a coluna: nada de extras é gravado.
+ */
+export function planDocSettingsUpdate(
+  current: { letterhead: unknown; extras: DocExtras | null },
+  body: Record<string, unknown>,
+): { data: Record<string, unknown>; error?: string } {
+  const data: Record<string, unknown> = {};
+  if ('letterhead' in body) {
+    const logo = (body.letterhead as any)?.logoDataUrl;
+    if (typeof logo === 'string' && logo && (logo.length > LOGO_MAX_CHARS || !IMG_RE.test(logo))) {
+      return { data, error: 'Logo inválido ou grande demais. Use PNG ou JPG menor.' };
+    }
+    data.letterhead = sanitizeLetterhead(body.letterhead);
+  }
+  if ('examKits' in body) data.examKits = sanitizeKits(body.examKits);
+  if ('rxTemplates' in body) data.rxTemplates = sanitizeRxTemplates(body.rxTemplates);
+  if (!usesExtras(body) && !('letterhead' in body)) return { data };
+
+  // Banco antigo (sem a coluna): segue só com o que sempre teve.
+  if (current.extras === null) return { data };
+
+  const ex = current.extras;
+  const signatureDataUrl = (() => {
+    if (!('signatureDataUrl' in body)) return ex.signatureDataUrl;
+    const v = body.signatureDataUrl;
+    if (v === '') return ''; // apagar
+    return typeof v === 'string' && v.length <= IMG_MAX_CHARS && IMG_RE.test(v) ? v : null;
+  })();
+  if (signatureDataUrl === null) return { data, error: 'Assinatura inválida ou grande demais. Use PNG ou JPG menor.' };
+  const badLogo = badLogoIn(body.letterheads);
+  if (badLogo) return { data, error: `Logo do timbrado ${badLogo.index} inválido ou grande demais. Use PNG ou JPG menor.` };
+  let letterheads = 'letterheads' in body ? sanitizeLetterheads(body.letterheads) : ex.letterheads;
+  let activeLetterheadId = ex.activeLetterheadId;
+
+  if ('letterhead' in body && letterheads.length) {
+    // timbrado salvo direto: é o ATIVO que mudou
+    let idx = letterheads.findIndex((l) => l.id === activeLetterheadId);
+    if (idx < 0) idx = 0;
+    activeLetterheadId = letterheads[idx].id;
+    letterheads = letterheads.map((l, i) => (i === idx ? { ...l, letterhead: data.letterhead as LetterheadInput } : l));
+  }
+  if ('activeLetterheadId' in body) {
+    const v = body.activeLetterheadId;
+    if (v !== null && v !== '' && !letterheads.some((l) => l.id === String(v))) {
+      return { data, error: 'Timbrado não encontrado. Salve os timbrados antes de escolher o ativo.' };
+    }
+    activeLetterheadId = v === null || v === '' ? null : String(v);
+  }
+  if ('letterheads' in body && activeLetterheadId && !letterheads.some((l) => l.id === activeLetterheadId)) {
+    activeLetterheadId = letterheads[0]?.id ?? null; // o ativo saiu da lista: o primeiro assume
+  }
+  if ('activeLetterheadId' in body || ('letterheads' in body && letterheads.length)) {
+    const active = letterheads.find((l) => l.id === activeLetterheadId);
+    if (active) data.letterhead = active.letterhead;
+  }
+  data.extras = { signatureDataUrl, letterheads, activeLetterheadId };
+  return { data };
+}
+
+const SETTINGS_SELECT = { letterhead: true, examKits: true, rxTemplates: true, extras: true } as const;
+const LEGACY_SELECT = { letterhead: true, examKits: true, rxTemplates: true } as const;
+/** `withExtras` = o banco tem a coluna `extras` (true sempre que a consulta com ela rodou, mesmo sem linha). */
+const settingsOut = (row: any, withExtras = true) => {
+  const out: Record<string, unknown> = {
+    letterhead: row?.letterhead ?? null,
+    examKits: Array.isArray(row?.examKits) ? row.examKits : [],
+    rxTemplates: Array.isArray(row?.rxTemplates) ? row.rxTemplates : [],
+  };
+  // Banco sem a coluna `extras`: a resposta sai sem os campos novos.
+  if (withExtras) {
+    const x = readDocExtras(row?.extras);
+    out.signatureDataUrl = x.signatureDataUrl;
+    out.letterheads = x.letterheads;
+    out.activeLetterheadId = x.activeLetterheadId;
+  }
+  return out;
+};
 const missingTable = (e: unknown) => /relation "doctor_(doc_settings|documents)" does not exist/i.test(String((e as Error)?.message));
+const missingExtrasColumn = (e: unknown) => (e as any)?.code === 'P2022' && /extras/i.test(String((e as Error)?.message));
 
 const router = Router();
 
@@ -94,30 +263,47 @@ router.get('/doc-settings', requireDoctor, async (req: any, res, next) => {
     const row = await prisma.doctorDocSettings.findUnique({ where: { doctorId: req.doctorId }, select: SETTINGS_SELECT });
     res.json(settingsOut(row));
   } catch (e) {
-    if (missingTable(e)) { res.json(settingsOut(null)); return; }
+    if (missingTable(e)) { res.json(settingsOut(null, false)); return; }
+    if (missingExtrasColumn(e)) {
+      try {
+        res.json(settingsOut(await prisma.doctorDocSettings.findUnique({ where: { doctorId: req.doctorId }, select: LEGACY_SELECT }), false));
+      } catch (e2) {
+        if (missingTable(e2)) { res.json(settingsOut(null, false)); return; }
+        next(e2);
+      }
+      return;
+    }
     next(e);
   }
 });
 
 // Atualização PARCIAL: só o que veio no corpo muda (o timbrado é salvo no Perfil; kits e modelos,
-// de dentro do montador). Assim uma tela não apaga o que a outra gravou.
+// de dentro do montador; assinatura e lista de timbrados, no Perfil). Assim uma tela não apaga o
+// que a outra gravou.
 router.put('/doc-settings', requireDoctor, async (req: any, res, next) => {
   try {
     const body = req.body ?? {};
-    const data: Record<string, unknown> = {};
-    if ('letterhead' in body) {
-      if (typeof body.letterhead?.logoDataUrl === 'string' && body.letterhead.logoDataUrl && (body.letterhead.logoDataUrl.length > LOGO_MAX_CHARS || !LOGO_RE.test(body.letterhead.logoDataUrl))) {
-        res.status(400).json({ error: 'Logo inválido ou grande demais. Use PNG ou JPG menor.' }); return;
+    // Estado atual (a coluna `extras` é aditiva: banco antigo não tem).
+    let current: { letterhead: unknown; extras: DocExtras | null };
+    try {
+      const row = await prisma.doctorDocSettings.findUnique({ where: { doctorId: req.doctorId }, select: { letterhead: true, extras: true } });
+      current = { letterhead: row?.letterhead ?? null, extras: readDocExtras(row?.extras) };
+    } catch (e) {
+      if (!missingExtrasColumn(e)) throw e;
+      if (usesExtras(body)) {
+        res.status(400).json({ error: 'Assinatura e vários timbrados ainda não estão disponíveis neste servidor: falta a atualização do banco. Tente mais tarde.' });
+        return;
       }
-      data.letterhead = sanitizeLetterhead(body.letterhead);
+      const row = await prisma.doctorDocSettings.findUnique({ where: { doctorId: req.doctorId }, select: LEGACY_SELECT });
+      current = { letterhead: row?.letterhead ?? null, extras: null };
     }
-    if ('examKits' in body) data.examKits = sanitizeKits(body.examKits);
-    if ('rxTemplates' in body) data.rxTemplates = sanitizeRxTemplates(body.rxTemplates);
-    if (!Object.keys(data).length) { res.status(400).json({ error: 'Nada para salvar.' }); return; }
+    const plan = planDocSettingsUpdate(current, body);
+    if (plan.error) { res.status(400).json({ error: plan.error }); return; }
+    if (!Object.keys(plan.data).length) { res.status(400).json({ error: 'Nada para salvar.' }); return; }
     const row = await prisma.doctorDocSettings.upsert({
       where: { doctorId: req.doctorId },
-      update: data,
-      create: { doctorId: req.doctorId, ...data },
+      update: plan.data,
+      create: { doctorId: req.doctorId, ...plan.data },
       select: SETTINGS_SELECT,
     });
     res.json(settingsOut(row));
@@ -154,11 +340,14 @@ router.post('/patients/:patientId/documents', requireDoctor, async (req: any, re
     const patient = await prisma.patient.findUnique({ where: { id: patientId }, select: { id: true, ownerId: true } });
     if (!patient) { res.status(404).json({ error: 'Paciente não encontrado.' }); return; }
 
+    // Convênio/plano que o médico informou para este documento (até 80 caracteres; vazio = não informado).
+    const convenio = str(req.body?.convenio, 80);
+
     if (kind === 'prescription') {
       const items = sanitizeRxItems(req.body?.items);
       if (!items.length) { res.status(400).json({ error: 'Inclua ao menos um item na receita.' }); return; }
       const doc = await prisma.doctorDocument.create({
-        data: { doctorId: req.doctorId, patientId, kind, payload: { items, notes: text(req.body?.notes, 1000) } },
+        data: { doctorId: req.doctorId, patientId, kind, payload: { items, notes: text(req.body?.notes, 1000), ...(convenio ? { convenio } : {}) } },
         select: DOC_SELECT,
       });
       res.status(201).json({ document: doc, planned: 0 });
@@ -170,9 +359,11 @@ router.post('/patients/:patientId/documents', requireDoctor, async (req: any, re
     const rawDue = req.body?.collectionPlan?.dueInDays;
     const dueInDays = rawDue == null ? null : Number(rawDue);
     if (dueInDays != null && !ALLOWED_DUE_DAYS.has(dueInDays)) { res.status(400).json({ error: 'Prazo inválido (use 30, 60, 90 ou 180 dias).' }); return; }
+    // "Separar guias": laboratório e imagem/endoscopia saem em páginas distintas do documento.
+    const split = req.body?.splitGuides === true;
 
     const doc = await prisma.doctorDocument.create({
-      data: { doctorId: req.doctorId, patientId, kind, payload: { exams, indication: text(req.body?.indication, 300), ...(dueInDays != null ? { dueAt: new Date(Date.now() + dueInDays * MS_DAY).toISOString() } : {}) } },
+      data: { doctorId: req.doctorId, patientId, kind, payload: { exams, indication: text(req.body?.indication, 300), convenio, split, ...(dueInDays != null ? { dueAt: new Date(Date.now() + dueInDays * MS_DAY).toISOString() } : {}) } },
       select: DOC_SELECT,
     });
 
@@ -220,15 +411,23 @@ router.post('/patients/:patientId/documents/pdf', requireDoctor, async (req: any
     const [doctor, patient, settings] = await Promise.all([
       prisma.doctor.findUnique({ where: { id: req.doctorId }, select: { name: true, crm: true, crmUf: true, specialty: true } }),
       prisma.patient.findUnique({ where: { id: patientId }, select: { fullName: true } }),
-      prisma.doctorDocSettings.findUnique({ where: { doctorId: req.doctorId }, select: { letterhead: true } }).catch(() => null),
+      // Timbrado ATIVO + assinatura (coluna `extras`, aditiva: banco sem ela sai só com o timbrado).
+      prisma.doctorDocSettings.findUnique({ where: { doctorId: req.doctorId }, select: { letterhead: true, extras: true } })
+        .then((row) => ({ letterhead: (row?.letterhead as any) ?? null, signatureDataUrl: readDocExtras(row?.extras).signatureDataUrl }))
+        .catch(() => prisma.doctorDocSettings.findUnique({ where: { doctorId: req.doctorId }, select: { letterhead: true } })
+          .then((row) => ({ letterhead: (row?.letterhead as any) ?? null, signatureDataUrl: '' })).catch(() => null)),
     ]);
     if (!doctor || !patient) { res.status(404).json({ error: 'Não encontrado.' }); return; }
     const at = req.body?.at ? new Date(String(req.body.at)) : new Date();
     const pdf = await buildClinicDocPdf({
       kind: kind as 'exam-order' | 'prescription',
-      letterhead: (settings?.letterhead as any) ?? null,
+      letterhead: settings?.letterhead ?? null,
+      signatureDataUrl: settings?.signatureDataUrl ?? '',
       doctor, patientName: patient.fullName, date: Number.isNaN(at.getTime()) ? new Date() : at,
       exams, indication: text(req.body?.indication, 300), items, notes: text(req.body?.notes, 1000),
+      convenio: str(req.body?.convenio, 80),
+      // "Separar guias": cada guia vira uma folha do mesmo PDF (só entra exame que está no pedido).
+      guides: kind === 'exam-order' ? sanitizeGuides(req.body?.guides, exams) : [],
     });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${kind === 'prescription' ? 'receita' : 'pedido-de-exames'}.pdf"`);
@@ -331,7 +530,12 @@ export async function buildOrders(doctorId: string | null, patientId?: string, o
     const state = done === items.length && items.length ? 'complete' : dueAt && dueAt.getTime() < now ? 'expired' : done > 0 ? 'partial' : 'waiting';
     const arrived = items.map((i) => (i.result ? new Date(i.result.arrivedAt).getTime() : 0));
     const lastResultAt = Math.max(0, ...arrived) ? new Date(Math.max(...arrived)) : null;
-    return { id: d.id, patientId: d.patientId, doctorId: d.doctorId, lastResultAt, createdAt: d.createdAt, dueAt, indication: p.indication ?? '', planned: !!dueAt, items, done, total: items.length, abnormal: items.filter((i) => i.result?.isAbnormal).length, state };
+    // convenio/split: o pedido guarda como saiu na hora — reimprimir repete a mesma folha.
+    return {
+      id: d.id, patientId: d.patientId, doctorId: d.doctorId, lastResultAt, createdAt: d.createdAt, dueAt, indication: p.indication ?? '', planned: !!dueAt,
+      convenio: typeof p.convenio === 'string' ? p.convenio : '', split: p.split === true,
+      items, done, total: items.length, abnormal: items.filter((i) => i.result?.isAbnormal).length, state,
+    };
   });
 }
 

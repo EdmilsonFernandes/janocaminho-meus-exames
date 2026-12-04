@@ -2257,7 +2257,10 @@ model DoctorDocSettings {
   doctor      Doctor   @relation(fields: [doctorId], references: [id], onDelete: Cascade)
   letterhead  Json?    // { clinicName, tagline, address, cityUf, phone, email, site, logoDataUrl }
   examKits    Json?    // [{ id, name, exams: string[] }]
-  rxTemplates Json?    // [{ id, name, items: [{ name, quantity, instructions }], notes }]
+  rxTemplates Json?    // [{ id, name, items: [{ name, quantity, instructions, via?, duration? }], notes }]
+  // Coluna ADITIVA (migration 20261204b): { signatureDataUrl, letterheads: [{ id, label, letterhead }],
+  // activeLetterheadId }. Banco antigo sem ela segue só com letterhead/examKits/rxTemplates.
+  extras      Json?
   updatedAt   DateTime @updatedAt
 
   @@map("doctor_doc_settings")

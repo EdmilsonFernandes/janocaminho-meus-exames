@@ -67,36 +67,55 @@ export const parseConditions = (profile?: string | null): string[] => {
   return out;
 };
 
+export interface AllergyInfo {
+  has: boolean;
+  text: string;
+  /** O paciente NEGOU alergia em palavras ("não tenho", "nenhuma", "nega", "não tenho conhecimento…"). */
+  denied: boolean;
+}
+
+// Campo vazio ou "não sei" sozinho: não é informação.
+const ALLERGY_NO_INFO = /^(-+|n\/?a|ni|nao informad[oa]s?|sem informacao|nao sei( dizer| informar| ao certo)?|desconhec[oa]s?)$/;
+
 /** Palavras que SÓ negam alergia de forma genérica ("nega alergias medicamentosas", "não tenho alergia a
  *  nenhum remédio"). Qualquer palavra fora desta lista (um alérgeno, "tolero", "reação"...) faz o texto
- *  valer como alergia informada — na dúvida, a Ficha mostra o que o paciente escreveu. */
-const DENIAL_START = new Set(['nega', 'nao', 'sem', 'nenhum', 'nenhuma', 'desconheco', 'desconhece', 'nkda']);
+ *  valer como alergia informada — na dúvida, a Ficha mostra o que o paciente escreveu. Por isso aqui é
+ *  uma lista do que PODE aparecer numa negação, e não uma lista de exceções: ninguém precisa lembrar
+ *  de todos os alérgenos. Só substantivos/verbos da negação entram: nunca nome de remédio ou alimento. */
+const DENIAL_START = new Set(['nega', 'nao', 'sem', 'nenhum', 'nenhuma', 'desconheco', 'desconhece', 'nkda', 'nka', 'nunca']);
 const DENIAL_WORDS = new Set([...DENIAL_START, 'tenho', 'possuo', 'sei', 'conheco', 'ha', 'apresenta', 'apresento', 'refere', 'refiro', 'alergia', 'alergias', 'alergico', 'alergica',
-  'conhecida', 'conhecidas', 'medicamentosa', 'medicamentosas', 'alimentar', 'alimentares', 'a', 'de', 'e', 'ou', 'nem', 'medicamento', 'medicamentos', 'remedio', 'remedios', 'alimento', 'alimentos',
-  'nada', 'que', 'eu', 'saiba', 'informada', 'informadas', 'ate', 'o', 'momento', 'nenhum', 'nenhuma', 'qualquer', 'tipo']);
+  'alergicos', 'alergicas', 'conhecida', 'conhecidas', 'conhecimento', 'medicamentosa', 'medicamentosas', 'alimentar', 'alimentares', 'a', 'de', 'e', 'ou', 'nem', 'medicamento', 'medicamentos',
+  'remedio', 'remedios', 'alimento', 'alimentos', 'nada', 'que', 'eu', 'saiba', 'informada', 'informadas', 'ate', 'o', 'momento', 'qualquer', 'tipo', 'sou', 'tive']);
 export const isGenericDenial = (bare: string): boolean => {
   const words = bare.replace(/[.,;:!()]/g, ' ').split(/\s+/).filter(Boolean);
-  return words.length > 0 && words.length <= 10 && DENIAL_START.has(words[0]) && words.every((w) => DENIAL_WORDS.has(w));
+  return words.length > 0 && words.length <= 14 && DENIAL_START.has(words[0]) && words.every((w) => DENIAL_WORDS.has(w));
 };
 
-/** Alergia em texto livre do paciente → { has, text } limpo p/ uma linha da ficha.
- *  Negativas ("não", "não tenho", "nenhuma conhecida", "não sei") = sem alergia informada.
+/** Alergia em texto livre do paciente → limpo para a linha da ficha.
+ *  Três saídas, porque são três situações clínicas diferentes (04/12/26):
+ *   · declarada → `has: true` (alerta vermelho);
+ *   · NEGADA pelo paciente ("Não tenho conhecimento de alergias", "Nenhuma", "Nega") → `denied: true`
+ *     (antes entrava no vermelho como se fosse uma alergia chamada "Não tenho conhecimento…");
+ *   · não informada → nenhum dos dois, e a ficha pede a confirmação (nunca parece "sem alergia").
+ *  Negação com ressalva ("nenhuma, exceto dipirona") tem palavra fora da lista: continua sendo alergia
+ *  declarada, e o médico lê o texto inteiro.
  *  Tira o "Sim," / "Alergia a" do começo e junta quebras de linha com vírgula. */
-export const parseAllergy = (raw?: string | null): { has: boolean; text: string } => {
+export const parseAllergy = (raw?: string | null): AllergyInfo => {
   const t = (raw || '').replace(/\s*[\r\n]+\s*/g, ', ').replace(/\s+/g, ' ').trim();
   const bare = t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[.!]+$/, '').trim();
-  if (!bare || /^(-|n\/a|nao|nega|nenhum[a]?( conhecida)?|sem alergias?( conhecidas?)?|nao (tenho|possuo|sei|conheco)( alergias?)?( nenhuma)?|desconhec[oe]|nao que eu saiba)$/.test(bare) || isGenericDenial(bare)) {
-    return { has: false, text: '' };
-  }
+  if (!bare || ALLERGY_NO_INFO.test(bare)) return { has: false, text: '', denied: false };
+  if (isGenericDenial(bare)) return { has: false, text: '', denied: true };
   const text = t.replace(/^(sim[,:;.\s-]*)/i, '').replace(/^(tenho\s+)?alergias?\s+(a|ao|à|aos|às|de)\s+/i, '').trim();
-  return { has: true, text: text ? text.charAt(0).toUpperCase() + text.slice(1) : t };
+  return { has: true, text: text ? text.charAt(0).toUpperCase() + text.slice(1) : t, denied: false };
 };
 
 export const bmi = (weightKg?: number | null, heightCm?: number | null): number | null =>
   weightKg && heightCm && heightCm > 80 ? weightKg / ((heightCm / 100) ** 2) : null;
 
-/** Ausência de informação ≠ ausência de alergia: o chip da Ficha nunca diz "sem alergia". */
+/** Ausência de informação ≠ ausência de alergia: quem não informou vê este aviso (âmbar). */
 export const ALLERGY_UNREPORTED = 'Alergias não informadas — confirmar';
+/** O paciente negou alergia: verde discreto, com "conhecidas" (é o que ELE informou, não um atestado). */
+export const ALLERGY_DENIED = 'Sem alergias conhecidas';
 
 /* ── TFGe (CKD-EPI 2021, sem coeficiente de raça) ──────────────────────────────── */
 
@@ -262,7 +281,9 @@ export const bpSummary = (rows: BpReading[] | null | undefined) => {
 
 export interface SummaryInput {
   name: string; age?: number | null; sex?: Sex; convenio?: string | null;
-  allergy?: string | null; conditions?: string[];
+  allergy?: string | null;
+  /** O paciente negou alergia em palavras (o resumo diz isso, em vez de "não informadas"). */
+  allergyDenied?: boolean; conditions?: string[];
   meds?: { name: string; dosage?: string | null; frequency?: string | null }[];
   safety?: SafetyLine[];
   changes?: { name: string; prev: number | null; last: number | null; unit?: string | null }[];
@@ -283,7 +304,7 @@ export const buildCopySummary = (s: SummaryInput): string => {
   const sexL = s.sex === 'male' ? 'M' : s.sex === 'female' ? 'F' : '';
   L.push([s.name, s.age != null ? `${s.age}a` : '', sexL, s.convenio || ''].filter(Boolean).join(', ') + '.');
   if (s.conditions?.length) L.push(`Condições: ${s.conditions.join(', ')}.`);
-  L.push(`Alergias: ${s.allergy ? s.allergy : 'não informadas pelo paciente (confirmar)'}.`);
+  L.push(`Alergias: ${s.allergy ? s.allergy : s.allergyDenied ? 'sem alergias conhecidas (informado pelo paciente)' : 'não informadas pelo paciente (confirmar)'}.`);
   if (s.meds?.length) L.push(`Medicações em uso: ${s.meds.map((m) => [m.name, m.frequency].filter(Boolean).join(' ')).join('; ')}.`);
   for (const x of s.safety ?? []) L.push(`${x.level === 'red' ? 'Atenção' : 'Obs.'}: ${x.title}.`);
   if (s.changes?.length) L.push(`${s.changesSince ? `Desde ${fmtDate(s.changesSince)}` : 'Últimos exames'}: ${s.changes.map((c) => `${niceName(c.name)} ${fmtNum(c.prev)}→${fmtNum(c.last)}${c.unit ? ' ' + c.unit : ''}`).join('; ')}.`);
@@ -325,4 +346,74 @@ export const draftErrorMessage = (status: number, body?: { message?: string; err
   if (status === 400) return body?.message ?? 'Sem dados suficientes para gerar o rascunho agora.';
   if (status === 404) return 'Paciente não encontrado.';
   return 'Não foi possível gerar agora. Tente de novo em instantes.';
+}
+
+/**
+ * Texto de RECUSA da IA ("não posso montar um plano de conduta…", "procure um médico") nunca entra
+ * no rascunho que o médico edita e salva como anotação (04/12/26). O servidor já filtra; isto é a
+ * segunda trava, para servidor antigo. Função pura: olha só o começo do texto.
+ */
+export function isAiRefusal(text: string | null | undefined): boolean {
+  const head = String(text ?? '').replace(/[#*_>`\s]+/g, ' ').trim().slice(0, 260).toLowerCase();
+  if (!head) return false;
+  return /(n[aã]o posso (montar|gerar|sugerir|fazer|escrever|criar|recomendar|indicar)|n[aã]o sou (um )?m[eé]dico|como (uma )?(ia|intelig[eê]ncia artificial)|n[aã]o tenho autoriza|n[aã]o estou autoriz|procure (um|um médico|um profissional)|orienta[cç][aã]o m[eé]dica|debate com o (seu )?m[eé]dico|ferramenta educativa)/.test(head)
+    && !/res\. cfm 2\.454/.test(head);
+}
+
+/* ── briefing da consulta (30 segundos) ───────────────────────────────────────── */
+
+export type BriefingTone = 'ok' | 'warn' | 'ask' | 'none';
+export interface BriefingBullet { tone: BriefingTone; title: string; text: string; /** Aba que abre ao tocar (opcional). */ tab?: string | null }
+
+export interface BriefingInput {
+  /** O que melhorou / normalizou desde a última anotação (pre.improved). */
+  improved?: readonly ChangeRow[] | null;
+  /** Quantos valores estão fora da faixa no resultado mais recente. */
+  abnormalNow?: number;
+  /** Nomes (já legíveis) dos valores fora da faixa agora. */
+  abnormalNames?: readonly string[];
+  /** Assuntos das perguntas abertas do paciente. */
+  openQuestions?: readonly { subject?: string | null }[];
+  lastExamAt?: string | null;
+  examsCount?: number;
+}
+
+const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
+const valText = (v: number | null | undefined, t?: string | null) => (v != null ? fmtNum(v) : t ?? '—');
+
+/**
+ * Três frases do que importa na consulta, só com dado compartilhado (sem IA, sem chute):
+ *  1. o que melhorou ou normalizou; 2. o que pede atenção agora; 3. as dúvidas do paciente.
+ * Cada frase diz de quando é o dado. Função pura, testada em briefing (fichaModel.test.ts).
+ */
+export function buildBriefing(i: BriefingInput): BriefingBullet[] {
+  const up = (i.improved ?? []).filter((c) => c && (c.last != null || c.lastText != null)).slice(0, 3);
+  const improved: BriefingBullet = up.length
+    ? {
+        tone: 'ok',
+        title: up.every((c) => c.direction === 'normalizou') ? 'Normalizou' : 'Melhorou',
+        text: up.map((c) => `${niceName(c.name)} ${valText(c.prev, c.prevText)} → ${valText(c.last, c.lastText)}${c.unit ? ` ${c.unit}` : ''}`).join(' · '),
+      }
+    : { tone: 'none', title: 'Sem melhora para registrar', text: (i.examsCount ?? 0) < 2 ? 'Primeiro exame compartilhado: ainda não há outro para comparar.' : 'Nenhum valor voltou à faixa desde a última anotação.' };
+
+  const n = i.abnormalNow ?? 0;
+  const names = (i.abnormalNames ?? []).slice(0, 3);
+  const attention: BriefingBullet = n > 0
+    ? {
+        tone: 'warn', tab: 'alterados',
+        title: `${n} ${n === 1 ? 'valor fora da faixa' : 'valores fora da faixa'} agora`,
+        text: `${names.join(', ')}${n > names.length ? ` e mais ${n - names.length}` : ''}${i.lastExamAt ? ` · exame de ${fmtDate(i.lastExamAt)}` : ''}`,
+      }
+    : {
+        tone: 'ok', tab: 'alterados',
+        title: 'Nada fora da faixa agora',
+        text: i.lastExamAt ? `Os marcadores do exame de ${fmtDate(i.lastExamAt)} estão na faixa de referência.` : 'Este paciente ainda não compartilhou exame.',
+      };
+
+  const qs = (i.openQuestions ?? []).map((q) => String(q?.subject ?? '').trim()).filter(Boolean);
+  const ask: BriefingBullet = qs.length
+    ? { tone: 'ask', tab: 'questions', title: `${qs.length} ${qs.length === 1 ? 'dúvida aberta' : 'dúvidas abertas'}`, text: qs.slice(0, 2).map((s) => `“${cut(s, 70)}”`).join(' · ') }
+    : { tone: 'none', title: 'Nenhuma dúvida em aberto', text: 'O paciente não está esperando resposta.' };
+
+  return [improved, attention, ask];
 };

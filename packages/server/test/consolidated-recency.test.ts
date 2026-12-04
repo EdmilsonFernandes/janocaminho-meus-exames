@@ -118,14 +118,29 @@ describe('formatSnapshotContext — layout prioriza o exame mais recente', () =>
     expect(out).toContain('ESTADO ATUAL'); // compat: prompts/regras referenciam ESTADO ATUAL
   });
 
-  it('a seta segue o NÚMERO: valor que SUBIU e saiu da faixa é "↑ piorou", nunca "↓ piorou"', () => {
+  it('a seta segue o NÚMERO: valor que SUBIU nunca sai "↓ piorou"', () => {
+    // Marcador comum: a palavra é a leitura pela faixa (saiu da faixa = piorou) e a seta, a direção do número.
+    const glic = computeMarkerState([
+      row({ name: 'Glicemia', nameCanonical: 'GLICEMIA', unit: 'mg/dL', refLow: 70, refHigh: 100, valueNumeric: 168, valueText: '168', performedAt: monthsAgo(0), flag: 'HIGH', isAbnormal: true }),
+      row({ name: 'Glicemia', nameCanonical: 'GLICEMIA', unit: 'mg/dL', refLow: 70, refHigh: 100, valueNumeric: 98, valueText: '98', performedAt: monthsAgo(6) }),
+    ]);
+    const g = formatSnapshotContext(snapshotOf(glic));
+    expect(g).toMatch(/↑ piorou vs 98/);
+    expect(g).not.toMatch(/↓ piorou/);
+  });
+
+  it('B12 que subiu e saiu da faixa (401 → 1.077) não é piora: é marcador de reposição — sai "↑ aumentou", fora das pioras', () => {
     const b12 = computeMarkerState([
       row({ name: 'Vitamina B12', nameCanonical: 'VITAMINA_B12', unit: 'pg/mL', refLow: 197, refHigh: 771, valueNumeric: 1077, valueText: '1077', performedAt: monthsAgo(0), flag: 'HIGH', isAbnormal: true }),
       row({ name: 'Vitamina B12', nameCanonical: 'VITAMINA_B12', unit: 'pg/mL', refLow: 197, refHigh: 771, valueNumeric: 401, valueText: '401', performedAt: monthsAgo(6) }),
     ]);
     const txt = formatSnapshotContext(snapshotOf(b12));
-    expect(txt).toMatch(/↑ piorou vs 401/);
-    expect(txt).not.toMatch(/↓ piorou/);
+    expect(txt).toMatch(/↑ aumentou vs 401/);
+    expect(txt).not.toMatch(/piorou/i);
+    // tem faixa no laudo: não pode ganhar o aviso de "sem faixa, só numérico"
+    expect(txt).not.toMatch(/sem faixa/);
+    // continua sendo um achado atual: o valor segue fora da faixa do laudo
+    expect(txt).toContain('Vitamina B12: 1077 pg/mL');
   });
 
   it('marcador atual traz valor MAIS RECENTE + seta vs anterior (14,0 ≠ 12,0 de 8m atrás)', () => {

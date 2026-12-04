@@ -4,13 +4,25 @@
  * O médico clica "Gerar SOAP" e a IA preenche o rascunho a partir dos dados reais do
  * paciente (snapshot + risk + perfil clínico). O médico revisa/edita — não é definitivo.
  * Grátis (engajamento médico). Reusa getLlm + buildCurrentHealthSummary + latestRiskAssessment.
+ *
+ * 04/12/26: passou a usar a instrução de MÉDICO (DOCTOR_SYSTEM em ./system) em vez do prompt do
+ * paciente. O prompt do paciente ("você não é médico, nunca recomende…") fazia o modelo recusar
+ * ("Não posso montar um plano de conduta…") — e a recusa virava o rascunho que o médico salva na
+ * anotação. Agora a chamada passa por callDoctorDraft: recusa → nova tentativa → se insistir, 502 e
+ * nada é salvo. O filtro de frase de diagnóstico do paciente (que carimbava "isto é apenas
+ * educativo" em texto para médico) saiu; o carimbo da Res. CFM 2.454/2026 continua.
  */
 import { prisma } from '../prisma';
-import { getLlm, getModel } from '../llm';
 import { DOCTOR_SYSTEM } from './system';
 import { buildCurrentHealthSummary, formatSnapshotContext } from './health-state';
 import { latestRiskAssessment } from './risk-service';
 import { appendAiFooter } from '../utils/aiFooter';
+import { callDoctorDraft } from './doctor-system';
+
+const SOAP_TASK =
+  'Nesta tarefa você gera um SOAP para o prontuário. Use exatamente os quatro cabeçalhos pedidos (## S, ## O, ## A, ## P), ' +
+  'com itens em lista curta; em O, um valor por linha, com o nome do exame em negrito. ' +
+  'Devolva o Markdown DIRETAMENTE — NÃO envolva em bloco de código (três crases); escreva o conteúdo normalmente.';
 
 export async function generateSoap(patientId: string): Promise<{ contentMd: string; modelUsed: string }> {
   const patient = await prisma.patient.findUnique({ where: { id: patientId } });
@@ -53,15 +65,10 @@ export async function generateSoap(patientId: string): Promise<{ contentMd: stri
     `## P (Plano)\n- Investigações sugeridas, follow-up, orientaçõs ao paciente\n\n` +
     `Máx ~300 palavras. Sem prescrever medicamentos.`;
 
-  const s = await getLlm().stream({
-    model: getModel(), maxTokens: 2000,
-    system: DOCTOR_SYSTEM + '\n\nNesta tarefa você gera um SOAP para o prontuário. Use exatamente os quatro cabeçalhos pedidos (## S, ## O, ## A, ## P), com itens em lista curta; em O, um valor por linha, com o nome do exame em negrito.',
-    messages: [{ role: 'user', content: userContent }] as any,
-  });
-  const response = await s.final();
-  if (!response) throw new Error('SOAP: resposta vazia');
+  // A instrução é a do médico (DOCTOR_SYSTEM) + a tarefa; a trava contra recusa fica em callDoctorDraft.
+  const draft = await callDoctorDraft({ user: userContent, taskInstruction: SOAP_TASK });
 
   // Sem o aviso educativo do paciente (diagnosticGuard): o leitor é o médico. Fica só o carimbo da Res. CFM.
-  const contentMd = appendAiFooter((response.text || '').trim());
-  return { contentMd, modelUsed: response.model || getModel() };
+  const contentMd = appendAiFooter(draft.text);
+  return { contentMd, modelUsed: draft.model };
 }

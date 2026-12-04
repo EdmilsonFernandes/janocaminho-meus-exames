@@ -169,7 +169,7 @@ export const CollectionChecklistPanel = ({
                 )}
               </FrameTitle>
               <FrameDescription>
-                Exames avulsos a coletar, fora de um pedido. Os exames de um pedido aparecem no pedido, em Documentos
+                Exames a coletar fora de um pedido. Os que você pediu em “Pedir exames” aparecem no próprio pedido
               </FrameDescription>
             </div>
           </div>

@@ -268,7 +268,7 @@ export const BriefClinico = ({ patientId, authToken, patientName, reason }: { pa
     const row = (c: ChangeRow) => ({ name: c.name, prev: c.prev ?? null, last: c.last ?? null, unit: c.unit });
     const txt = buildCopySummary({
       name: patientName || 'Paciente', age: pre?.patient?.age ?? null, sex,
-      allergy: allergy.has ? allergy.text : null,
+      allergy: allergy.has ? allergy.text : null, allergyDenied: allergy.denied,
       meds: (ctx?.medications ?? []).map((m) => ({ name: m.name, dosage: m.dosage, frequency: m.frequency })),
       changes: (pre?.topIssues ?? []).map(row), improved: (pre?.improved ?? []).map(row),
       abnormalNow: (exams ?? []).flatMap((e) => (e.items ?? []).map((it) => ({ name: it.name, value: null, valueText: it.valueText, unit: it.unit ?? null, at: e.performedAt ?? null, abnormal: true }))).slice(0, 14),

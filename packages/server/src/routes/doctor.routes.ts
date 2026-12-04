@@ -40,6 +40,8 @@ import { RISK_RULES } from '../analysis/risk-rules';
 import { generateActionPlan } from '../analysis/risk-action-plan';
 import { generateConsolidatedSummary } from '../analysis/health-summary';
 import { generateSoap } from '../analysis/doctor-soap';
+import { AI_REFUSAL_MESSAGE } from '../analysis/doctor-system';
+import { cachedDoctorAssist, generateDoctorAssist } from '../analysis/doctor-assist';
 import { appendAiFooter } from '../utils/aiFooter';
 import { suggestCid10 } from '../analysis/cid10';
 import { searchCid10 } from '../utils/cid10';
@@ -1941,6 +1943,8 @@ router.post('/patients/:patientId/action-plan', requireDoctor, serveSavedDoc(DOC
     res.json({ contentMd, basedOn, cached: false, generatedAt: new Date().toISOString() });
   } catch (e: any) {
     if (e?.status === 409) { res.status(409).json({ error: 'no_risk_assessment', message: e.message }); return; }
+    // IA recusou duas vezes (prompt de médico): nada é salvo — a recusa nunca vira o rascunho da anotação.
+    if (e?.status === 502) { res.status(502).json({ error: AI_REFUSAL_MESSAGE }); return; }
     if (!res.headersSent) res.status(500).json({ error: 'Não foi possível gerar o plano agora.' });
   }
 });
@@ -2050,6 +2054,8 @@ router.post('/patients/:patientId/soap', requireDoctor, serveSavedDoc(DOC_KIND.S
     res.status(201).json({ contentMd, modelUsed, cached: false, generatedAt: new Date().toISOString() });
   } catch (e: any) {
     if (e?.status === 400) { res.status(400).json({ error: 'Sem exames extraídos pra gerar SOAP.' }); return; }
+    // IA recusou duas vezes (prompt de médico): nada é salvo.
+    if (e?.status === 502) { res.status(502).json({ error: AI_REFUSAL_MESSAGE }); return; }
     if (!res.headersSent) res.status(500).json({ error: 'Não foi possível gerar o SOAP agora.' });
   }
 });
@@ -2069,6 +2075,37 @@ router.get('/patients/:patientId/soap/latest', requireDoctor, async (req: any, r
     const doc = await getLatestAnalysisDoc(String(req.params.patientId), DOC_KIND.SOAP);
     res.json({ contentMd: doc?.contentMd ?? null });
   } catch (e) { next(e); }
+});
+
+// ───────────────────────── APOIO DA CONSULTA EM JSON (04/12/26) ─────────────────────────
+// Contrato estruturado para a ficha e o montador de pedidos: briefing de 30s (até 3 frases),
+// leitura de reposição (B12/folato/vitamina D) e exames a considerar com o motivo. A IA nunca
+// sugere medicamento; com a IA fora ou recusando, a resposta sai das regras (source 'regras').
+
+// Auxílio já gerado para ESTE médico — grátis (não regenera, não conta na cota). 404 = ainda não
+// foi gerado, ou os dados mudaram desde então (a tela chama o POST).
+router.get('/patients/:patientId/assist/latest', requireDoctor, async (req: any, res, next) => {
+  try {
+    const pid = String(req.params.patientId);
+    if (!(await requireShare(req.doctorId, pid))) { res.status(403).json({ error: 'Sem permissão.' }); return; }
+    const hit = await cachedDoctorAssist(pid, req.doctorId);
+    if (!hit) { res.status(404).json({ error: 'not_generated' }); return; }
+    res.json(hit);
+  } catch (e) { next(e); }
+});
+
+// Gerar (ou reaproveitar) o auxílio. 201 = montado agora; 200 = veio do cache sem chamar a IA.
+router.post('/patients/:patientId/assist', requireDoctor, checkPremiumFeature, async (req: any, res, next) => {
+  try {
+    const pid = String(req.params.patientId);
+    if (!(await requireShare(req.doctorId, pid))) { res.status(403).json({ error: 'Sem permissão.' }); return; }
+    void auditLog(req, 'doctor_generated_assist', pid);
+    const out = await generateDoctorAssist(pid, req.doctorId);
+    res.status(out.regenerated ? 201 : 200).json(out.assist);
+  } catch (e: any) {
+    if (e?.status === 404) { res.status(404).json({ error: 'Paciente não encontrado.' }); return; }
+    if (!res.headersSent) res.status(500).json({ error: 'Não foi possível montar o auxílio da consulta agora.' });
+  }
 });
 
 // EXPORT PES — resumo clínico estruturado com CID-10 sugerido (prontuário eletrônico).

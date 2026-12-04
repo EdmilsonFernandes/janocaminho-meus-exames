@@ -23,6 +23,9 @@ export const EXAM_GROUPS: readonly ExamGroup[] = [
   { id: 'marcadores', label: 'Próstata e marcadores', exams: ['PSA total', 'PSA livre', 'CEA', 'CA 125', 'CA 19-9', 'CA 15-3', 'Alfafetoproteína'] },
   { id: 'fezes', label: 'Fezes', exams: ['Parasitológico de fezes (3 amostras)', 'Sangue oculto nas fezes', 'Coprocultura', 'Calprotectina fecal', 'Pesquisa de H. pylori (antígeno fecal)'] },
   { id: 'imagem', label: 'Imagem e cardiologia', exams: ['Eletrocardiograma (ECG)', 'Ecocardiograma transtorácico', 'Teste ergométrico', 'MAPA 24 horas', 'Holter 24 horas', 'Ultrassom de abdome total', 'Ultrassom de tireoide', 'Ultrassom transvaginal', 'Ultrassom de mamas', 'Ultrassom de próstata', 'Ultrassom de rins e vias urinárias', 'Mamografia bilateral', 'Densitometria óssea', 'Radiografia de tórax (PA e perfil)', 'Bioimpedância', 'Polissonografia'] },
+  // Endoscopia conta como "imagem" na separação de guias (vai para o centro de diagnóstico); os testes
+  // de H. pylori que não dependem de aparelho ficam aqui só por afinidade e saem como laboratório.
+  { id: 'endoscopia', label: 'Endoscopia e testes de H. pylori', exams: ['Endoscopia digestiva alta', 'Colonoscopia', 'Retossigmoidoscopia', 'Pesquisa de H. pylori (teste rápido da urease)', 'Teste respiratório da ureia (13C/14C) para H. pylori', 'Serologia para H. pylori (IgG)'] },
 ];
 
 export const BUILTIN_KITS: readonly ExamKit[] = [
@@ -36,6 +39,11 @@ export const BUILTIN_KITS: readonly ExamKit[] = [
   { id: 'horm-masc', name: 'Hormonal masculino', exams: ['Testosterona total', 'Testosterona livre', 'SHBG', 'Estradiol', 'LH', 'FSH', 'Prolactina', 'DHEA-S', 'PSA total', 'Hemograma completo'] },
   { id: 'horm-fem', name: 'Hormonal feminino', exams: ['Estradiol', 'Progesterona', 'LH', 'FSH', 'Prolactina', 'Testosterona total', 'SHBG', 'DHEA-S', 'TSH', 'Hormônio antimülleriano'] },
   { id: 'vitaminas', name: 'Vitaminas e minerais', exams: ['Vitamina D (25-OH)', 'Vitamina B12', 'Ácido fólico', 'Ferritina', 'Zinco', 'Magnésio'] },
+  // Os três abaixo são ATALHOS DE DIGITAÇÃO, não protocolo: reúnem exames de acompanhamento comuns
+  // no Brasil. O médico marca, desfaz e ajusta ao paciente — nada aqui é recomendação do app.
+  { id: 'pos-bariatrica', name: 'Pós-bariátrica', exams: ['Hemograma completo', 'Ferro sérico', 'Ferritina', 'Transferrina', 'Saturação de transferrina', 'Vitamina B12', 'Ácido fólico', 'Vitamina D (25-OH)', 'Cálcio total', 'PTH', 'Albumina', 'Proteínas totais e frações', 'Glicemia de jejum', 'Hemoglobina glicada (HbA1c)', 'Colesterol total', 'LDL colesterol', 'HDL colesterol', 'Triglicerídeos', 'TSH', 'Creatinina', 'Urina tipo 1 (EAS)'] },
+  { id: 'metabolico-glp1', name: 'Metabólico / GLP-1', exams: ['Glicemia de jejum', 'Hemoglobina glicada (HbA1c)', 'Insulina de jejum', 'HOMA-IR', 'Colesterol total', 'Colesterol não-HDL', 'LDL colesterol', 'HDL colesterol', 'Triglicerídeos', 'Apolipoproteína B', 'TSH', 'Creatinina', 'Ácido úrico', 'Hemograma completo', 'Vitamina D (25-OH)'] },
+  { id: 'endoscopia-hpylori', name: 'Endoscopia + H. pylori', exams: ['Endoscopia digestiva alta', 'Pesquisa de H. pylori (teste rápido da urease)'] },
 ];
 
 /** Chave de comparação: sem acento, sem caixa, espaços únicos. */
@@ -86,6 +94,28 @@ export const kitFullySelected = (selected: readonly string[], kit: Pick<ExamKit,
 export function removeKit(selected: readonly string[], kit: Pick<ExamKit, 'exams'>): string[] {
   const drop = new Set(kit.exams.map(examKey));
   return selected.filter((s) => !drop.has(examKey(s)));
+}
+
+export type ExamCategory = 'laboratorio' | 'imagem';
+
+/** Dentro do grupo de endoscopia, só o que de fato usa aparelho conta como imagem. */
+const SCOPE_RE = /endoscop|colonoscop|sigmoidoscop/i;
+/** Texto livre fora do catálogo: nome que claramente descreve exame de imagem ou endoscopia. */
+const IMAGE_FREE_RE = /ultrasson|ecocardiograf|eletrocardiogram|\becg\b|mamografia|radiograf|raio-?x|tomograf|ressonancia|densitometr|polissonograf|\bmapa\b|holter|ergometric|ergometrico|bioimpedancia|cintilograf|angiograf|doppler|endoscop|colonoscop|sigmoidoscop|transvaginal|transretal|flebografia|mielografia|artroscopia/i;
+
+/** Onde o exame é realizado: laboratório ou imagem/endoscopia. Decide a separação de guias. */
+export function examCategory(name: string): ExamCategory {
+  const k = examKey(name);
+  const hit = ALL.find((e) => e.key === k);
+  if (hit) return hit.group === 'imagem' || (hit.group === 'endoscopia' && SCOPE_RE.test(hit.key)) ? 'imagem' : 'laboratorio';
+  return IMAGE_FREE_RE.test(k) ? 'imagem' : 'laboratorio';
+}
+
+/** A seleção repartida por guia, na ordem em que o médico marcou. */
+export function splitSelection(selected: readonly string[]): { laboratorio: string[]; imagem: string[] } {
+  const out = { laboratorio: [] as string[], imagem: [] as string[] };
+  for (const s of selected) out[examCategory(s)].push(s);
+  return out;
 }
 
 /** Seleção organizada pelos grupos do catálogo; o que é texto livre vai em "Outros", no fim. */

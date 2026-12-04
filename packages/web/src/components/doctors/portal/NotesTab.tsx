@@ -46,7 +46,7 @@ import {
 } from '@/components/ui/empty';
 import { IconTile } from '@/components/reui/patterns';
 import { ReuiTextarea } from '@/components/reui/form-controls';
-import { AI_DRAFT_NOTICE, draftErrorMessage, ensureAiFooter } from '../ficha/fichaModel';
+import { AI_DRAFT_NOTICE, draftErrorMessage, ensureAiFooter, isAiRefusal } from '../ficha/fichaModel';
 
 /** Modelos rápidos clínicos para o médico preencher com 1 clique. */
 // "Sinais de Alerta" (03/12/26): o texto antigo mandava ao pronto-socorro quem tinha PA > 140x90
@@ -218,6 +218,9 @@ export const NotesTab = ({
       if (!r.ok || !body) { setError(draftErrorMessage(r.status, body)); return; }
       const text = kind === 'pes' ? body.text ?? '' : body.contentMd ?? '';
       if (!text.trim()) { setError(draftErrorMessage(500)); return; }
+      // Segunda trava contra a recusa da IA ("não posso montar um plano de conduta…"): ela nunca
+      // entra no rascunho que o médico salvaria como anotação (o servidor já filtra; isto cobre servidor antigo).
+      if (kind !== 'pes' && isAiRefusal(text)) { setError('A IA devolveu uma recusa em vez do rascunho. Tente gerar de novo.'); return; }
       setDraft({ kind, text, modelUsed: kind === 'pes' ? null : body.modelUsed ?? null, cached: !!body.cached, generatedAt: body.generatedAt ?? null });
       setEditingDraft(kind === 'pes');
     } catch {

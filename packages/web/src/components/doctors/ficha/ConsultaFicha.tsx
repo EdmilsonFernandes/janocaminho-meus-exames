@@ -18,8 +18,10 @@ import { COPPER, SEM, copperText, tealText } from '../../../theme';
 import { copyText } from '../../../utils/clipboard';
 import { DoctorPatientSwitcher } from '../DoctorPatientSwitcher';
 import { ExamSourceSheet, type ExamSourceInput } from './ExamSourceSheet';
+import { Briefing30s } from './Briefing30s';
+import { OVERRIDE_LABEL, overrideFor, type DoctorAssist } from '../../../utils/doctorAssist';
 import {
-  ALLERGY_UNREPORTED, ago, axisOf, bmi, bpSummary, buildCopySummary, egfrInfo, fmtDate, fmtNum, groupChanges, isImprovement, isStale,
+  ALLERGY_DENIED, ALLERGY_UNREPORTED, ago, axisOf, bmi, bpSummary, buildBriefing, buildCopySummary, egfrInfo, fmtDate, fmtNum, groupChanges, isImprovement, isStale,
   linkInteractions, niceName, parseAllergy, parseConditions, type BpReading, type ChangeRow, type CreatinineInput, type MarkerNow,
 } from './fichaModel';
 
@@ -61,6 +63,12 @@ type Props = {
   showBody: boolean;
   /** "dd/mm" da última vez que o médico abriu esta ficha, quando chegou exame depois disso. */
   newSince?: string | null;
+  /** Síntese do assistente (IA em JSON), quando o médico pediu ou já existia em cache. */
+  assist?: DoctorAssist | null;
+  assistBusy?: boolean;
+  assistError?: string | null;
+  canAskAssist?: boolean;
+  onAskAssist: () => void;
   /** Barra de abas do portal — entra logo abaixo da faixa de segurança. */
   tabs?: ReactNode;
   onBack: () => void;
@@ -221,6 +229,8 @@ export const ConsultaFicha = (p: Props) => {
   const [allergyOpen, setAllergyOpen] = useState(false);
   const [added, setAdded] = useState<Record<string, boolean>>({});
   const [source, setSource] = useState<ExamSourceInput | null>(null); // valor tocado → sheet do laudo
+  /** O médico trocou as frases dos dados pela síntese da IA (rascunho) e ainda não voltou. */
+  const [useAiBriefing, setUseAiBriefing] = useState(false);
 
   // marcadores FORA da faixa no resultado mais recente de cada um (régua "agora")
   const current = useMemo(() => {
@@ -319,13 +329,20 @@ export const ConsultaFicha = (p: Props) => {
   ].slice(0, 6);
   const openQs = p.questions.filter((q) => q?.status !== 'answered');
 
+  // BRIEFING DA CONSULTA (04/12/26): três frases, só com dado compartilhado, montadas na hora.
+  const briefing = useMemo(() => buildBriefing({
+    improved: pre?.improved, abnormalNow: current.length, abnormalNames: current.slice(0, 3).map((c) => niceName(String(c.nameCanonical || c.name || ''))),
+    openQuestions: openQs, lastExamAt: p.patient?.lastExamAt, examsCount: p.patient?.examsCount,
+  }), [pre, current, openQs, p.patient?.lastExamAt, p.patient?.examsCount]);
+  const aiBriefing = useAiBriefing && p.assist?.source === 'ia' ? p.assist.briefing30s : null;
+
   const nowMs = Date.now();
   const tele = p.teleconsultas.find((x) => !x.endedAt && new Date(x.dueDate).getTime() >= nowMs - 3600000) ?? null;
   const teleSoon = tele && new Date(tele.dueDate).getTime() - nowMs < 36 * 3600000;
 
   const copy = () => {
     const txt = buildCopySummary({
-      name, age, sex, convenio: p.patient?.convenio, allergy: allergy.has ? allergy.text : null, conditions,
+      name, age, sex, convenio: p.patient?.convenio, allergy: allergy.has ? allergy.text : null, allergyDenied: allergy.denied, conditions,
       meds: activeMeds.map((m: any) => ({ name: m.name, dosage: m.dosage, frequency: m.frequency })),
       safety, changes: changeGroups.attention.map((c) => ({ name: c.name, prev: c.prev ?? null, last: c.last ?? null, unit: c.unit })),
       improved: changeGroups.improved.map((c) => ({ name: c.name, prev: c.prev ?? null, last: c.last ?? null, unit: c.unit })),
@@ -427,7 +444,7 @@ export const ConsultaFicha = (p: Props) => {
           /* Linha compacta (não faixa vermelha cheia): rótulo vermelho + texto do paciente em até
              2 linhas; toque abre o texto inteiro. Alergia longa não estoura mais o topo fixo. */
           <ButtonBase onClick={() => setAllergyOpen((v) => !v)} aria-expanded={allergyOpen} aria-label={`Alergia: ${allergy.text}`}
-            sx={{ flexBasis: '100%', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 0.75, textAlign: 'left', borderRadius: '10px', px: 1, py: 0.6, minHeight: 32,
+            sx={{ flexBasis: '100%', justifyContent: 'flex-start', alignItems: 'flex-start', gap: 0.75, textAlign: 'left', borderRadius: '10px', px: 1, py: 0.6, minHeight: 44,
               bgcolor: alpha(SEM.bad[t.palette.mode], dark ? 0.14 : 0.06), border: '1px solid', borderColor: alpha(SEM.bad[t.palette.mode], 0.3) }}>
             <WarningRoundedIcon sx={{ fontSize: 16, mt: '2px', color: sem('bad'), flexShrink: 0 }} />
             <Typography sx={{ fontSize: 13, lineHeight: 1.4, color: 'text.primary', minWidth: 0, overflowWrap: 'anywhere',
@@ -435,6 +452,12 @@ export const ConsultaFicha = (p: Props) => {
               <Box component="span" sx={{ fontWeight: 800, color: sem('bad') }}>Alergia: </Box>{allergy.text}
             </Typography>
           </ButtonBase>
+        ) : allergy.denied ? (
+          /* NEGADA pelo paciente ("não tenho", "nenhuma", "nega"): verde discreto. Antes o texto
+             "Não tenho conhecimento de alergias" entrava no VERMELHO como se fosse uma alergia. */
+          <Chip label={ALLERGY_DENIED} role="note" aria-label={`${ALLERGY_DENIED} (informado pelo paciente)`}
+            icon={<CheckRoundedIcon sx={{ fontSize: 16, ml: 0.75, color: 'inherit' }} />}
+            sx={{ height: 28, fontSize: 12.5, fontWeight: 600, borderRadius: '8px', color: sem('ok'), borderColor: alpha(SEM.ok[t.palette.mode], 0.4), bgcolor: alpha(SEM.ok[t.palette.mode], dark ? 0.12 : 0.07) }} />
         ) : (
           /* Não informado ≠ sem alergia: âmbar discreto pedindo a confirmação (nunca "sem alergia"). */
           <Chip label={ALLERGY_UNREPORTED} variant="outlined" sx={{ height: 28, fontSize: 12.5, fontWeight: 600, borderRadius: '8px', color: sem('warn'), borderColor: alpha(SEM.warn[t.palette.mode], 0.45), bgcolor: alpha(SEM.warn[t.palette.mode], dark ? 0.1 : 0.06) }} />
@@ -443,7 +466,7 @@ export const ConsultaFicha = (p: Props) => {
           <Chip key={c} label={c} sx={{ height: 28, maxWidth: '100%', fontSize: 12.5, fontWeight: 600, borderRadius: '8px', bgcolor: dark ? 'rgba(255,255,255,.07)' : '#eef2f2' }} />
         ))}
         {!condOpen && conditions.length > 3 && (
-          <Chip label={`+${conditions.length - 3}`} onClick={() => setCondOpen(true)} aria-label={`Ver mais ${conditions.length - 3} condições`} sx={{ height: 28, fontSize: 12.5, fontWeight: 700, borderRadius: '8px' }} />
+          <Chip label={`+${conditions.length - 3}`} onClick={() => setCondOpen(true)} aria-label={`Ver mais ${conditions.length - 3} condições`} sx={{ minHeight: 44, fontSize: 12.5, fontWeight: 700, borderRadius: '8px', px: 1 }} />
         )}
       </Stack>
     </Box>
@@ -542,7 +565,7 @@ export const ConsultaFicha = (p: Props) => {
                   <Chip key={x.name} onClick={() => void addToPlan(x.name)} icon={added[x.name] ? <CheckRoundedIcon /> : <AddRoundedIcon />}
                     label={<><b>{niceName(x.name)}</b> <Box component="span" sx={{ color: 'text.secondary', fontWeight: 500 }}>· {x.why}</Box></>}
                     aria-label={`Adicionar ${niceName(x.name)} ao plano de coleta (${x.why})`}
-                    sx={{ minHeight: 36, borderRadius: '10px', fontSize: 13, bgcolor: added[x.name] ? alpha(SEM.ok[t.palette.mode], 0.12) : alpha('#20b2aa', 0.08), border: '1px solid', borderColor: added[x.name] ? alpha(SEM.ok[t.palette.mode], 0.4) : alpha('#20b2aa', 0.3), '& .MuiChip-icon': { fontSize: 18, color: added[x.name] ? sem('ok') : tealText(t.palette.mode) } }} />
+                    sx={{ minHeight: 44, borderRadius: '10px', fontSize: 13, bgcolor: added[x.name] ? alpha(SEM.ok[t.palette.mode], 0.12) : alpha('#20b2aa', 0.08), border: '1px solid', borderColor: added[x.name] ? alpha(SEM.ok[t.palette.mode], 0.4) : alpha('#20b2aa', 0.3), '& .MuiChip-icon': { fontSize: 18, color: added[x.name] ? sem('ok') : tealText(t.palette.mode) } }} />
                 ))}
               </Stack>
               <Typography sx={{ fontSize: 12, color: 'text.secondary', mt: 1 }}>Sugestão pelo tempo desde o último resultado. A decisão é sua.</Typography>
@@ -626,6 +649,9 @@ export const ConsultaFicha = (p: Props) => {
                   const prior = s ? s.points.slice(-3, -1).map((x) => fmtNum(x.v)) : [];
                   const stale = isStale(c.performedAt);
                   const isCreat = /CREATININ/i.test(canon);
+                  // Releitura da IA para este marcador (ex.: "Meta atingida" em quem repõe): rascunho
+                  // ao lado do valor, com o motivo no toque — o valor e a faixa do laudo continuam os mesmos.
+                  const override = overrideFor(p.assist, c.nameCanonical, c.name);
                   return (
                     <ButtonBase key={c.id ?? canon} onClick={() => openAbn(c)} aria-label={`${niceName(canon)} ${c.valueNumeric != null ? fmtNum(c.valueNumeric) : c.valueText ?? ''}${c.unit ? ` ${c.unit}` : ''} — ver laudo original`}
                       sx={{ display: 'flex', width: '100%', textAlign: 'left', alignItems: 'center', gap: 1.25, px: 2, py: 1.1, minHeight: 56 }}>
@@ -633,6 +659,13 @@ export const ConsultaFicha = (p: Props) => {
                         <Stack direction="row" alignItems="baseline" spacing={0.75} sx={{ minWidth: 0 }}>
                           <Typography noWrap sx={{ fontWeight: 600, fontSize: 14.5 }}>{niceName(canon)}</Typography>
                           {stale && <Chip label="desatualizado" size="small" sx={{ height: 20, fontSize: 11, fontWeight: 700, borderRadius: '6px', color: sem('warn'), bgcolor: alpha(SEM.warn[t.palette.mode], 0.1) }} />}
+                          {override && (
+                            <Chip label={`${OVERRIDE_LABEL[override.status]} · IA`} size="small" title={override.reason} aria-label={`Leitura sugerida por IA: ${OVERRIDE_LABEL[override.status]}. ${override.reason}. Rascunho para o médico validar`}
+                              sx={{ height: 20, fontSize: 11, fontWeight: 700, borderRadius: '6px', maxWidth: '100%',
+                                ...(override.status === 'atencao'
+                                  ? { color: sem('warn'), bgcolor: alpha(SEM.warn[t.palette.mode], 0.1) }
+                                  : { color: sem('ok'), bgcolor: alpha(SEM.ok[t.palette.mode], 0.12) }) }} />
+                          )}
                         </Stack>
                         <Typography noWrap sx={{ fontSize: 12, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
                           {prior.length ? `antes ${prior.join(' · ')} · ` : ''}{refLabel(c) ? `${refLabel(c)} · ` : ''}{ago(c.performedAt)}
@@ -758,6 +791,18 @@ export const ConsultaFicha = (p: Props) => {
       {safetyBlock}
       {teleBlock}
       {p.tabs}
+      {p.showBody && (
+        <Briefing30s
+          bullets={briefing}
+          aiText={aiBriefing}
+          aiBusy={p.assistBusy}
+          aiError={p.assistError}
+          canAskAi={p.canAskAssist}
+          onAskAi={() => { p.onAskAssist(); setUseAiBriefing(true); }}
+          onShowData={() => setUseAiBriefing(false)}
+          onOpenTab={p.onOpenTab}
+        />
+      )}
       {p.showBody && (desktop ? (
         <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)', gap: 1.5, alignItems: 'start' }}>
           <Stack spacing={1.5}>{changesBlock}{abnormalBlock}</Stack>

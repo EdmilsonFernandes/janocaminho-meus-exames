@@ -268,18 +268,69 @@ export function deltaPct(latest: { valueNumeric: number | null }, prior: { value
 /** Distância absoluta de um valor ao intervalo [lo, hi] (0 se dentro). Mirror do shared. */
 const distToRange = (v: number, lo: number, hi: number): number => (v < lo ? lo - v : v > hi ? v - hi : 0);
 
+/** Nome de analito normalizado para as regras por marcador: maiúsculo, sem acento, `_` e `-` viram espaço. */
+const normAnalyte = (s: string | null | undefined): string =>
+  String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/[_-]/g, ' ').replace(/\s+/g, ' ').trim();
+
+/**
+ * Marcadores de REPOSIÇÃO (04/12/26): vitamina B12, folato e vitamina D. Quem repõe (reposição
+ * documentada, pós-bariátrico, suplemento) SOBE acima da faixa do laudo — a faixa vale para quem
+ * não repõe. Por isso a SUBIDA desses nunca é lida como piora (caso real: B12 401 → 1.077 pg/mL
+ * aparecia em vermelho como "piorou"). Nenhuma meta numérica é gravada: o app só deixa de chamar
+ * de piora o que subiu; quem avalia se a meta foi atingida é o médico.
+ */
+const REPLACEMENT_RULES: { kind: 'vitd' | 'b12' | 'folate'; re: RegExp }[] = [
+  { kind: 'vitd', re: /VITAMINA D ?[23]?\b|25 ?\( ?OH ?\) ?D\b|CALCIDIOL/ },
+  { kind: 'b12', re: /\bB ?12\b|COBALAMIN/ },
+  { kind: 'folate', re: /FOLATO|FOLICO/ },
+];
+export function replacementKind(nameCanonical?: string | null): 'vitd' | 'b12' | 'folate' | null {
+  const n = normAnalyte(nameCanonical);
+  if (!n) return null;
+  return REPLACEMENT_RULES.find((r) => r.re.test(n))?.kind ?? null;
+}
+
+/**
+ * Faixa de toxicidade da vitamina D, só nas duas unidades em que o corte é conhecido
+ * (≥ 100 ng/mL ≈ ≥ 250 nmol/L). Acima disso a subida VOLTA a ser lida pela régua comum —
+ * pode ser piora. Unidade ausente ou outra: não aplica (não se chuta a escala).
+ */
+export function vitaminDToxic(value: number, unit?: string | null): boolean {
+  const u = String(unit ?? '').toLowerCase().replace(/\s|\./g, '');
+  if (u === 'ng/ml') return value >= 100;
+  if (u === 'nmol/l') return value >= 250;
+  return false;
+}
+
 /**
  * Tendência relativa à BANDA de referência (não à direção bruta do número).
  * Numérico + banda → distância à faixa (aproximou → melhorou, afastou → piorou).
  * Sem prior → 'primeiro'; não-numérico → fallback por flag.
+ *
+ * `nameCanonical` e `unit` (opcionais) ligam a regra dos marcadores de reposição: sem eles o
+ * resultado é exatamente o de sempre.
  */
 export function trendDirection(
   latest: { valueNumeric: number | null; isAbnormal: boolean },
   prior: { valueNumeric: number | null; isAbnormal: boolean } | null,
   refLow: number | null,
   refHigh: number | null,
+  nameCanonical?: string | null,
+  unit?: string | null,
 ): TrendDirection {
   if (!prior) return 'primeiro';
+  const rep = replacementKind(nameCanonical);
+  if (rep && latest.valueNumeric != null && prior.valueNumeric != null && refLow != null && refHigh != null && refHigh > refLow) {
+    const rose = latest.valueNumeric > prior.valueNumeric;
+    // Vitamina D em faixa de toxicidade segue a régua comum (abaixo), como qualquer marcador.
+    const toxic = rep === 'vitd' && vitaminDToxic(latest.valueNumeric, unit);
+    if (rose && !toxic) {
+      // Saía de abaixo da faixa → repôs (melhorou). Nos demais casos de subida (dentro → acima,
+      // acima → mais acima) fica "aumentando": a seta e a palavra dizem que SUBIU, e o marcador não
+      // entra na lista de pioras.
+      return prior.valueNumeric < refLow ? 'melhorou' : 'aumentando';
+    }
+  }
   if (latest.valueNumeric != null && prior.valueNumeric != null && refLow != null && refHigh != null) {
     const df = distToRange(prior.valueNumeric, refLow, refHigh);
     const dl = distToRange(latest.valueNumeric, refLow, refHigh);
@@ -413,7 +464,9 @@ export function computeMarkerState(rows: ItemRow[]): MarkerState[] {
     const hadPriorAbnormal = deduped.slice(1).some((r) => r.isAbnormal);
     const temporalClass = classifyTemporal(age, latest.isAbnormal || hadPriorAbnormal);
     const outdated = temporalClass === 'desatualizado';
-    const tr = trendDirection(latest, priorForTrend, latest.refLow, latest.refHigh);
+    // nome + unidade ativam a regra dos marcadores de reposição (B12, folato, vitamina D): subida
+    // não é lida como piora. A flag do laudo (fora da faixa) não muda — só a tendência.
+    const tr = trendDirection(latest, priorForTrend, latest.refLow, latest.refHigh, canonical, latest.unit);
     out.push({
       nameCanonical: canonical,
       name: latest.name,
@@ -988,6 +1041,7 @@ function numArrow(m: MarkerState, fallback: string): string {
   if (a == null || b == null) return fallback;
   return a > b ? '↑' : a < b ? '↓' : '→';
 }
+const hasRefRange = (m: MarkerState): boolean => !!(m.refText || m.refLow != null || m.refHigh != null);
 
 /** Seta de tendência p/ a linha do marcador atual (vs medição anterior).
  *  melhorou/piorou = relativa à FAIXA (clínica); aumentando/reduzindo = só numérica. */
@@ -1003,8 +1057,10 @@ function trendArrow(m: MarkerState): string | null {
     case 'melhorou': return `(${numArrow(m, '↑')} melhorou${vs})`;
     case 'piorou': return `(${numArrow(m, '↓')} piorou${vs})`;
     case 'estavel': return `(→ estável${vs})`;
-    case 'aumentando': return `(↑ aumentou${vs} — sem faixa, só numérico)`;
-    case 'reduzindo': return `(↓ reduziu${vs} — sem faixa, só numérico)`;
+    // "só numérico" só quando o laudo não tem faixa; com faixa, é leitura numérica de propósito
+    // (marcador de reposição que subiu: não é piora).
+    case 'aumentando': return `(↑ aumentou${vs}${hasRefRange(m) ? '' : ' — sem faixa, só numérico'})`;
+    case 'reduzindo': return `(↓ reduziu${vs}${hasRefRange(m) ? '' : ' — sem faixa, só numérico'})`;
     default: return null; // 'primeiro' — sem histórico
   }
 }

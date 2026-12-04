@@ -733,7 +733,9 @@ export async function loadPrepareConsult(opts: LoadOptions): Promise<PrepareData
   data.sleep = habitAverage(sleepRaw, 'sleep');
   data.meds = parseMeds(medsRaw);
   const allergies = (patientRaw as { allergies?: unknown } | null)?.allergies;
-  data.allergies = parseAllergy(typeof allergies === 'string' ? allergies : null);
+  // O contrato do paciente continua { has, text } (o "negada" é releitura só da ficha do médico).
+  const allergy = parseAllergy(typeof allergies === 'string' ? allergies : null);
+  data.allergies = { has: allergy.has, text: allergy.text };
   data.collections = parseCollections(checklistRaw, pid);
   return data;
 }

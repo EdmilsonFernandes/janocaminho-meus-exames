@@ -47,7 +47,7 @@ const num = (n: number) => (n === 0.5 ? '½' : n.toLocaleString('pt-BR', { maxim
 const VERB: Record<string, string> = { oral: 'Tomar', sublingual: 'Tomar', inalatória: 'Inalar', oftálmica: 'Pingar', otológica: 'Pingar' };
 const WHERE: Record<string, string> = {
   oral: ' por via oral', sublingual: ' por via sublingual', tópica: ' na área afetada', nasal: ' em cada narina', oftálmica: ' em cada olho',
-  otológica: ' no ouvido', vaginal: ' por via vaginal', retal: ' por via retal', transdérmica: ' sobre a pele',
+  otológica: ' no ouvido', vaginal: ' por via vaginal', retal: ' por via retal', transdérmica: ' sobre a pele', subcutânea: ' por via subcutânea',
 };
 export const defaultRoute = (unit: string): string => (unit === 'aplicação' ? 'tópica' : unit === 'jato' ? 'inalatória' : 'oral');
 

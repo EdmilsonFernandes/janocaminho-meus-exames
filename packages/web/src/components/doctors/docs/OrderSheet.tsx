@@ -7,7 +7,11 @@ import { Badge } from '@/components/reui/badge';
 
 export type OrderResult = { examId: string; examTitle: string | null; at: string; valueNumeric: number | null; valueText: string | null; unit: string | null; refLow: number | null; refHigh: number | null; refText: string | null; flag: string | null; isAbnormal: boolean };
 export type OrderItem = { name: string; canonical: string; status: 'done' | 'manual' | 'pending'; by?: 'doctor' | 'patient'; result: OrderResult | null };
-export type ExamOrder = { id: string; createdAt: string; dueAt: string | null; indication: string; planned: boolean; items: OrderItem[]; done: number; total: number; abnormal: number; state: 'waiting' | 'partial' | 'complete' | 'expired' };
+export type ExamOrder = {
+  id: string; createdAt: string; dueAt: string | null; indication: string; planned: boolean; items: OrderItem[]; done: number; total: number; abnormal: number; state: 'waiting' | 'partial' | 'complete' | 'expired';
+  /** Como o pedido saiu na hora (imprimir de novo repete a mesma folha). Ausente em resposta de servidor antigo. */
+  convenio?: string; split?: boolean;
+};
 
 export const ORDER_STATE: Record<ExamOrder['state'], { label: string; variant: 'success-light' | 'primary-light' | 'warning-light' | 'outline' }> = {
   complete: { label: 'Completo', variant: 'success-light' },

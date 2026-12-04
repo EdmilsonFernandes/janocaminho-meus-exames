@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AI_DISCLOSURE_MARK, ALLERGY_UNREPORTED, ago, axisOf, bmi, bpSummary, buildCopySummary, creatinineMgDl, draftErrorMessage, egfrCkdEpi2021, egfrInfo,
+  AI_DISCLOSURE_MARK, ALLERGY_DENIED, ALLERGY_UNREPORTED, ago, axisOf, bmi, bpSummary, buildCopySummary, creatinineMgDl, draftErrorMessage, egfrCkdEpi2021, egfrInfo,
   ensureAiFooter, fmtNum, groupChanges, isStale, linkInteractions, niceName, parseAllergy, parseConditions,
 } from './fichaModel';
 
@@ -90,17 +90,37 @@ describe('fichaModel', () => {
   it('perfil e alergia em texto livre', () => {
     expect(parseConditions('Hipertensão, diabetes tipo 2; ex-tabagista')).toEqual(['Hipertensão', 'Diabetes tipo 2', 'Ex-tabagista']);
     expect(parseConditions(null)).toEqual([]);
-    expect(parseAllergy('Não')).toEqual({ has: false, text: '' });
+    expect(parseAllergy('Não')).toEqual({ has: false, text: '', denied: true });
     expect(parseAllergy('Dipirona (urticária)').has).toBe(true);
-    expect(parseAllergy('Não tenho').has).toBe(false);
-    expect(parseAllergy('nenhuma conhecida.').has).toBe(false);
-    // negação genérica escrita de outro jeito NÃO vira alerta vermelho (04/12/26)
-    for (const t of ['Nega alergias medicamentosas', 'Não tenho alergia a nenhum remédio.', 'Sem alergias conhecidas a medicamentos', 'Nenhuma alergia', 'Não possuo alergia alimentar nem medicamentosa', 'nega']) expect(parseAllergy(t).has, t).toBe(false);
+    // negação genérica escrita de outro jeito NÃO vira alerta vermelho (04/12/26): é "sem alergias conhecidas"
+    for (const t of ['Nega alergias medicamentosas', 'Não tenho alergia a nenhum remédio.', 'Sem alergias conhecidas a medicamentos', 'Nenhuma alergia', 'Não possuo alergia alimentar nem medicamentosa', 'nega', 'Não tenho', 'nenhuma conhecida.']) {
+      expect(parseAllergy(t), t).toEqual({ has: false, text: '', denied: true });
+    }
     // qualquer alérgeno ou palavra fora da negação genérica continua valendo como alergia (na dúvida, mostra)
     for (const t of ['Não tolero dipirona', 'Nega alergias, exceto penicilina', 'Sem alergia a remédios, só a camarão', 'Não sei, tive reação a iodo']) expect(parseAllergy(t).has, t).toBe(true);
-    expect(parseAllergy('Não sei').has).toBe(false);
+    expect(parseAllergy('Não sei')).toEqual({ has: false, text: '', denied: false });
     expect(parseAllergy('Sim, dipirona').text).toBe('Dipirona');
     expect(parseAllergy('Alergia a penicilina\nfrutos do mar').text).toBe('Penicilina, frutos do mar');
+  });
+
+  it('alergia: negada pelo paciente ≠ não informada ≠ declarada', () => {
+    // negadas (antes "Não tenho conhecimento de alergias" virava alergia VERMELHA com esse nome)
+    for (const txt of ['Não tenho conhecimento de alergias', 'Nenhuma', 'Nega', 'Não tenho alergia a nenhum medicamento', 'Sem alergias conhecidas', 'Não sei de alergia nenhuma', 'não que eu saiba', 'Não sou alérgico', 'Nunca tive alergia']) {
+      expect(parseAllergy(txt), txt).toEqual({ has: false, text: '', denied: true });
+    }
+    // não informadas (continuam pedindo confirmação)
+    for (const txt of ['', null, '   ', '-', 'N/A', 'Não informado', 'Desconheço', 'Não sei']) {
+      expect(parseAllergy(txt), String(txt)).toEqual({ has: false, text: '', denied: false });
+    }
+    // negação COM ressalva continua sendo alergia declarada (o médico lê o texto inteiro)
+    for (const txt of ['Não tenho alergia, apenas intolerância à lactose', 'Nenhuma, exceto dipirona', 'Não sou alérgico a nada, mas tenho asma']) {
+      expect(parseAllergy(txt).has, txt).toBe(true);
+    }
+    expect(ALLERGY_DENIED).toBe('Sem alergias conhecidas');
+    const deny = buildCopySummary({ name: 'Ana', allergy: null, allergyDenied: true });
+    expect(deny).toContain('Alergias: sem alergias conhecidas (informado pelo paciente).');
+    expect(deny).not.toContain('confirmar');
+    expect(buildCopySummary({ name: 'Ana' })).toContain('não informadas pelo paciente (confirmar)');
   });
 
   it('datas, números e PA', () => {

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, FileText, ImagePlus, Trash2 } from 'lucide-react';
+import { Check, FileText, ImagePlus, PenLine, Plus, Trash2 } from 'lucide-react';
+import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ReuiTextarea } from '@/components/reui/form-controls';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Frame, FrameDescription, FrameHeader, FramePanel, FrameTitle } from '@/components/reui/frame';
 import { IconTile } from '@/components/reui/icon-tile';
@@ -10,34 +12,11 @@ import { Badge } from '@/components/reui/badge';
 import { useReuiThemeSync } from '@/components/reui/use-reui-theme';
 import { EMPTY_LETTERHEAD, buildLetterheadPreviewHtml, crmLabel, hasLetterhead, type DocDoctor, type Letterhead } from '../../../utils/clinicDoc';
 import { A4Preview } from './A4Preview';
-import { useDocSettings } from './useDocSettings';
+import { fileToLogo, fileToSignature } from './imageDataUrl';
+import { activeProfilePatch, newId, useDocSettings, useLetterheadExtras, type LetterheadExtras } from './useDocSettings';
 
-const MAX_LOGO_CHARS = 380_000;
-
-/** Reduz o logo no aparelho (até 520px de largura) e devolve como imagem embutida. */
-async function fileToLogo(file: File): Promise<string> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('img')); i.src = url; });
-    const draw = (maxW: number, type: 'image/png' | 'image/jpeg') => {
-      const k = Math.min(1, maxW / img.naturalWidth, 320 / img.naturalHeight);
-      const c = document.createElement('canvas');
-      c.width = Math.max(1, Math.round(img.naturalWidth * k));
-      c.height = Math.max(1, Math.round(img.naturalHeight * k));
-      const ctx = c.getContext('2d');
-      if (!ctx) throw new Error('canvas');
-      if (type === 'image/jpeg') { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
-      ctx.drawImage(img, 0, 0, c.width, c.height);
-      return c.toDataURL(type, 0.86);
-    };
-    // PNG mantém o fundo transparente; se ficar pesado, cai para JPEG e depois para um tamanho menor.
-    for (const [w, t] of [[520, 'image/png'], [520, 'image/jpeg'], [320, 'image/jpeg']] as const) {
-      const out = draw(w, t);
-      if (out.length <= MAX_LOGO_CHARS) return out;
-    }
-    throw new Error('big');
-  } finally { URL.revokeObjectURL(url); }
-}
+/** Quantos timbrados o médico pode guardar (um por lugar de atendimento, por exemplo). */
+export const MAX_LETTERHEADS = 6;
 
 type FieldKey = 'clinicName' | 'tagline' | 'address' | 'cityUf' | 'phone' | 'email' | 'site' | 'footerNote';
 const FIELDS: { key: FieldKey; label: string; placeholder: string; max: number; wide?: boolean; inputMode?: 'tel' | 'email' | 'url' }[] = [
@@ -51,29 +30,118 @@ const FIELDS: { key: FieldKey; label: string; placeholder: string; max: number; 
   { key: 'footerNote', label: 'Linha extra do rodapé', placeholder: 'Opcional. Ex.: outra unidade de atendimento', max: 160, wide: true },
 ];
 
+/** Começo sugerido a partir do que o médico já tem no cadastro. */
+const defaultsFrom = (doctor: any): Letterhead => ({ ...EMPTY_LETTERHEAD, clinicName: doctor?.clinicName ?? '', cityUf: doctor?.clinicCity ?? '', phone: doctor?.phone ?? '', tagline: doctor?.specialty ?? '' });
+
+/** Um timbrado salvo: toque usa, lixeira apaga. Rótulo curto nunca quebra em duas linhas. */
+const ProfileChip = ({ label, on, busy, canDelete, onPick, onDelete }: { label: string; on: boolean; busy: boolean; canDelete: boolean; onPick: () => void; onDelete: () => void }) => (
+  <span className={cn('inline-flex items-center overflow-hidden rounded-full border border-solid transition-colors', on ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-card text-foreground')}>
+    <button type="button" aria-pressed={on} aria-label={`Usar o timbrado ${label}`} title={label} onClick={onPick} disabled={busy}
+      className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 border-0 bg-transparent px-3.5 text-sm font-medium font-[inherit] disabled:cursor-default disabled:opacity-60">
+      {on ? <Check className="size-4 shrink-0" aria-hidden="true" /> : null}
+      <span className="max-w-[9rem] truncate">{label}</span>
+    </button>
+    {canDelete ? (
+      <button type="button" aria-label={`Excluir o timbrado ${label}`} onClick={onDelete} disabled={busy}
+        className="flex size-11 cursor-pointer items-center justify-center border-0 border-l border-solid border-l-muted-foreground/40 bg-transparent text-muted-foreground hover:text-destructive disabled:opacity-50">
+        <Trash2 className="size-4" aria-hidden="true" />
+      </button>
+    ) : null}
+  </span>
+);
+
 /** Campos + prévia A4 ao vivo. A prévia é a mesma folha que vai para a impressão. */
-export function LetterheadForm({ value, doctor, onSave }: { value: Letterhead | null; doctor: any; onSave: (l: Letterhead) => Promise<string | null> }) {
-  const initial = useMemo<Letterhead>(() => (value ? { ...EMPTY_LETTERHEAD, ...value } : null) ?? { ...EMPTY_LETTERHEAD, clinicName: doctor?.clinicName ?? '', cityUf: doctor?.clinicCity ?? '', phone: doctor?.phone ?? '', tagline: doctor?.specialty ?? '' }, [value, doctor]);
+export function LetterheadForm({ value, doctor, onSave, extras }: { value: Letterhead | null; doctor: any; onSave: (l: Letterhead) => Promise<string | null>; extras?: LetterheadExtras }) {
+  // Timbrado salvo antes dos campos novos (nome na folha, títulos, linha extra) entra já completo.
+  const initial = useMemo<Letterhead>(() => (value ? { ...EMPTY_LETTERHEAD, ...value } : null) ?? defaultsFrom(doctor), [value, doctor]);
   const [form, setForm] = useState<Letterhead>(initial);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const sigRef = useRef<HTMLInputElement>(null);
+  const [sigBusy, setSigBusy] = useState(false);
+  const [busyProfile, setBusyProfile] = useState(false);
+  const [newOpen, setNewOpen] = useState(false);
+  const [newLabel, setNewLabel] = useState('');
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
   useEffect(() => { setForm(initial); }, [initial]);
 
   const docDoctor: DocDoctor = { name: doctor?.name ?? 'Seu nome', crm: doctor?.crm, crmUf: doctor?.crmUf, specialty: doctor?.specialty };
-  const html = useMemo(() => buildLetterheadPreviewHtml(form, docDoctor), [form, docDoctor.name, docDoctor.crm, docDoctor.crmUf, docDoctor.specialty]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sig = extras?.signatureDataUrl ?? '';
+  const html = useMemo(() => buildLetterheadPreviewHtml(form, docDoctor, sig), [form, docDoctor.name, docDoctor.crm, docDoctor.crmUf, docDoctor.specialty, sig]); // eslint-disable-line react-hooks/exhaustive-deps
   const dirty = JSON.stringify(form) !== JSON.stringify(initial) || !value;
+  const profiles = extras?.profiles ?? [];
+  const activeId = extras?.activeId ?? null;
 
   const pickLogo = async (f?: File | null) => {
     if (!f) return;
     try { const logoDataUrl = await fileToLogo(f); setForm((x) => ({ ...x, logoDataUrl })); setMsg(null); }
     catch { setMsg({ ok: false, text: 'Não foi possível usar essa imagem. Tente um PNG ou JPG menor.' }); }
   };
+
+  const pickSignature = async (f?: File | null) => {
+    if (!f || !extras) return;
+    setSigBusy(true); setMsg(null);
+    try {
+      const dataUrl = await fileToSignature(f);
+      const err = await extras.onSignature(dataUrl);
+      if (err) setMsg({ ok: false, text: err });
+    } catch { setMsg({ ok: false, text: 'Não foi possível usar essa imagem. Tente um PNG ou JPG menor.' }); }
+    finally { setSigBusy(false); }
+  };
+  const removeSignature = async () => {
+    if (!extras) return;
+    setSigBusy(true); setMsg(null);
+    const err = await extras.onSignature('');
+    setSigBusy(false);
+    if (err) setMsg({ ok: false, text: err });
+  };
+
   const save = async () => {
     setSaving(true);
     const err = await onSave(form);
     setSaving(false);
     setMsg(err ? { ok: false, text: err } : { ok: true, text: 'Timbrado salvo. Vale para os próximos pedidos e receitas.' });
+    return err;
+  };
+
+  /** Troca o timbrado em uso. Se o atual foi editado sem salvar, salva antes (nada se perde). */
+  const switchProfile = async (id: string) => {
+    if (!extras || busyProfile || id === activeId) return;
+    setBusyProfile(true); setConfirmDel(null); setMsg(null);
+    try {
+      if (dirty) { const err = await save(); if (err) return; }
+      const err = await extras.onProfiles(profiles, id);
+      if (err) setMsg({ ok: false, text: err });
+    } finally { setBusyProfile(false); }
+  };
+
+  const createProfile = async () => {
+    const label = newLabel.replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (label.length < 2) { setMsg({ ok: false, text: 'Dê um nome ao novo timbrado (ex.: Clínica IATO).' }); return; }
+    if (profiles.length >= MAX_LETTERHEADS) { setMsg({ ok: false, text: `Você já tem ${MAX_LETTERHEADS} timbrados. Exclua um para criar outro.` }); return; }
+    if (!extras || busyProfile) return;
+    setBusyProfile(true); setMsg(null);
+    try {
+      if (dirty) { const err = await save(); if (err) return; }
+      const id = newId();
+      const err = await extras.onProfiles([...profiles, { id, label, letterhead: defaultsFrom(doctor) }], id);
+      if (err) { setMsg({ ok: false, text: err }); return; }
+      setNewOpen(false); setNewLabel('');
+      setMsg({ ok: true, text: `Timbrado "${label}" criado. Preencha os campos e salve.` });
+    } finally { setBusyProfile(false); }
+  };
+
+  const deleteProfile = async (id: string) => {
+    if (!extras || busyProfile) return;
+    if (confirmDel !== id) { setConfirmDel(id); return; } // primeiro toque só arma; o segundo confirma
+    const next = profiles.filter((p) => p.id !== id);
+    if (!next.length) { setConfirmDel(null); return; }
+    setBusyProfile(true); setMsg(null); setConfirmDel(null);
+    try {
+      const err = await extras.onProfiles(next, id === activeId ? next[0].id : activeId);
+      if (err) setMsg({ ok: false, text: err });
+    } finally { setBusyProfile(false); }
   };
 
   return (
@@ -89,6 +157,60 @@ export function LetterheadForm({ value, doctor, onSave }: { value: Letterhead | 
             {form.logoDataUrl ? <Button variant="ghost" className="h-11 px-3 text-muted-foreground" onClick={() => setForm((x) => ({ ...x, logoDataUrl: '' }))}><Trash2 aria-hidden="true" />Tirar</Button> : null}
           </div>
         </div>
+
+        {/* Assinatura digitalizada: mesma máquina do logo (reduzida no aparelho), vai no pé da folha. */}
+        {extras ? (
+          <div className="flex flex-col gap-2">
+            <p className="m-0 text-sm font-medium text-foreground">Assinatura digitalizada</p>
+            <div className="flex items-center gap-3">
+              <div className="flex h-20 w-40 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-border bg-white p-2">
+                {sigBusy ? <Skeleton className="h-full w-full" /> : sig ? <img src={sig} alt="Sua assinatura" className="max-h-full max-w-full object-contain" /> : <PenLine className="size-6 text-muted-foreground" aria-hidden="true" />}
+              </div>
+              <div className="flex min-w-0 flex-1 flex-wrap gap-2">
+                <input ref={sigRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" disabled={sigBusy} onChange={(e) => { void pickSignature(e.target.files?.[0]); e.target.value = ''; }} />
+                <Button variant="outline" className="h-11 px-4" disabled={sigBusy} onClick={() => sigRef.current?.click()}><PenLine aria-hidden="true" />{sig ? 'Trocar assinatura' : 'Enviar assinatura'}</Button>
+                {sig ? <Button variant="ghost" className="h-11 px-3 text-muted-foreground" disabled={sigBusy} onClick={() => void removeSignature()}><Trash2 aria-hidden="true" />Tirar</Button> : null}
+              </div>
+            </div>
+            <p className="m-0 text-xs text-muted-foreground">Uma foto ou digitalização da sua assinatura, de preferência sem fundo. Sai no pé dos documentos, sobre a linha do seu nome.</p>
+          </div>
+        ) : null}
+
+        {/* Timbrados: um por lugar de atendimento. O que está em uso leva o ✓. */}
+        {extras ? (
+          <div className="flex flex-col gap-2">
+            <p className="m-0 text-sm font-medium text-foreground">Seus timbrados</p>
+            <div className="flex flex-wrap items-center gap-2">
+              {profiles.map((p) => (
+                <ProfileChip key={p.id} label={p.label || p.letterhead.clinicName || 'Sem nome'} on={p.id === activeId} busy={busyProfile} onPick={() => void switchProfile(p.id)} canDelete={profiles.length > 1} onDelete={() => void deleteProfile(p.id)} />
+              ))}
+              {profiles.length < MAX_LETTERHEADS ? <Button variant="outline" className="h-11 px-3" disabled={busyProfile || newOpen} onClick={() => { setNewOpen(true); setNewLabel(''); setConfirmDel(null); }}><Plus aria-hidden="true" />Novo timbrado</Button> : null}
+            </div>
+            {profiles.length > 1 ? <p className="m-0 text-xs text-muted-foreground">Toque para usar. O que você editou é salvo antes da troca.</p> : null}
+            {confirmDel ? (
+              <div className="flex flex-col gap-2 rounded-xl border border-solid border-warning/50 bg-warning/10 p-3" role="alertdialog" aria-label="Excluir timbrado">
+                <p className="m-0 text-sm text-foreground">Excluir o timbrado <span className="font-semibold">{profiles.find((p) => p.id === confirmDel)?.label}</span>? Os documentos já emitidos não mudam.</p>
+                <div className="flex gap-2">
+                  <Button variant="outline" className="h-11 flex-1" disabled={busyProfile} onClick={() => setConfirmDel(null)}>Manter</Button>
+                  <Button variant="destructive" className="h-11 flex-1" disabled={busyProfile} onClick={() => void deleteProfile(confirmDel)}>Excluir</Button>
+                </div>
+              </div>
+            ) : null}
+            {newOpen ? (
+              <div className="flex flex-col gap-2 rounded-xl border border-solid border-border bg-card p-3">
+                <label className="flex min-w-0 flex-col gap-1">
+                  <span className="text-sm font-medium text-foreground">Nome do novo timbrado</span>
+                  <Input value={newLabel} onChange={(e) => setNewLabel(e.target.value.slice(0, 40))} placeholder="Ex.: Clínica IATO" aria-label="Nome do novo timbrado" className="h-11 bg-card text-base" onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void createProfile(); } }} />
+                </label>
+                <div className="flex gap-2">
+                  <Button variant="outline" className="h-11 flex-1" disabled={busyProfile} onClick={() => setNewOpen(false)}>Cancelar</Button>
+                  <Button className="h-11 flex-1" disabled={busyProfile} onClick={() => void createProfile()}>Criar timbrado</Button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {FIELDS.map((f) => (
             <label key={f.key} className={`flex flex-col gap-1 ${f.wide ? 'sm:col-span-2' : ''}`}>
@@ -111,7 +233,7 @@ export function LetterheadForm({ value, doctor, onSave }: { value: Letterhead | 
           </label>
         </fieldset>
         <div className="flex flex-col gap-2">
-          <Button className="h-12 text-base sm:self-start sm:px-6" disabled={saving || !dirty} onClick={() => void save()}>{saving ? 'Salvando…' : 'Salvar timbrado'}</Button>
+          <Button className="h-12 text-base sm:self-start sm:px-6" disabled={saving || busyProfile} onClick={() => void save()}>{saving ? 'Salvando…' : 'Salvar timbrado'}</Button>
           {msg ? <p className={`m-0 flex items-start gap-1.5 text-sm ${msg.ok ? 'text-foreground' : 'text-destructive'}`} role="status">{msg.ok ? <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" /> : null}{msg.text}</p> : null}
         </div>
       </div>
@@ -126,22 +248,37 @@ export function LetterheadForm({ value, doctor, onSave }: { value: Letterhead | 
 /** Cartão do Perfil do médico. */
 export function LetterheadCard({ token, doctor }: { token: string; doctor: any }) {
   useReuiThemeSync();
-  const { settings, loaded, failed, save, reload } = useDocSettings(token);
+  const { settings, loaded, failed, extras, save, reload } = useDocSettings(token);
+  const lh = useLetterheadExtras({ settings, extras, save, fallback: defaultsFrom(doctor) });
+
   return (
     <div id="timbrado" className="dx-island mt-5 scroll-mt-24">
       <Frame>
-        <FrameHeader className="flex flex-row items-center gap-3">
+        <FrameHeader className="flex-row items-center gap-3">
           <IconTile variant="soft" size="sm" className="text-primary" aria-hidden="true"><FileText aria-hidden="true" /></IconTile>
           <div className="flex min-w-0 flex-1 flex-col gap-px">
-            <FrameTitle role="heading" aria-level={2}>Papel timbrado</FrameTitle>
-            <FrameDescription>O cabeçalho e o rodapé dos seus pedidos de exame e receitas.</FrameDescription>
+            <FrameTitle role="heading" aria-level={2}>{extras ? 'Timbrado e impressão' : 'Papel timbrado'}</FrameTitle>
+            <FrameDescription>{extras ? 'Seus timbrados e sua assinatura nos pedidos de exame e receitas.' : 'O cabeçalho e o rodapé dos seus pedidos de exame e receitas.'}</FrameDescription>
           </div>
           {loaded && !failed ? <Badge variant={hasLetterhead(settings.letterhead) ? 'success-light' : 'warning-light'} size="lg">{hasLetterhead(settings.letterhead) ? 'Configurado' : 'A configurar'}</Badge> : null}
         </FrameHeader>
         <FramePanel>
-          {!loaded ? <p className="m-0 text-sm text-muted-foreground">Carregando…</p>
-            : failed ? <div className="flex flex-col items-start gap-2"><p className="m-0 text-sm text-muted-foreground">Não foi possível carregar o timbrado.</p><Button variant="outline" className="h-11 px-4" onClick={() => void reload()}>Tentar de novo</Button></div>
-            : <LetterheadForm value={settings.letterhead} doctor={doctor} onSave={(l) => save({ letterhead: l })} />}
+          {!loaded ? (
+            <div className="flex flex-col gap-3" role="status" aria-label="Carregando o timbrado">
+              <Skeleton className="h-16 w-48" />
+              <Skeleton className="h-11 w-full" />
+              <Skeleton className="h-11 w-full" />
+              <Skeleton className="h-11 w-2/3" />
+            </div>
+          ) : failed ? <div className="flex flex-col items-start gap-2"><p className="m-0 text-sm text-muted-foreground">Não foi possível carregar o timbrado.</p><Button variant="outline" className="h-11 px-4" onClick={() => void reload()}>Tentar de novo</Button></div>
+            : extras && lh ? (
+              <LetterheadForm
+                value={settings.letterhead}
+                doctor={doctor}
+                onSave={(l) => save(activeProfilePatch(lh.profiles, lh.activeId, l))}
+                extras={lh}
+              />
+            ) : <LetterheadForm value={settings.letterhead} doctor={doctor} onSave={(l) => save({ letterhead: l })} />}
         </FramePanel>
       </Frame>
     </div>
@@ -149,7 +286,7 @@ export function LetterheadCard({ token, doctor }: { token: string; doctor: any }
 }
 
 /** O mesmo formulário, aberto por cima do montador (sem perder o que o médico já escolheu). */
-export function LetterheadSheet({ open, onOpenChange, value, doctor, onSave }: { open: boolean; onOpenChange: (o: boolean) => void; value: Letterhead | null; doctor: any; onSave: (l: Letterhead) => Promise<string | null> }) {
+export function LetterheadSheet({ open, onOpenChange, value, doctor, onSave, extras }: { open: boolean; onOpenChange: (o: boolean) => void; value: Letterhead | null; doctor: any; onSave: (l: Letterhead) => Promise<string | null>; extras?: LetterheadExtras }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="!w-full gap-0 overflow-y-auto bg-background p-0 text-foreground sm:!max-w-2xl">
@@ -157,7 +294,7 @@ export function LetterheadSheet({ open, onOpenChange, value, doctor, onSave }: {
           <SheetTitle className="text-lg font-semibold leading-tight">Papel timbrado</SheetTitle>
           <SheetDescription className="text-sm text-muted-foreground">Vale para todos os seus pedidos e receitas. Feche para voltar ao documento.</SheetDescription>
         </SheetHeader>
-        <div className="p-4 pb-[calc(24px+env(safe-area-inset-bottom,0px))] [&>div]:lg:grid-cols-1"><LetterheadForm value={value} doctor={doctor} onSave={onSave} /></div>
+        <div className="p-4 pb-[calc(24px+env(safe-area-inset-bottom,0px))] [&>div]:lg:grid-cols-1"><LetterheadForm value={value} doctor={doctor} onSave={onSave} extras={extras} /></div>
       </SheetContent>
     </Sheet>
   );

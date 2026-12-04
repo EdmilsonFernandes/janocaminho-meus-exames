@@ -6,7 +6,7 @@ import { Input } from '@/components/ui/input';
 import { ReuiTextarea } from '@/components/reui/form-controls';
 import { Badge } from '@/components/reui/badge';
 import { API_URL } from '../../../config';
-import type { RxItem } from '../../../utils/clinicDoc';
+import { RX_ROUTES, type RxItem } from '../../../utils/clinicDoc';
 import { DURATIONS, FREQS, UNITS, WHENS, defaultRoute, doseOptions, medicineLine, posologyText, quantityText, unitText, type PackInfo, type Posology } from '../../../utils/posology';
 
 type Pres = { c: string; f: string; u: string; r: string; q: number[]; qu: string };
@@ -18,6 +18,16 @@ export type RxAux = { tarja?: string; pack?: PackInfo | null; pos?: Posology | n
 const TARJA_NOTE: Record<string, string> = {
   P: 'Tarja preta: exige notificação de receita. Não serve esta receita simples.',
   R: 'Venda com retenção de receita: confira se precisa de receituário de controle especial ou de duas vias.',
+};
+
+/** Via da FOLHA (agrupa os itens) ↔ via da FRASE do modo de usar. Nem toda via de um lado existe no outro. */
+const ROUTE_OF_VIA: Record<string, string> = {
+  'USO ORAL': 'oral', 'USO INALATÓRIO': 'inalatória', 'USO OFTÁLMICO': 'oftálmica', 'USO NASAL': 'nasal', 'USO VAGINAL': 'vaginal', 'USO RETAL': 'retal',
+  'USO EXTERNO': 'tópica', 'USO SUBCUTÂNEO': 'subcutânea',
+};
+const VIA_OF_ROUTE: Record<string, string> = {
+  oral: 'USO ORAL', sublingual: 'USO ORAL', inalatória: 'USO INALATÓRIO', oftálmica: 'USO OFTÁLMICO', nasal: 'USO NASAL', vaginal: 'USO VAGINAL', retal: 'USO RETAL',
+  tópica: 'USO EXTERNO', transdérmica: 'USO EXTERNO', otológica: 'USO EXTERNO', subcutânea: 'USO SUBCUTÂNEO',
 };
 
 /** Linha de opções por toque (alvo de 44px). */
@@ -83,12 +93,22 @@ export function RxItemEditor({ index, item, aux, token, canRemove, onChange, onA
   const chooseMine = (it: RxItem) => { onChange({ ...it }); onAux({}); close(); };
 
   const pos = aux.pos ?? null;
-  const setPos = (patch: Partial<Posology>) => {
+  const setPos = (patch: Partial<Posology>, syncVia = true) => {
     const next: Posology = { ...(pos ?? { dose: 1, unit: 'comprimido', route: 'oral', freq: null, days: null, when: null }), ...patch };
     if (patch.unit && !patch.route) next.route = defaultRoute(patch.unit);
     onAux({ ...aux, pos: next });
+    // A via da folha acompanha a via da frase enquanto o médico não escolher outra.
+    const via = syncVia && !item.via ? VIA_OF_ROUTE[next.route] : undefined;
+    const patchItem: Partial<RxItem> = via ? { via } : {};
     const text = posologyText(next);
-    if (text) onChange({ instructions: text, quantity: quantityText(next, aux.pack) || item.quantity });
+    if (text) onChange({ ...patchItem, instructions: text, quantity: quantityText(next, aux.pack) || item.quantity });
+    else if (via) onChange(patchItem);
+  };
+  /** Via como sai na folha (os itens são agrupados por ela). A frase do modo de usar acompanha quando a via existe nela. */
+  const setVia = (via: string) => {
+    onChange({ via });
+    const route = via && ROUTE_OF_VIA[via];
+    if (route && pos) setPos({ route }, false);
   };
   const doses = pos ? doseOptions(pos.unit) : [];
   const hasResults = !!found && (found.mine.length > 0 || found.catalog.length > 0);
@@ -165,6 +185,11 @@ export function RxItemEditor({ index, item, aux, token, canRemove, onChange, onA
       ) : item.name.trim().length >= 2 ? (
         <Button variant="outline" className="h-11 self-start px-4" onClick={() => setPos({})}>Montar o modo de usar por toques</Button>
       ) : null}
+
+      {/* Via da folha: na receita impressa os itens saem agrupados por via. Tocar na via marcada desmarca. */}
+      <Row label="Via (na folha, os itens saem agrupados por ela)">
+        {RX_ROUTES.map((r) => <Opt key={r} on={item.via === r} onClick={() => setVia(item.via === r ? '' : r)}>{r}</Opt>)}
+      </Row>
 
       <label className="flex flex-col gap-1">
         <span className="text-xs font-medium text-muted-foreground">Modo de usar</span>

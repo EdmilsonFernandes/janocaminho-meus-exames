@@ -129,11 +129,12 @@ export const PublicConsultFicha = ({ payload, onOpenExam, onCopySummary }: Publi
           <div className="mt-1 text-xs text-muted-foreground">
             Ficha de consulta · somente leitura · organizada em {fmtDay(payload.generatedAt)} às {new Date(payload.generatedAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
           </div>
-          {/* ALERGIA — o dado que muda conduta primeiro; nunca parece "sem alergia" */}
-          <div className={`mt-3 rounded-xl border px-3.5 py-3 ${allergy.has ? 'border-destructive/35 bg-destructive/8' : 'border-warning/35 bg-warning/8'}`} role="status">
+          {/* ALERGIA — o dado que muda conduta primeiro; nunca parece "sem alergia".
+              Negada pelo paciente ("não tenho", "nenhuma") ≠ não informada: verde discreto (04/12/26). */}
+          <div className={`mt-3 rounded-xl border px-3.5 py-3 ${allergy.has ? 'border-destructive/35 bg-destructive/8' : allergy.denied ? 'border-success/35 bg-success/8' : 'border-warning/35 bg-warning/8'}`} role="status">
             <div className="text-[0.6875rem] font-bold uppercase tracking-wider text-muted-foreground">Alergias</div>
-            <div className={`mt-0.5 text-base font-bold break-words ${allergy.has ? 'text-destructive-foreground' : 'text-warning-foreground'}`}>
-              {allergy.has ? allergy.text : ALLERGY_UNREPORTED}
+            <div className={`mt-0.5 text-base font-bold break-words ${allergy.has ? 'text-destructive-foreground' : allergy.denied ? 'text-success-foreground dark:text-success' : 'text-warning-foreground dark:text-warning'}`}>
+              {allergy.has ? allergy.text : allergy.denied ? 'Sem alergias conhecidas' : ALLERGY_UNREPORTED}
             </div>
           </div>
           {payload.conditions.length > 0 && (

@@ -48,6 +48,14 @@ import { openTelemedicinaRoom } from '../utils/telemedicina';
 import { enableAtenderAgora, disableAtenderAgora, resumeAtenderAgora, subscribeAtenderAgora, clearAtenderOffer, takeAtenderNotice, getAtenderAgora } from '../utils/atenderAgora';
 import { DrExame } from '../components/DrExame';
 import { OtpInput } from '../components/OtpInput';
+// Portal (04/12/26): cockpit no celular — QR de convite no cabeçalho e lista densa de pacientes.
+import { InviteQrDialog } from '../components/doctors/portal/InviteQrDialog';
+import { PatientList } from '../components/doctors/portal/PatientList';
+import type { TriageFilter } from '../utils/doctorPatients';
+import { normalizeAssist, type DoctorAssist } from '../utils/doctorAssist';
+import { draftErrorMessage, niceName } from '../components/doctors/ficha/fichaModel';
+import { catalogName, examKey, searchExams } from '../utils/examCatalog';
+import QrCode2OutlinedIcon from '@mui/icons-material/QrCode2Outlined';
 import { DoctorProfileForm } from '../components/doctors/portal/DoctorProfileForm';
 import { DoctorChangePasswordForm } from '../components/doctors/portal/DoctorChangePasswordForm';
 import { NotesTab, Empty } from '../components/doctors/portal/NotesTab';
@@ -162,8 +170,9 @@ const fmtWait = (sec?: number | null) => {
 /* Ícones das abas — PHOSPHOR duotone (premium, distintos, peso visual rico).
  * Mapeamento: Exames=laudo, Alterados=flag, Tendências=gráfico, Relatório=resumo,
  * Perguntas=chat, Anotações=lápis. */
-import { Receipt, Flag, ChartLineUp, FileText, ChatCircle, NotePencil, Stethoscope, CalendarBlank, Diamond, Medal } from '@phosphor-icons/react';
+import { Receipt, Flag, ChartLineUp, FileText, ChatCircle, NotePencil, Pill, Stethoscope, CalendarBlank, Diamond, Medal } from '@phosphor-icons/react';
 import { tealText } from '../theme';
+import { cn } from 'cn';
 import { ListEmpty } from '@/components/reui/list-empty';
 import { copyText } from '../utils/clipboard';
 import { hasNewExam, loadSeen, markSeen, type SeenMap } from '../utils/doctorToday';
@@ -179,12 +188,20 @@ const SCOPE_META: Record<string, { label: string; icon: ReactElement }> = {
   notes: { label: 'Anotações', icon: <NotePencil size={22} weight="duotone" /> },
 };
 
-/** Famílias de abas da ficha do paciente. Ordem = ordem na barra. */
+/** Abas da ficha = 4 destinos do consultório (nomes de 04/12/26; os ids NÃO mudaram — os atalhos
+ *  `focusTab('alterados')` e `focusTab('notes')` continuam valendo). */
 const TAB_FAMILIES: Array<{ id: string; label: string; icon: ReactElement; tabs: string[] }> = [
   { id: 'f-resumo', label: 'Resumo', icon: <Stethoscope size={22} weight="duotone" />, tabs: ['resumo'] },
   { id: 'f-exames', label: 'Exames', icon: <Receipt size={22} weight="duotone" />, tabs: ['exams', 'alterados', 'tendencias', 'relatorio', 'sports'] },
-  { id: 'f-plano', label: 'Anotar e pedir', icon: <NotePencil size={22} weight="duotone" />, tabs: ['notes'] },
-  { id: 'f-conversa', label: 'Perguntas', icon: <ChatCircle size={22} weight="duotone" />, tabs: ['questions'] },
+  { id: 'f-plano', label: 'Pedir & Receitar', icon: <NotePencil size={22} weight="duotone" />, tabs: ['notes'] },
+  { id: 'f-conversa', label: 'Dúvidas', icon: <ChatCircle size={22} weight="duotone" />, tabs: ['questions'] },
+];
+/** Sub-abas dentro de "Pedir & Receitar" (id 'notes'): documentos, receita e evolução/anotações. */
+type DocTab = 'exams' | 'rx' | 'evolution';
+const DOC_TABS: Array<{ id: DocTab; label: string }> = [
+  { id: 'exams', label: 'Pedir exames' },
+  { id: 'rx', label: 'Receituário' },
+  { id: 'evolution', label: 'Evolução' },
 ];
 /** Rótulo de cada sub-aba dentro da família Exames. */
 const SUB_LABEL: Record<string, string> = { exams: 'Laudos', alterados: 'Fora da faixa', tendencias: 'Tendências', relatorio: 'Relatório', sports: 'Esportivo' };
@@ -452,7 +469,15 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
   // Documentos (04/12/26): a barra de ações abre o montador direto; planTick recarrega o plano de coleta.
   const [docOpen, setDocOpen] = useState<{ kind: DocKind; tick: number }>({ kind: 'exam-order', tick: 0 });
   const [planTick, setPlanTick] = useState(0);
-  const [orderResults, setOrderResults] = useState<any[]>([]); // resultados de pedidos meus (cartão do "Para hoje")
+  const [orderResults, setOrderResults] = useState<any[]>([]); // resultados de pedidos meus (cartão do "Para hoje" e fila)
+  // ASSISTENTE DA CONSULTA (04/12/26): síntese em JSON do servidor — briefing de 30 s, releitura de
+  // marcador e exames que vale considerar. Mora aqui para a ficha (Briefing) e o montador de pedido
+  // ("Sugerido pela IA") usarem o MESMO resultado. É rascunho: nada vem marcado, o médico valida.
+  const [assist, setAssist] = useState<DoctorAssist | null>(null);
+  const [assistBusy, setAssistBusy] = useState(false);
+  const [assistError, setAssistError] = useState<string | null>(null);
+  /** Pré-consulta (/pre-visit) do paciente aberto: alimenta as sugestões de exame "desatualizado". */
+  const [preVisit, setPreVisit] = useState<any>(null);
   const [reqOpenId, setReqOpenId] = useState<string | null>(null); // drawer "Pedir exame" (id da teleconsulta de origem)
   const [telePatId, setTelePatId] = useState<string>('');
   const [teleFilter, setTeleFilter] = useState<'all' | 'today' | 'upcoming' | 'past'>('all');
@@ -503,8 +528,11 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
   const [doctor, setDoctor] = useState<any>(null);
   const [view, setView] = useState<'overview' | 'patients' | 'teleconsultas' | 'finance' | 'invites' | 'questions' | 'profile' | 'password'>('overview');
   const [photoVer, setPhotoVer] = useState(0);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [avatarEl, setAvatarEl] = useState<HTMLElement | null>(null); // menu vertical do avatar (perfil/senha/sair)
+  /** QR de convite no cabeçalho (mobile e web). */
+  const [inviteQrOpen, setInviteQrOpen] = useState(false);
+  /** Triagem da aba Pacientes (a Home pré-define: KPI "Alertas", legenda "Renovar"). */
+  const [patFilter, setPatFilter] = useState<TriageFilter>('all');
   const [selExam, setSelExam] = useState<string | null>(null); // examId p/ o DoctorExamDetail import
   // §12.4 (spec teleconsulta): "Novos dados recebidos — atualizando análise" — true quando
   // o último exame extraído é mais recente que a última análise de risco (server já recalcula
@@ -553,8 +581,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
   const [payData, setPayData] = useState<any>(null);
   const [payLoading, setPayLoading] = useState(false);
   const [payMethod, setPayMethod] = useState<'pix' | 'card'>('pix');
-  const [patQuery, setPatQuery] = useState('');
-  const [patAlertOnly, setPatAlertOnly] = useState(false);
+  const [docTab, setDocTab] = useState<DocTab>('exams'); // sub-aba de "Pedir & Receitar"
   // Banner "Dr. Exame Pro" dismissível (persiste no localStorage). Só re-aparece se limparem a flag.
   const [payDismissed, setPayDismissed] = useState<boolean>(() => { try { return localStorage.getItem('doctorPayDismissed') === '1'; } catch { return false; } });
   const h = { Authorization: `Bearer ${token}` };
@@ -675,6 +702,31 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
   // Os ids das abas NÃO mudaram (focusTab('alterados') e os atalhos seguem valendo) e nenhuma tela saiu.
   // Atalho do pedido de exames: nomes do que está fora da faixa AGORA (o médico decide se repete).
   const docSuggested = useMemo(() => [...new Set(abnormalItems.filter((it: any) => it.isCurrent !== false && !it.isNormalizedInNewerExam).map((it: any) => String(it.name || '').trim()).filter(Boolean))].slice(0, 12) as string[], [abnormalItems]);
+  // Sugestões COM MOTIVO para o montador (04/12/26): "Fora da faixa: 1.077 pg/mL" e "Último resultado há 8
+  // meses". Determinísticas, com o dado do paciente — nada vem marcado. O nome entra como está no catálogo
+  // quando existe um equivalente (para o pedido sair com o nome de uso corrente).
+  const docSuggestions = useMemo(() => {
+    const out: Array<{ name: string; reason: string }> = [];
+    const seen = new Set<string>();
+    const push = (raw: string, reason: string) => {
+      const pretty = niceName(raw);
+      const inCatalog = catalogName(pretty) !== pretty.replace(/\s+/g, ' ').trim() ? catalogName(pretty) : searchExams(pretty)[0];
+      const name = inCatalog ?? pretty;
+      const k = examKey(name);
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push({ name, reason });
+    };
+    for (const it of abnormalItems as any[]) {
+      if (it?.isCurrent === false || it?.isNormalizedInNewerExam) continue;
+      const v = it.valueText ?? (it.valueNumeric != null ? String(it.valueNumeric) : '');
+      if (v) push(String(it.name || ''), `Fora da faixa: ${v}${it.unit ? ` ${it.unit}` : ''}`);
+    }
+    for (const x of (preVisit?.investigate ?? []) as any[]) {
+      push(String(x?.name ?? ''), x?.ageMonths ? `Último resultado há ${x.ageMonths} ${x.ageMonths === 1 ? 'mês' : 'meses'}` : 'Ainda não feito');
+    }
+    return out.slice(0, 10);
+  }, [abnormalItems, preVisit]);
   const families = TAB_FAMILIES.map((f) => ({ ...f, tabs: f.tabs.filter((x) => supportedTabs.includes(x)) })).filter((f) => f.tabs.length > 0);
   const curFamily = families.find((f) => f.tabs.includes(tab)) ?? null;
   const lastSub = useRef<Record<string, string>>({});
@@ -714,20 +766,27 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
     // (feedback 2026-08-19). Deep-link explícito do Painel (ex.: "ver alterados" no card de
     // atenção) continua funcionando via tabOverride. (doctorPrefTab morreu: só era lido.)
     let initial: string = pTabs[0] ?? 'questions';
-    if (tabOverride && pTabs.includes(tabOverride)) initial = tabOverride;
+    // "Resultado do seu pedido" (Painel): cai direto na sub-aba dos pedidos, onde está o cartão do pedido.
+    if (tabOverride === 'orders') { initial = 'notes'; setDocTab('exams'); }
+    else if (tabOverride && pTabs.includes(tabOverride)) initial = tabOverride;
     setTab(initial);
     setSelExam(null);
     setDetailLoading(true); setExams([]); setAbnormalItems([]); setNotes([]); setQuestions([]); setMedsInfo(null); setPatientTele([]);
+    setAssist(null); setAssistError(null); setPreVisit(null); // a síntese é de UM paciente: nunca vale para o próximo
     const mySeq = ++openSeq.current;
     const mine = () => mySeq === openSeq.current;
     const pid = p.patient.id;
     const get = async (path: string) => { try { const r = await fetch(`${API_URL}/doctor/patients/${pid}${path}`, { headers: h }); return r.ok ? await r.json() : null; } catch { return null; } };
     const wantExams = pScopes.includes('exams');
     await Promise.allSettled([
+      // Síntese já gerada para este paciente (cache do servidor) — silenciosa quando não existe.
+      get('/assist/latest').then((d) => { const a = d ? normalizeAssist(d) : null; if (a && mine()) setAssist(a); }),
       ...(wantExams ? [get('/exams').then((d) => { if (d && mine()) setExams(d.items ?? []); })] : []),
       ...(wantExams ? [get('/items/abnormal').then((d) => { if (d && mine()) setAbnormalItems(d.current ?? d.items ?? []); })] : []),
       // Atividade 30d (Health Connect do paciente) p/ o tile do resumo — silencioso se não houver.
       ...(wantExams ? [get('/activity').then((d) => { if (d && mine()) setActivity(d?.days ? d : null); })] : []),
+      // Pré-consulta: "a pedir" (exame antigo ou nunca feito) com o motivo — vira sugestão no pedido de exames.
+      ...(wantExams ? [get('/pre-visit').then((d) => { if (d && mine()) setPreVisit(d); })] : []),
       // §12.4: análise de risco + flag "dados novos desde a última análise" (banner no prontuário).
       get('/questions').then((d) => { if (d && mine()) setQuestions(d.items ?? []); }),
       get('/notes').then((d) => { if (d && mine()) setNotes(d.items ?? []); }),
@@ -746,6 +805,25 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
         el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
     }, 60);
+  };
+
+  /** "Síntese por IA" do briefing: pede ao servidor (conta na cota do plano, como SOAP e plano). */
+  const generateAssist = async () => {
+    if (!selected || assistBusy) return;
+    setAssistBusy(true);
+    setAssistError(null);
+    try {
+      const r = await fetch(`${API_URL}/doctor/patients/${selected.patient.id}/assist`, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' } });
+      const body = await r.json().catch(() => null);
+      if (!r.ok) { setAssistError(draftErrorMessage(r.status, body)); return; }
+      const a = normalizeAssist(body);
+      if (!a) { setAssistError('A IA não devolveu uma síntese usável desta vez. Tente de novo.'); return; }
+      setAssist(a);
+    } catch {
+      setAssistError(draftErrorMessage(0));
+    } finally {
+      setAssistBusy(false);
+    }
   };
 
   const refreshPatientDetail = async () => {
@@ -1354,24 +1432,36 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
     <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default', display: 'flex' }}>
       {/* Patrocinador no portal (público 'doctor'/'all'): mesmas regras de frequência do app. */}
       <SponsorPopup mode="doctor" />
-      {/* Menu vertical do avatar (perfil/senha/sair) — aberto ao clicar no avatar do médico */}
+      {/* Menu do avatar — perfil, senha, opinião e SAIR (04/12/26: "Sair" só existia na gaveta
+          lateral, que não tinha mais botão para abrir no celular; agora está aqui, em qualquer tela). */}
       <Menu anchorEl={avatarEl} open={!!avatarEl} onClose={() => setAvatarEl(null)} slotProps={{ paper: { sx: { borderRadius: '16px', minWidth: 210, mt: 1, boxShadow: '0 10px 28px rgba(0,0,0,0.12)' } } }}>
-        <MenuItem onClick={() => { setView('finance'); setAvatarEl(null); }}><ListItemIcon><AccountBalanceWalletOutlinedIcon fontSize="small" /></ListItemIcon><ListItemText>Financeiro</ListItemText></MenuItem>
-        <MenuItem onClick={() => { setView('profile'); setAvatarEl(null); }}><ListItemIcon><PersonIcon fontSize="small" /></ListItemIcon><ListItemText>Meu perfil</ListItemText></MenuItem>
-        <MenuItem onClick={() => { setView('password'); setAvatarEl(null); }}><ListItemIcon><LockIcon fontSize="small" /></ListItemIcon><ListItemText>Trocar senha</ListItemText></MenuItem>
+        <MenuItem onClick={() => { setView('finance'); setAvatarEl(null); }} sx={{ minHeight: 44 }}><ListItemIcon><AccountBalanceWalletOutlinedIcon fontSize="small" /></ListItemIcon><ListItemText>Financeiro</ListItemText></MenuItem>
+        <MenuItem onClick={() => { setView('profile'); setAvatarEl(null); }} sx={{ minHeight: 44 }}><ListItemIcon><PersonIcon fontSize="small" /></ListItemIcon><ListItemText>Meu perfil</ListItemText></MenuItem>
+        <MenuItem onClick={() => { setView('password'); setAvatarEl(null); }} sx={{ minHeight: 44 }}><ListItemIcon><LockIcon fontSize="small" /></ListItemIcon><ListItemText>Trocar senha</ListItemText></MenuItem>
         <FeedbackAvatarMenuItem onDone={() => setAvatarEl(null)} />
+        <Divider sx={{ my: 0.5 }} />
+        <MenuItem
+          onClick={async () => { setAvatarEl(null); if (await confirmDialog({ title: 'Sair da conta?', message: 'Você vai precisar entrar de novo com e-mail ou CRM.', confirmLabel: 'Sair' })) onLogout(); }}
+          aria-label="Sair da conta"
+          sx={{ minHeight: 44, color: 'error.main', '&:hover': { bgcolor: (t: Theme) => alpha(t.palette.error.main, 0.08) } }}
+        >
+          <ListItemIcon><LogoutIcon fontSize="small" sx={{ color: 'error.main' }} /></ListItemIcon>
+          <ListItemText primary="Sair da conta" primaryTypographyProps={{ fontWeight: 600 }} />
+        </MenuItem>
       </Menu>
-      {/* MENU vertical PERMANENTE (web/desktop) — abre igual ao app do paciente. Mobile usa o Drawer abaixo. */}
+      {/* MENU vertical PERMANENTE (web/desktop) — abre igual ao app do paciente. No celular o menu
+          do avatar (Perfil · Trocar senha · Sair) é o caminho único. */}
       {isDesktop && (
         <Box component="nav" sx={{ width: 290, flexShrink: 0, borderRight: '1px solid', borderRightColor: 'divider', bgcolor: 'background.paper', display: 'flex', flexDirection: 'column', position: 'sticky', top: 0, height: '100dvh', overflowY: 'auto' }}>
           {renderSideMenu(() => {})}
         </Box>
       )}
       <Box sx={{ flex: 1, minWidth: 0 }}>
-      {/* Header profissional — limpo, sem gradiente (inspirado em Linear/Stripe).
-          Com paciente aberto ele SAI: no lugar entra a barra fixa do paciente (ficha) —
-          o médico não precisa ver o próprio nome; precisa ver quem está na cadeira. */}
-      <Box sx={{ display: view === 'patients' && selected ? 'none' : 'flex', bgcolor: 'background.paper', px: { xs: 2, md: 3 }, pt: 'calc(env(safe-area-inset-top) + 10px)', pb: 1.5, alignItems: 'center', gap: 1.5, borderBottom: '1px solid', borderColor: 'rgba(0,0,0,.06)', boxShadow: '0 1px 3px rgba(0,0,0,.03)' }}>
+      {/* Header profissional — limpo, sem gradiente. No celular (04/12/26) é o cabeçalho ÚNICO do
+          cockpit: foto + nome/especialidade/CRM + QR de convite na primeira linha, e "Atender agora"
+          na segunda (a linha quebra: antes o nome do médico saía "Dr…" apertado pelo botão de QR).
+          Com paciente aberto ele SAI: no lugar entra a barra fixa do paciente (ficha). */}
+      <Box sx={{ display: view === 'patients' && selected ? 'none' : 'flex', flexWrap: { xs: 'wrap', sm: 'nowrap' }, rowGap: 0, bgcolor: 'background.paper', px: { xs: 2, md: 3 }, pt: 'calc(env(safe-area-inset-top) + 10px)', pb: 1.5, alignItems: 'center', gap: 1.5, borderBottom: '1px solid', borderColor: 'rgba(0,0,0,.06)', boxShadow: '0 1px 3px rgba(0,0,0,.03)' }}>
         {(selected || selExam) && (
           <IconButton onClick={goBack} size="small" aria-label="Voltar" sx={{ color: 'text.secondary', '&:hover': { bgcolor: 'rgba(32,178,170,.06)' }, flexShrink: 0 }}><ArrowBackIcon fontSize="small" /></IconButton>
         )}
@@ -1384,23 +1474,30 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
           </Box>
         ) : (
           <>
-            {view !== 'profile' && (
-              <IconButton onClick={(e) => setAvatarEl(e.currentTarget)} aria-label="Menu do médico" sx={{ p: 0.5, borderRadius: '50%', flexShrink: 0 }}>
-                <Avatar src={doctor?.photoUrl ? doctorPhotoUrl(doctor.id, photoVer) : undefined} sx={{ bgcolor: 'rgba(32,178,170,.10)', color: (t) => tealText(t.palette.mode), fontWeight: 800, border: '2px solid rgba(32,178,170,.15)', width: 44, height: 44, fontSize: 17 }}>{doctor?.name?.charAt(0)}</Avatar>
-              </IconButton>
-            )}
+            {/* Avatar em TODAS as telas (antes sumia em "Meu perfil" — e o "Sair" ficava inacessível). */}
+            <IconButton onClick={(e) => setAvatarEl(e.currentTarget)} aria-label="Menu do médico" sx={{ p: 0.5, borderRadius: '50%', flexShrink: 0 }}>
+              <Avatar src={doctor?.photoUrl ? doctorPhotoUrl(doctor.id, photoVer) : undefined} sx={{ bgcolor: 'rgba(32,178,170,.10)', color: (t) => tealText(t.palette.mode), fontWeight: 800, border: '2px solid rgba(32,178,170,.15)', width: 44, height: 44, fontSize: 17 }}>{doctor?.name?.charAt(0)}</Avatar>
+            </IconButton>
             <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Typography sx={{ fontWeight: 800, fontFamily: 'Poppins, sans-serif', fontSize: 15, color: 'text.primary', lineHeight: 1.2 }}>{doctor?.name || 'Médico'}</Typography>
+              <Typography noWrap sx={{ fontWeight: 800, fontFamily: 'Poppins, sans-serif', fontSize: 15, color: 'text.primary', lineHeight: 1.2 }}>{doctor?.name || 'Médico'}</Typography>
               <Typography variant="caption" noWrap sx={{ color: 'text.secondary', display: 'block' }}>{[doctor?.specialty, doctor?.crm && `CRM ${doctor.crm}`].filter(Boolean).join(' • ') || 'Portal do Médico'}</Typography>
             </Box>
           </>
         )}
 
-        {/* ATENDER AGORA — presença na fila imediata (header, à direita). Enquanto
-            houver chamada aceita aguardando pagamento, o toggle dá lugar à linha
+        {/* QR / CONVITE — 1 toque (celular e web): QR de consultório, link e convite pelo WhatsApp.
+            Substitui o botão gigante de WhatsApp que ocupava um cartão da Home. Convite aguardando = ponto. */}
+        <Badge color="error" variant="dot" invisible={!invites.some((i) => i.status === 'pending')} overlap="circular">
+          <IconButton onClick={() => setInviteQrOpen(true)} aria-label="Convidar paciente (QR e link)" sx={{ width: 44, height: 44, minWidth: 44, flexShrink: 0, ml: { xs: 0, md: 1 }, color: (t: Theme) => tealText(t.palette.mode), bgcolor: 'rgba(32,178,170,.10)' }}>
+            <QrCode2OutlinedIcon fontSize="small" />
+          </IconButton>
+        </Badge>
+
+        {/* ATENDER AGORA — presença na fila imediata (header, à direita; no celular, segunda linha).
+            Enquanto houver chamada aceita aguardando pagamento, o toggle dá lugar à linha
             "Paciente concluindo pagamento…" com atalho p/ a sala. */}
         {acceptedCall || (atendOn && queueStats.myAccepted > 0) ? (
-          <Stack direction="row" alignItems="center" spacing={1} sx={{ flexShrink: 0, pl: { xs: 0.5, md: 1.5 }, minWidth: 0 }}>
+          <Stack direction="row" alignItems="center" spacing={1} sx={{ flexShrink: 0, flexBasis: { xs: '100%', sm: 'auto' }, justifyContent: { xs: 'flex-end', sm: 'flex-start' }, pl: { xs: 0, md: 1.5 }, minWidth: 0 }}>
             <Box
               component="span"
               aria-hidden="true"
@@ -1440,7 +1537,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                 if (atendBusy) return;
                 if (atendOn) void toggleAtend(false); else void openPricingDlg();
               }}
-              sx={{ flexShrink: 0, pl: { xs: 0.5, md: 1.5 }, minHeight: 44, cursor: 'pointer', userSelect: 'none' }}
+              sx={{ flexShrink: 0, flexBasis: { xs: '100%', sm: 'auto' }, justifyContent: { xs: 'flex-end', sm: 'flex-start' }, pl: { xs: 0, md: 1.5 }, minHeight: 44, cursor: 'pointer', userSelect: 'none' }}
             >
               {atendOn && (
                 <Box
@@ -1623,8 +1720,14 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
       </Dialog>
 
       <Box sx={{ maxWidth: LAYOUT.content, mx: 'auto', p: { xs: 2, md: 3 }, pb: { xs: 11, md: 4 }, bgcolor: 'background.default', minHeight: '100dvh', overflowX: 'hidden', width: '100%' }}>
+        {view === 'profile' && (
+          <Box className="dx-island" data-testid="profile-printing">
+            {/* PRIMEIRO da tela (04/12/26): timbrados, assinatura digital e o que sai na folha — o que o
+                médico configura toda vez que atende em outro consultório. Os dados do cadastro vêm depois. */}
+            <LetterheadCard token={token} doctor={doctor} />
+          </Box>
+        )}
         {view === 'profile' && <DoctorProfileForm token={token} doctor={doctor} onBack={() => setView('patients')} onSaved={(d) => setDoctor(d)} onPhoto={() => setPhotoVer((v) => v + 1)} photoVer={photoVer} isPremium={!!planInfo?.isPremium} />}
-        {view === 'profile' && <LetterheadCard token={token} doctor={doctor} />}
         {view === 'profile' && (
           <Box sx={{ maxWidth: 720, mx: 'auto', mt: 2, mb: 2 }}>
             <Button fullWidth variant="outlined" color="error" startIcon={<LogoutIcon />}
@@ -1697,7 +1800,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
             onSetView={(v) => setView(v as any)}
             onLoadAllQ={() => { setView('questions'); loadAllQ(); }}
             onNewInvite={() => { setInvResult(null); setInviteOpen(true); }}
-            onSetPatAlertOnly={setPatAlertOnly}
+            onOpenPatients={(f) => { setPatFilter(f ?? 'all'); setSelected(null); setSelExam(null); setView('patients'); }}
             teleconsultas={doctorTele}
             orderResults={orderResults}
             seen={seen}
@@ -1747,80 +1850,29 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
             direita em 390px). No desktop (row) flex-start continua: colunas alinham ao topo. */}
         <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: 2, alignItems: { xs: 'stretch', md: 'flex-start' } }}>
 
-        {/* LISTA DE PACIENTES — SOME quando paciente selecionado, liberando largura total pro prontuário (feedback do dono). */}
+        {/* LISTA DE PACIENTES — SOME quando paciente selecionado, liberando largura total pro prontuário (feedback do dono).
+            Lista densa (04/12/26): total, ordenação, convite compacto, busca em vários campos, pílulas de triagem e
+            2 linhas por paciente — 6 a 7 por tela no celular. A lógica mora em utils/doctorPatients.ts. */}
         {view === 'patients' && !loading && !selected && (
           <Box sx={{ width: { xs: '100%', md: selected ? 320 : '100%' }, flexShrink: 0 }}>
-            <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} sx={{ mb: 1.5 }}>
-              <Typography variant="h6" sx={{ fontWeight: 800, color: 'text.primary' }}>Pacientes ({patients.length})</Typography>
-              {patients.some((p) => p.hasAlerts) && <Chip size="small" color="error" label={`🔴 ${patients.filter((p) => p.hasAlerts).length} com alerta`} sx={{ fontWeight: 700 }} />}
-            </Stack>
-            {patients.length > 0 && (
-              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
-                <Paper variant="outlined" sx={{ p: '2px 12px', display: 'flex', alignItems: 'center', gap: 1, borderRadius: '999px', flex: 1, borderColor: 'divider' }}>
-                  <SearchIcon sx={{ color: 'text.secondary', fontSize: 20 }} />
-                  <InputBase inputProps={{ 'aria-label': 'Buscar paciente' }} value={patQuery} onChange={(e: any) => setPatQuery(e.target.value)} placeholder="Buscar paciente pelo nome…" sx={{ flex: 1, fontSize: 14 }} />
-                  {patQuery && <Chip size="small" label="limpar" onClick={() => setPatQuery('')} sx={{ height: 22 }} />}
-                </Paper>
-                {patients.some((p) => p.hasAlerts) && (
-                  <Chip size="small" icon={<Box component="span" sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: badDot(theme.palette.mode), display: 'inline-block' }} />} label="Só alerta" onClick={() => setPatAlertOnly((v) => !v)} color={patAlertOnly ? 'error' : 'default'} variant={patAlertOnly ? 'filled' : 'outlined'} sx={{ fontWeight: 700, flexShrink: 0 }} />
-                )}
-              </Stack>
-            )}
-            {patients.length === 0 && !loadErr && (
-              <AppCard><CardContent><Box sx={{ textAlign: 'center', py: 6 }}>
-                <Box sx={{ fontSize: 64, mb: 2, opacity: 0.4 }}>🩺</Box>
+            {patients.length === 0 && !loadErr ? (
+              <AppCard><CardContent><Box sx={{ textAlign: 'center', py: 5 }}>
+                <Box aria-hidden="true" sx={{ width: 64, height: 64, mx: 'auto', mb: 2, borderRadius: '50%', display: 'grid', placeItems: 'center', bgcolor: 'rgba(32,178,170,.10)', color: (t: Theme) => tealText(t.palette.mode) }}><PersonAddAlt1Icon sx={{ fontSize: 30 }} /></Box>
                 <Typography sx={{ fontWeight: 800, fontFamily: 'Poppins, sans-serif', fontSize: 18, color: 'text.primary', mb: 1 }}>Nenhum paciente ainda</Typography>
-                <Typography color="text.secondary" sx={{ mb: 0.5 }}>Quando um paciente compartilhar os exames com você, ele aparece aqui automaticamente.</Typography>
-                <Typography variant="caption" color="text.secondary">💡 O paciente faz isso no app dele em "Meus Médicos → Compartilhar"</Typography>
+                <Typography color="text.secondary" sx={{ mb: 2, maxWidth: 420, mx: 'auto' }}>Convide pelo WhatsApp ou mostre o seu QR de consultório: o paciente instala o app, compartilha os exames e aparece aqui.</Typography>
+                <Button variant="contained" startIcon={<PersonAddAlt1Icon />} onClick={() => { setInvResult(null); setInviteOpen(true); }} sx={{ borderRadius: '999px', textTransform: 'none', fontWeight: 700, minHeight: 44, px: 3 }}>
+                  Convidar paciente
+                </Button>
               </Box></CardContent></AppCard>
+            ) : (
+              <PatientList
+                patients={patients}
+                onOpenPatient={openPatient}
+                onNewInvite={() => { setInvResult(null); setInviteOpen(true); }}
+                filter={patFilter}
+                onFilterChange={setPatFilter}
+              />
             )}
-            <Stack spacing={1.5}>
-              {(() => {
-                const q = patQuery.trim().toLowerCase();
-                const filtered = patients.filter((p) => (!q || (p.patient?.fullName || '').toLowerCase().includes(q) || (p.code || '').toLowerCase().includes(q)) && (!patAlertOnly || p.hasAlerts));
-                // ORDENAÇÃO CLÍNICA (lista flat): alertas primeiro -> exame mais recente -> nome.
-                // Médico pensa em PACIENTES (não famílias): nada escondido em acordeão colapsado.
-                filtered.sort((a, b) => {
-                  if (!!a.hasAlerts !== !!b.hasAlerts) return a.hasAlerts ? -1 : 1;
-                  const ad = a.lastExamAt ? new Date(a.lastExamAt).getTime() : 0;
-                  const bd = b.lastExamAt ? new Date(b.lastExamAt).getTime() : 0;
-                  if (bd !== ad) return bd - ad;
-                  return (a.patient?.fullName || '').localeCompare(b.patient?.fullName || '');
-                });
-                const card = (p: any, key: string) => {
-                  const sex = p.sex === 'female' ? 'F' : p.sex === 'male' ? 'M' : null;
-                  // Vínculo familiar como DETALHE sutil (não eixo principal): dependente mostra o titular.
-                  const isDependente = !!p.relationship && !/titular|respons/i.test(p.relationship);
-                  const titularHint = isDependente && p.ownerName ? ` · titular: ${p.ownerName}` : '';
-                  // Status sem emoji (a11y + identidade Phosphor): ponto p/ alerta, ícones duotone.
-                  const statusParts: ReactNode[] = [
-                    p.hasAlerts ? <Box key="alerta" component="span" sx={inlineStat}>{statusDot(badDot(theme.palette.mode))}alerta</Box> : null,
-                    p.examsCount > 0 ? <Box key="exames" component="span" sx={inlineStat}><Receipt size={12} weight="duotone" />{p.examsCount} exame{p.examsCount > 1 ? 's' : ''}</Box> : null,
-                    p.lastExamAt ? <Box key="data" component="span" sx={inlineStat}><CalendarBlank size={12} weight="duotone" />{fmtDate(p.lastExamAt)}</Box> : null,
-                    p.convenio || 'Particular',
-                  ].filter(Boolean) as ReactNode[];
-                  return (
-                    <AppCard kind="interactive" key={key} role="button" tabIndex={0} sx={{ ...focusRingSx }} {...a11yClick(() => openPatient(p))}>
-                      <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 1.5, py: 1.5 }}>
-                        <Box sx={{ position: 'relative', flexShrink: 0 }}>
-                          <Avatar src={p.patient?.id ? photoUrlFor(p.patient.id) : undefined} sx={{ bgcolor: 'rgba(32,178,170,.08)', color: (t) => tealText(t.palette.mode), fontWeight: 800, width: 48, height: 48, border: '2px solid', borderColor: p.hasAlerts ? '#ef4444' : 'rgba(32,178,170,.15)' }}>{p.patient?.fullName?.charAt(0)}</Avatar>
-                          {p.hasAlerts && <Box sx={{ position: 'absolute', top: -2, right: -2, width: 12, height: 12, borderRadius: '50%', bgcolor: badDot(theme.palette.mode), border: '2px solid', borderColor: 'background.paper' }} />}
-                        </Box>
-                        <Box sx={{ flex: 1, minWidth: 0 }}>
-                          <Typography sx={{ fontWeight: 800, fontFamily: 'Poppins, sans-serif', fontSize: 15, color: 'text.primary', lineHeight: 1.2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.patient?.fullName}</Typography>
-                          <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.25 }}>
-                            {[p.age != null ? `${p.age}a` : null, sex, p.relationship].filter(Boolean).join(' · ')}{titularHint}
-                          </Typography>
-                          <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block', mt: 0.25, fontSize: 12 }}>{statusParts.map((el, i) => <Box component="span" key={i}>{i > 0 ? ' · ' : ''}{el}</Box>)}</Typography>
-                        </Box>
-                        <ChevronRightIcon sx={{ color: 'text.disabled', fontSize: 20, flexShrink: 0 }} />
-                      </CardContent>
-                    </AppCard>
-                  );
-                };
-                return filtered.map((p) => card(p, p.shareId));
-              })()}
-            </Stack>
           </Box>
         )}
 
@@ -1843,14 +1895,18 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
               loading={detailLoading}
               showBody={tab === 'resumo' && !selExam}
               newSince={newSince}
+              assist={assist}
+              assistBusy={assistBusy}
+              assistError={assistError}
+              onAskAssist={() => void generateAssist()}
               onBack={() => { setSelected(null); setSelExam(null); if (cameFrom.current === 'overview') setView('overview'); }}
               onSwitchPatient={(pid) => { const np = patients.find((x: any) => (x.patient?.id || x.id) === pid); if (np) openPatient(np); }}
-              onOpenTab={(k) => focusTab(k)}
+              onOpenTab={(k) => { if (k === 'notes') setDocTab('evolution'); focusTab(k); }}
               onEnterTele={(tc) => handleEnterTele(tc, selected?.patient?.fullName || 'Paciente')}
               onTeleMenu={(action, tc) => {
                 if (!tc) return;
-                // "Pedir exame (PDF)" agora abre o pedido em papel timbrado (o rótulo já prometia PDF; antes abria o pedido antigo, só no app).
-                if (action === 'request') { focusTab('notes'); setDocOpen((d) => ({ kind: 'exam-order', tick: d.tick + 1 })); }
+                // "Pedir exame (PDF)" abre o pedido em papel timbrado (o rótulo já prometia PDF; antes abria o pedido antigo, só no app).
+                if (action === 'request') { setDocTab('exams'); focusTab('notes'); setDocOpen((d) => ({ kind: 'exam-order', tick: d.tick + 1 })); }
                 else if (action === 'summary') void openPost(tc.id);
                 else if (action === 'copy') { copyText(tc.linkUrl); snackbar({ message: 'Link da teleconsulta copiado!', severity: 'info' }); }
                 else if (action === 'agenda') { setTeleSearch(selected?.patient?.fullName || ''); setView('teleconsultas'); setSelected(null); setSelExam(null); }
@@ -1877,7 +1933,9 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                     '& .MuiTabs-flexContainer': { gap: { xs: 0.5, sm: 1 }, px: { xs: 0.5, sm: 1 } },
                     '& .MuiTab-root': {
                       minHeight: 54,
-                      px: { xs: 1.5, sm: 2 },
+                      // 04/12/26: "Pedir & Receitar" é mais longo que o antigo "Anotar e pedir" — com 12px
+                      // de respiro a 4ª aba saía da tela em 375–390px. 5px de cada lado cabem as quatro.
+                      px: { xs: 0.6, sm: 2 },
                       py: 0.75,
                       minWidth: 'auto',
                       flexShrink: 0,
@@ -1908,7 +1966,10 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                   {families.map((f) => {
                     const s = f.id;
                     const meta = { icon: f.icon, label: f.label };
-                    const count = f.tabs.includes('questions') ? questions.filter((q: any) => q.status !== 'answered').length : 0; // um número só, onde ele pede ação
+                    // contagem que pede ação: Dúvidas em aberto; e, em Exames, quantos laudos foram compartilhados
+                    const count = f.tabs.includes('questions')
+                      ? questions.filter((q: any) => q.status !== 'answered').length
+                      : f.tabs.includes('exams') ? exams.length : 0;
                     return (
                       <Tab
                         key={s}
@@ -1992,7 +2053,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                     {questions.length > 0 && (
                       <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap">
                         {([['all', 'Todas'], ['pending', 'Aguardando'], ['answered', 'Respondidas']] as const).map(([k, l]) => (
-                          <Chip key={k} size="small" label={l} color={qFilter === k ? 'primary' : 'default'} variant={qFilter === k ? 'filled' : 'outlined'} onClick={() => setQFilter(k)} sx={{ fontWeight: 700, borderRadius: '999px' }} />
+                          <Chip key={k} size="small" label={l} color={qFilter === k ? 'primary' : 'default'} variant={qFilter === k ? 'filled' : 'outlined'} onClick={() => setQFilter(k)} sx={{ fontWeight: 700, borderRadius: '999px', height: 44, fontSize: 13 }} />
                         ))}
                       </Stack>
                     )}
@@ -2037,10 +2098,10 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                             )}
                             {q.status === 'answered' ? null : (<>
                               <Stack direction="row" spacing={0.5} useFlexGap flexWrap="wrap" sx={{ mb: 1 }}>
-                                {QUICK_REPLIES.slice(0, 4).map((t) => <Chip key={t} size="small" variant="outlined" label={t} onClick={() => setQText((prev) => ({ ...prev, [q.id]: t }))} sx={{ fontWeight: 600, height: 'auto', maxWidth: '100%', borderRadius: '999px', py: 0.5, borderColor: 'rgba(32,178,170,.4)', color: (t) => tealText(t.palette.mode), '& .MuiChip-label': { whiteSpace: 'normal', lineHeight: 1.3 }, '&:hover': { bgcolor: 'rgba(32,178,170,.08)' } }} />)}
+                                {QUICK_REPLIES.slice(0, 4).map((t) => <Chip key={t} size="small" variant="outlined" label={t} onClick={() => setQText((prev) => ({ ...prev, [q.id]: t }))} sx={{ fontWeight: 600, height: 'auto', minHeight: 44, maxWidth: '100%', borderRadius: '999px', py: 1, borderColor: 'rgba(32,178,170,.4)', color: (t) => tealText(t.palette.mode), '& .MuiChip-label': { whiteSpace: 'normal', lineHeight: 1.3 }, '&:hover': { bgcolor: 'rgba(32,178,170,.08)' } }} />)}
                               </Stack>
-                              <TextField multiline minRows={1} size="small" fullWidth placeholder="Escrever resposta…" value={qText[q.id] ?? ''} onChange={(e) => setQText((t) => ({ ...t, [q.id]: e.target.value }))} />
-                              <Button size="small" disabled={qSending === q.id || !(qText[q.id]?.trim())} onClick={() => responderQ(q.id)} startIcon={qSending === q.id ? <CircularProgress size={14} color="inherit" /> : undefined} sx={{ mt: 0.75, textTransform: 'none', fontWeight: 700, color: (t) => tealText(t.palette.mode), borderRadius: '999px' }}>{qSending === q.id ? 'Enviando…' : 'Responder'}</Button>
+                              <TextField multiline minRows={2} size="small" fullWidth placeholder="Escrever resposta…" value={qText[q.id] ?? ''} onChange={(e) => setQText((t) => ({ ...t, [q.id]: e.target.value }))} />
+                              <Button size="small" disabled={qSending === q.id || !(qText[q.id]?.trim())} onClick={() => responderQ(q.id)} startIcon={qSending === q.id ? <CircularProgress size={14} color="inherit" /> : undefined} sx={{ mt: 0.75, minHeight: 44, px: 2, textTransform: 'none', fontWeight: 700, color: (t) => tealText(t.palette.mode), borderRadius: '999px' }}>{qSending === q.id ? 'Enviando…' : 'Responder'}</Button>
                             </>)}
                           </CardContent>
                         </Card>
@@ -2049,33 +2110,76 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                   </Stack>
                 )}
 
-                {/* DOCUMENTOS (04/12/26): pedido de exames e receita em papel timbrado — primeiro
-                    bloco da aba, porque é o que a barra de ações abre. */}
                 {tab === 'notes' && !selExam && selected?.patient && (
-                  <Box sx={{ mb: 2 }}>
-                    <ClinicDocsCard
-                      token={token}
-                      patientId={selected.patient.id}
-                      patientName={selected.patient.fullName || selected.patient.name || 'Paciente'}
-                      doctor={doctor}
-                      suggested={docSuggested}
-                      openKind={docOpen.kind}
-                      openTick={docOpen.tick}
-                      onChanged={() => setPlanTick((v) => v + 1)}
-                    />
-                  </Box>
-                )}
+                  <Box id="pedir-e-receitar" className="dx-island flex flex-col gap-3" sx={{ scrollMarginTop: '140px' }}>
+                    {/* Sub-abas (04/12/26): Pedir exames · Receituário · Evolução. Os documentos ficam
+                        separados por tipo; anotações, co-piloto de IA e plano de coleta moram em Evolução. */}
+                    <div role="tablist" aria-label="Pedir e receitar" className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
+                      {DOC_TABS.map((d) => {
+                        const on = docTab === d.id;
+                        return (
+                          <button
+                            key={d.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={on}
+                            onClick={() => setDocTab(d.id)}
+                            className={cn(
+                              'flex min-h-11 cursor-pointer touch-manipulation items-center justify-center rounded-lg border-0 px-2 font-[inherit] text-xs font-bold whitespace-nowrap transition-[background-color,color,box-shadow] duration-150 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:text-sm',
+                              on ? 'bg-card text-foreground shadow-sm' : 'bg-transparent text-muted-foreground hover:text-foreground',
+                            )}
+                          >
+                            {d.label}
+                          </button>
+                        );
+                      })}
+                    </div>
 
-                {tab === 'notes' && !selExam && (
-                  <NotesTab notes={notes} newNote={newNote} setNewNote={setNewNote} onAdd={addNote} onDelete={delNote} onSave={saveNote} patient={selected?.patient} />
-                )}
+                    {docTab === 'exams' && (
+                      <ClinicDocsCard
+                        token={token}
+                        patientId={selected.patient.id}
+                        patientName={selected.patient.fullName || selected.patient.name || 'Paciente'}
+                        doctor={doctor}
+                        suggested={docSuggested}
+                        suggestions={docSuggestions}
+                        only="exam-order"
+                        launcherTitle="Novo pedido de exames"
+                        convenio={selected.convenio ?? null}
+                        assistant={assist ? { clinicalJustification: assist.suggestions.clinicalJustification, exams: assist.suggestions.exams } : null}
+                        assistantLoading={assistBusy}
+                        openKind={docOpen.kind}
+                        openTick={docOpen.tick}
+                        onChanged={() => setPlanTick((v) => v + 1)}
+                      />
+                    )}
+                    {docTab === 'rx' && (
+                      <ClinicDocsCard
+                        token={token}
+                        patientId={selected.patient.id}
+                        patientName={selected.patient.fullName || selected.patient.name || 'Paciente'}
+                        doctor={doctor}
+                        suggested={docSuggested}
+                        only="prescription"
+                        launcherTitle="Nova receita"
+                        convenio={selected.convenio ?? null}
+                        openKind={docOpen.kind}
+                        openTick={docOpen.tick}
+                        onChanged={() => setPlanTick((v) => v + 1)}
+                      />
+                    )}
+                    {docTab === 'evolution' && (
+                      <NotesTab notes={notes} newNote={newNote} setNewNote={setNewNote} onAdd={addNote} onDelete={delNote} onSave={saveNote} patient={selected?.patient} token={token} />
+                    )}
 
-                {/* PLANO DE COLETA (T2, 28/10/26): exames que o paciente deve coletar —
-                    lembrete c/ push e ✓ automático quando o exame chega. Junto das notas
-                    (mesmo contexto clínico do painel do paciente). */}
-                {tab === 'notes' && !selExam && selected?.patient && (
-                  <Box id="plano-coleta" sx={{ scrollMarginTop: '140px' }}>
-                    <CollectionChecklistPanel key={`${selected.patient.id}-${planTick}`} patientId={selected.patient.id} token={token} />
+                    {/* PLANO DE COLETA (T2, 28/10/26): exames que o paciente deve coletar —
+                        lembrete c/ push e ✓ automático quando o exame chega. Junto das notas
+                        (mesmo contexto clínico do painel do paciente). */}
+                    {docTab === 'evolution' && selected?.patient && (
+                      <Box id="plano-coleta" sx={{ scrollMarginTop: '140px' }}>
+                        <CollectionChecklistPanel key={`${selected.patient.id}-${planTick}`} patientId={selected.patient.id} token={token} />
+                      </Box>
+                    )}
                   </Box>
                 )}
           </Box>
@@ -2084,12 +2188,16 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
       </Box>
       </Box>{/* fim da coluna de conteúdo (flex:1) */}
 
-      {/* MENU vertical OVERLAY (mobile) — no desktop a sidebar permanente acima já está visível */}
-      {!isDesktop && (
-        <Drawer open={menuOpen} onClose={() => setMenuOpen(false)} PaperProps={{ sx: { width: 290, display: 'flex', flexDirection: 'column' } }}>
-          {renderSideMenu(() => setMenuOpen(false))}
-        </Drawer>
-      )}
+      {/* QR DE CONVITE — aberto pelo botão do cabeçalho (mobile e web). */}
+      <InviteQrDialog
+        open={inviteQrOpen}
+        onOpenChange={setInviteQrOpen}
+        doctorName={doctor?.name}
+        pendingInvites={invites.filter((i) => i.status === 'pending').length}
+        onNewInvite={() => { setInvResult(null); setInviteOpen(true); }}
+        onManageInvites={() => setView('invites')}
+        onVerifyIdentity={() => setView('profile')}
+      />
 
       {/* AGENDAR TELECONSULTA — redesenho 27/10/26: tela cheia no celular, cobre, rodapé com resumo/motivo (TeleScheduleDialog) */}
       <TeleScheduleDialog
@@ -2331,10 +2439,11 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
       {/* MENU RODAPÉ (mobile) — Pacientes · Perguntas · Perfil · Mais. Botões acessíveis (aria + button nativo). */}
       <Box component="nav" sx={{ position: 'fixed', bottom: 0, left: 0, right: 0, zIndex: 1100, display: { xs: 'flex', md: 'none' }, justifyContent: 'space-around', bgcolor: 'background.paper', backdropFilter: 'blur(14px)', borderTop: '1px solid', borderTopColor: 'divider', pb: 'env(safe-area-inset-bottom)', boxShadow: '0 -6px 24px rgba(32,178,170,.10)' }}>
         {(view === 'patients' && selected ? ([
-          // PACIENTE ABERTO: a barra vira AÇÕES no polegar (painel de médicos: "pedir exame e
-          // anotar resolvem 80% do que eu faço"). Voltar = seta da barra do paciente.
-          { label: 'Pedir exame', on: false, onClick: () => { focusTab('notes'); setDocOpen((d) => ({ kind: 'exam-order', tick: d.tick + 1 })); }, icon: <AssignmentAddIcon />, badge: 0 },
-          { label: 'Anotar', on: tab === 'notes' && !selExam, onClick: () => focusTab('notes'), icon: <NotePencil size={22} weight="duotone" />, badge: 0 },
+          // PACIENTE ABERTO: a barra vira AÇÕES no polegar (painel de médicos: "pedir exame,
+          // receitar e responder resolvem a maior parte do que eu faço"). Anotações e plano de
+          // coleta ficam na aba "Pedir & Receitar → Evolução". Voltar = seta da barra do paciente.
+          { label: 'Pedir exame', on: tab === 'notes' && docTab === 'exams' && !selExam, onClick: () => { setDocTab('exams'); focusTab('notes'); setDocOpen((d) => ({ kind: 'exam-order', tick: d.tick + 1 })); }, icon: <AssignmentAddIcon />, badge: 0 },
+          { label: 'Prescrever', on: tab === 'notes' && docTab === 'rx' && !selExam, onClick: () => { setDocTab('rx'); focusTab('notes'); setDocOpen((d) => ({ kind: 'prescription', tick: d.tick + 1 })); }, icon: <Pill size={22} weight="duotone" />, badge: 0 },
           { label: 'Responder', on: tab === 'questions' && !selExam, onClick: () => focusTab('questions'), icon: <QuestionAnswerIcon />, badge: questions.filter((q: any) => q.status !== 'answered').length },
         ] as const) : ([
           { label: 'Início', on: view === 'overview', onClick: () => { setView('overview'); setSelected(null); setSelExam(null); }, icon: <SpaceDashboardIcon />, badge: 0 },
