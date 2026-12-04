@@ -1933,15 +1933,15 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                 </Tabs>
                 {/* SUB-ABAS da família (só Exames tem mais de uma): Laudos · Fora da faixa · Tendências · Relatório. */}
                 {curFamily && curFamily.tabs.length > 1 && (
-                  <Box role="tablist" aria-label={`${curFamily.label}: visões`} sx={{ display: 'flex', gap: 0.5, p: 0.5, mt: 0.5, mb: 0.75, borderRadius: '12px', overflowX: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, bgcolor: (t: Theme) => (t.palette.mode === 'dark' ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.045)') }}>
+                  <Box role="group" aria-label={`${curFamily.label}: visões`} sx={{ display: 'flex', gap: 0.5, p: 0.5, mt: 0.5, mb: 0.75, borderRadius: '12px', overflowX: 'auto', scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, bgcolor: (t: Theme) => (t.palette.mode === 'dark' ? 'rgba(255,255,255,.06)' : 'rgba(0,0,0,.045)') }}>
                     {curFamily.tabs.map((s) => {
                       const on = tab === s;
                       const n = s === 'alterados' ? new Set(abnormalItems.filter((it: any) => it.isCurrent !== false && !it.isNormalizedInNewerExam).map((it: any) => String(it.nameCanonical || it.name || '').toUpperCase())).size : 0;
                       return (
-                        <ButtonBase key={s} role="tab" aria-selected={on} onClick={() => { setTab(s); setSelExam(null); }}
-                          sx={{ flex: '1 0 auto', minHeight: 44, px: 1.5, borderRadius: '9px', whiteSpace: 'nowrap', fontFamily: 'inherit', fontSize: 13.5, fontWeight: on ? 800 : 600, gap: 0.6, color: on ? 'text.primary' : 'text.secondary', bgcolor: on ? 'background.paper' : 'transparent', boxShadow: on ? '0 1px 3px rgba(0,0,0,.08)' : 'none' }}>
+                        <ButtonBase key={s} aria-pressed={on} onClick={(e) => { e.currentTarget.scrollIntoView?.({ inline: 'nearest', block: 'nearest' }); setTab(s); setSelExam(null); }}
+                          sx={{ flex: '1 0 auto', minHeight: 44, px: { xs: 0.9, sm: 1.5 }, borderRadius: '9px', whiteSpace: 'nowrap', fontFamily: 'inherit', fontSize: { xs: 13, sm: 13.5 }, fontWeight: on ? 800 : 600, gap: 0.6, color: on ? 'text.primary' : 'text.secondary', bgcolor: on ? 'background.paper' : 'transparent', border: '1px solid', borderColor: on ? 'divider' : 'transparent' }}>
                           {SUB_LABEL[s] ?? s}
-                          {n > 0 && <Box component="span" sx={{ fontSize: 12, fontWeight: 800, px: 0.6, borderRadius: '999px', bgcolor: 'rgba(217,119,6,.16)', color: 'warning.dark' }}>{n}</Box>}
+                          {n > 0 && <Box component="span" sx={{ fontSize: 12, fontWeight: 800, px: 0.6, borderRadius: '999px', bgcolor: 'rgba(217,119,6,.16)', color: (t: Theme) => SEM.warn[t.palette.mode] }}>{n}</Box>}
                         </ButtonBase>
                       );
                     })}
@@ -2304,7 +2304,6 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
         {(view === 'patients' && selected ? ([
           // PACIENTE ABERTO: a barra vira AÇÕES no polegar (painel de médicos: "pedir exame e
           // anotar resolvem 80% do que eu faço"). Voltar = seta da barra do paciente.
-          { label: 'Resumo', on: tab === 'resumo' && !selExam, onClick: () => focusTab('resumo'), icon: <Stethoscope size={22} weight="duotone" />, badge: 0 },
           { label: 'Pedir exame', on: false, onClick: () => { focusTab('notes'); setTimeout(() => document.getElementById('plano-coleta')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250); }, icon: <AssignmentAddIcon />, badge: 0 },
           { label: 'Anotar', on: tab === 'notes' && !selExam, onClick: () => focusTab('notes'), icon: <NotePencil size={22} weight="duotone" />, badge: 0 },
           { label: 'Responder', on: tab === 'questions' && !selExam, onClick: () => focusTab('questions'), icon: <QuestionAnswerIcon />, badge: questions.filter((q: any) => q.status !== 'answered').length },

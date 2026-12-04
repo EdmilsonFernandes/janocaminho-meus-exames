@@ -21,11 +21,11 @@ import ChevronRightRoundedIcon from '@mui/icons-material/ChevronRightRounded';
 import { hasNewExam, pickToday, queueWeight, type SeenMap, type TodayKind } from '../../../utils/doctorToday';
 
 /** Cor e rótulo de cada motivo do "Para hoje" (o rótulo escrito acompanha a cor: nunca só cor). */
-const TODAY_TONE: Record<TodayKind, { label: string; color: string; icon: ReactNode }> = {
-  consulta: { label: 'Consulta', color: '#0e7490', icon: <VideocamIcon /> },
-  'exame-novo': { label: 'Exame novo', color: '#0f766e', icon: <FiberNewRoundedIcon /> },
-  pergunta: { label: 'Pergunta', color: '#b45309', icon: <QuestionAnswerIcon /> },
-  alteracao: { label: 'Fora da faixa', color: '#b91c1c', icon: <WarningAmberIcon /> },
+const TODAY_TONE: Record<TodayKind, { label: string; light: string; dark: string; icon: ReactNode }> = {
+  consulta: { label: 'Consulta', light: '#0e7490', dark: '#67e8f9', icon: <VideocamIcon /> },
+  'exame-novo': { label: 'Exame novo', light: '#0f766e', dark: '#5eead4', icon: <FiberNewRoundedIcon /> },
+  pergunta: { label: 'Pergunta', light: '#b45309', dark: '#fbbf24', icon: <QuestionAnswerIcon /> },
+  alteracao: { label: 'Fora da faixa', light: '#b91c1c', dark: '#fca5a5', icon: <WarningAmberIcon /> },
 };
 
 interface PortalOverviewProps {
@@ -208,6 +208,11 @@ export const PortalOverview = ({
 
   // PARA HOJE: até 3 cartões, um por paciente, pelo motivo mais forte (consulta, exame novo, pergunta).
   const todayCards = useMemo(() => pickToday(unifiedList, seen), [unifiedList, seen]);
+  /** Pendentes que NÃO estão num cartão do "Para hoje" — a mesma conta da fila "Demais pendências". */
+  const restCount = useMemo(() => {
+    const inToday = new Set(todayCards.map((c) => c.patient.patient?.id));
+    return unifiedList.filter((p) => (p.hasTele || p.hasAlert || p.hasQuestions || p.isStale) && !inToday.has(p.patient?.id)).length;
+  }, [unifiedList, todayCards]);
 
   const teleCount = useMemo(() => unifiedList.filter((p) => p.hasTele).length, [unifiedList]);
   const alertCount = alerts.length;
@@ -223,8 +228,10 @@ export const PortalOverview = ({
     if (queueFilter === 'ok') return unifiedList.filter((p) => !p.hasTele && !p.hasAlert && !p.hasQuestions && !p.isStale);
     // 'all': SÓ quem tem pendência — sem pendências, o empty state assume
     // (antes: despejava a carteira inteira na "fila prioritária" = painel solto).
-    return unifiedList.filter((p) => p.hasTele || p.hasAlert || p.hasQuestions || p.isStale);
-  }, [unifiedList, queueFilter]);
+    // Quem já está num cartão do "Para hoje" não se repete logo abaixo (revisão de UX 03/12).
+    const inToday = new Set(todayCards.map((c) => c.patient.patient?.id));
+    return unifiedList.filter((p) => (p.hasTele || p.hasAlert || p.hasQuestions || p.isStale) && !inToday.has(p.patient?.id));
+  }, [unifiedList, queueFilter, todayCards]);
 
   // Métricas para as barras de progresso (Panorama da Carteira)
   const totalPatients = patients.length;
@@ -338,7 +345,7 @@ export const PortalOverview = ({
                 Agora cada métrica é uma PILL autocontida (padrão Badge ReUI): quebra
                 ENTRE pills, nunca dentro. Ícone + número + frase curta completa. */}
             <Stack direction="row" useFlexGap flexWrap="wrap" spacing={0.75} sx={{ mt: 0.5 }}>
-              {alerts.length > 0 && (
+              {alerts.length > 0 && todayCards.length === 0 && (
                 <Stack
                   direction="row" alignItems="center" spacing={0.5}
                   sx={{ px: 1, py: 0.4, borderRadius: '999px', whiteSpace: 'nowrap', bgcolor: 'rgba(239,68,68,.10)', border: '1px solid rgba(239,68,68,.25)', cursor: 'pointer', '&:hover': { bgcolor: 'rgba(239,68,68,.16)' } }}
@@ -350,7 +357,7 @@ export const PortalOverview = ({
                   </Typography>
                 </Stack>
               )}
-              {openQP.length > 0 && (
+              {openQP.length > 0 && todayCards.length === 0 && (
                 <Stack
                   direction="row" alignItems="center" spacing={0.5}
                   sx={{ px: 1, py: 0.4, borderRadius: '999px', whiteSpace: 'nowrap', bgcolor: 'rgba(245,158,11,.10)', border: '1px solid rgba(245,158,11,.25)', cursor: 'pointer', '&:hover': { bgcolor: 'rgba(245,158,11,.16)' } }}
@@ -386,14 +393,18 @@ export const PortalOverview = ({
         <Box component="section" aria-label="Para hoje">
           <Stack direction="row" alignItems="baseline" justifyContent="space-between" sx={{ mb: 1, px: 0.25 }}>
             <Typography component="h2" sx={{ fontFamily: 'Poppins, Inter, sans-serif', fontWeight: 700, fontSize: 17 }}>Para hoje</Typography>
-            <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{todayCards.length === 1 ? '1 paciente pede atenção agora' : `${todayCards.length} pacientes pedem atenção agora`}</Typography>
+            <Typography sx={{ fontSize: 12, color: 'text.secondary' }}>{`${todayCards.length} agora${restCount > 0 ? ` · ${restCount} depois` : ''}`}</Typography>
           </Stack>
-          <Box sx={{ display: 'grid', gap: 1.25, gridTemplateColumns: { xs: '1fr', md: `repeat(${todayCards.length}, minmax(0, 1fr))` } }}>
+          <Box sx={{ display: 'grid', gap: 1.25, gridTemplateColumns: { xs: '1fr', md: 'repeat(3, minmax(0, 1fr))' } }}>
             {todayCards.map((c) => {
-              const tone = TODAY_TONE[c.kind];
+              const tt = TODAY_TONE[c.kind];
+              const tone = { ...tt, color: t.palette.mode === 'dark' ? tt.dark : tt.light };
               return (
                 <Box
                   key={`${c.kind}-${c.patient.patient?.id}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${tone.label}: ${c.title}. ${c.reason}`}
                   {...a11yClick(() => { if (c.kind === 'consulta' && onEnterTele && c.patient.tele && isTeleLiveNow(c.patient.tele.dueDate)) onEnterTele(c.patient.tele, c.patient.patient?.fullName); else onOpenPatient(c.patient); })}
                   sx={{
                     ...focusRingSx, cursor: 'pointer', borderRadius: '16px', border: '1px solid', p: 1.5, minHeight: 76, display: 'flex', alignItems: 'center', gap: 1.5,
@@ -404,7 +415,7 @@ export const PortalOverview = ({
                 >
                   <Box aria-hidden sx={{ width: 44, height: 44, borderRadius: '13px', flex: 'none', display: 'grid', placeItems: 'center', bgcolor: `${tone.color}22`, color: tone.color }}>{tone.icon}</Box>
                   <Box sx={{ minWidth: 0, flex: 1 }}>
-                    <Typography sx={{ fontSize: 11, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: tone.color }}>{tone.label}</Typography>
+                    <Typography sx={{ fontSize: 12, fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', color: tone.color }}>{tone.label}</Typography>
                     <Typography sx={{ fontFamily: 'Poppins, Inter, sans-serif', fontWeight: 700, fontSize: 14.5, lineHeight: 1.2 }}>{c.title}</Typography>
                     <Typography sx={{ fontSize: 12.5, color: 'text.secondary', lineHeight: 1.35 }}>{c.reason}</Typography>
                   </Box>
@@ -417,7 +428,7 @@ export const PortalOverview = ({
       )}
 
       {/* 4 CARDS DE KPI (Estilo SaaS / Hospital Management com Soft Badges) */}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.75 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.75, order: 9 }}>
         {kpis.map((kpi) => (
           <AppCard
             kind="interactive"
@@ -507,11 +518,11 @@ export const PortalOverview = ({
                 <Stack direction="row" alignItems="center" spacing={1}>
                   <Stethoscope size={22} weight="duotone" color={COPPER.deep} />
                   <Typography component="h2" sx={{ fontWeight: 800, fontFamily: 'Poppins, sans-serif', fontSize: { xs: 16, sm: 17 }, color: 'text.primary' }}>
-                    Precisa de atenção
+                    {todayCards.length > 0 && queueFilter === 'all' ? 'Demais pendências' : 'Precisa de atenção'}
                   </Typography>
                   <Chip
                     size="small"
-                    label={`${totalActionCount} pendente${totalActionCount === 1 ? '' : 's'}`}
+                    label={`${filteredList.length} ${filteredList.length === 1 ? 'paciente' : 'pacientes'}`}
                     sx={{ height: 22, fontSize: 12, fontWeight: 800, bgcolor: 'rgba(15,118,110,0.12)', color: (t) => tealText(t.palette.mode), borderRadius: '8px' }}
                   />
                 </Stack>
@@ -527,7 +538,7 @@ export const PortalOverview = ({
                 <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
                   <Chip
                     clickable
-                    label={`Todos com ação (${totalActionCount})`}
+                    label={todayCards.length > 0 ? `Demais (${restCount})` : `Todos com ação (${totalActionCount})`}
                     onClick={() => setQueueFilter('all')}
                     sx={{
                       fontWeight: 700, fontSize: 12, borderRadius: '999px',

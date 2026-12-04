@@ -134,6 +134,22 @@ const Spark = ({ s, w = 76, h = 26 }: { s: Series; w?: number; h?: number }) => 
   );
 };
 
+/** Posição em relação à faixa do próprio laudo (texto junto da cor — nunca só cor). */
+const rangeSide = (c: { valueNumeric?: number | null; refLow?: number | null; refHigh?: number | null }): 'acima' | 'abaixo' | null => {
+  const v = c.valueNumeric;
+  if (v == null) return null;
+  if (c.refHigh != null && v > c.refHigh) return 'acima';
+  if (c.refLow != null && c.refLow > 0 && v < c.refLow) return 'abaixo';
+  return null;
+};
+/** "ref. 70–99" a partir do texto do laudo ou dos limites numéricos. */
+const refLabel = (c: { refText?: string | null; refLow?: number | null; refHigh?: number | null }): string => {
+  if (c.refText) return `ref. ${c.refText}`;
+  const lo = c.refLow != null && c.refLow > 0 ? fmtNum(c.refLow) : null;
+  const hi = c.refHigh != null ? fmtNum(c.refHigh) : null;
+  return lo && hi ? `ref. ${lo}–${hi}` : hi ? `ref. até ${hi}` : lo ? `ref. a partir de ${lo}` : '';
+};
+
 const Delta = ({ prev, last }: { prev: number | null | undefined; last: number | null | undefined }) => {
   if (prev == null || last == null || prev === last) return null;
   const up = last > prev;
@@ -383,7 +399,7 @@ export const ConsultaFicha = (p: Props) => {
       {/* RESUMO EM UMA LINHA (03/12/26) — visível em TODAS as abas: de quando é o último exame, quantos
           resultados estão fora da faixa agora e quantas perguntas esperam. Antes isso só existia no
           Resumo e sumia nas outras abas. Todo número vem com data ou rótulo; a cor nunca vai sozinha. */}
-      <Stack direction="row" useFlexGap flexWrap="wrap" sx={{ mt: 0.75, px: 0.75, columnGap: 1.5, rowGap: 0.25, alignItems: 'center' }} aria-label="Resumo do paciente">
+      <Stack direction="row" useFlexGap flexWrap="wrap" sx={{ mt: 0.5, px: 0.75, columnGap: 1.5, rowGap: 0, alignItems: 'center' }} aria-label="Resumo do paciente">
         {p.newSince ? (
           <Box component="span" sx={{ fontSize: 12, fontWeight: 800, px: 0.9, py: 0.25, borderRadius: '999px', bgcolor: alpha('#0f766e', dark ? 0.28 : 0.12), color: tealText(t.palette.mode) }}>
             Exame novo desde {p.newSince}
@@ -393,12 +409,12 @@ export const ConsultaFicha = (p: Props) => {
           {lastExam ? <>Último exame <Box component="strong" sx={{ color: 'text.primary', fontWeight: 700 }}>{lastExam.date}</Box> · {lastExam.ago}</> : 'Sem exame compartilhado'}
         </Typography>
         {p.canSeeHealth && !p.loading ? (
-          <ButtonBase onClick={() => p.onOpenTab('alterados')} sx={{ fontSize: 12.5, borderRadius: '6px', px: 0.5, minHeight: 28, color: current.length ? sem('warn') : 'text.secondary', fontWeight: current.length ? 700 : 500 }}>
+          <ButtonBase onClick={() => p.onOpenTab('alterados')} sx={{ display: 'inline-flex', fontSize: 12.5, borderRadius: '8px', px: 0.5, py: 0, minHeight: 44, color: current.length ? sem('warn') : 'text.secondary', fontWeight: current.length ? 700 : 500, textDecoration: 'underline', textDecorationColor: 'transparent', textUnderlineOffset: 3, ...(current.length ? { textDecorationColor: 'currentColor' } : {}) }}>
             {current.length === 0 ? 'nada fora da faixa agora' : `${current.length} fora da faixa agora`}
           </ButtonBase>
         ) : null}
         {openQn > 0 ? (
-          <ButtonBase onClick={() => p.onOpenTab('questions')} sx={{ fontSize: 12.5, borderRadius: '6px', px: 0.5, minHeight: 28, color: copperText(t.palette.mode), fontWeight: 700 }}>
+          <ButtonBase onClick={() => p.onOpenTab('questions')} sx={{ display: 'inline-flex', fontSize: 12.5, borderRadius: '8px', px: 0.5, py: 0, minHeight: 44, color: copperText(t.palette.mode), fontWeight: 700, textDecoration: 'underline', textUnderlineOffset: 3 }}>
             {openQn === 1 ? '1 pergunta aguardando' : `${openQn} perguntas aguardando`}
           </ButtonBase>
         ) : null}
@@ -503,7 +519,11 @@ export const ConsultaFicha = (p: Props) => {
             </>
           )}
           {!hasAttention && !hasImproved && (
-            <Typography sx={{ px: 2, pb: 1.5, fontSize: 13.5, color: 'text.secondary' }}>Nenhuma mudança relevante entre os dois últimos exames.</Typography>
+            <Typography sx={{ px: 2, pb: 1.5, fontSize: 13.5, color: 'text.secondary' }}>{loadingExtra ? 'Comparando os exames…'
+              : !pre ? 'Não foi possível comparar os exames agora. Os valores atuais estão logo abaixo.'
+              : (p.patient?.examsCount ?? 2) < 2 ? 'Primeiro exame compartilhado: ainda não há outro para comparar.'
+              : current.length > 0 ? `Sem variação relevante em relação ao exame anterior. ${current.length === 1 ? '1 valor segue' : `${current.length} valores seguem`} fora da faixa (abaixo).`
+              : 'Nenhuma mudança relevante entre os dois últimos exames.'}</Typography>
           )}
           {lastNote && (
             <ButtonBase onClick={() => p.onOpenTab('notes')} sx={{ display: 'flex', width: '100%', textAlign: 'left', alignItems: 'flex-start', gap: 1, px: 2, py: 1.5, borderTop: '1px solid', borderColor: 'divider', bgcolor: alpha(COPPER.main, dark ? 0.08 : 0.06) }}>
@@ -615,7 +635,7 @@ export const ConsultaFicha = (p: Props) => {
                           {stale && <Chip label="desatualizado" size="small" sx={{ height: 20, fontSize: 11, fontWeight: 700, borderRadius: '6px', color: sem('warn'), bgcolor: alpha(SEM.warn[t.palette.mode], 0.1) }} />}
                         </Stack>
                         <Typography noWrap sx={{ fontSize: 12, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
-                          {prior.length ? `antes ${prior.join(' · ')}` : c.refText ? `ref. ${c.refText}` : ''}{prior.length || c.refText ? ' · ' : ''}{ago(c.performedAt)}
+                          {prior.length ? `antes ${prior.join(' · ')} · ` : ''}{refLabel(c) ? `${refLabel(c)} · ` : ''}{ago(c.performedAt)}
                         </Typography>
                         {isCreat && egfr?.value != null && (
                           <Typography sx={{ fontSize: 12, fontWeight: 700, color: egfr.status === 'low' ? sem('warn') : 'text.secondary' }}>TFGe {egfr.value} mL/min/1,73m² · CKD-EPI 2021</Typography>
@@ -627,6 +647,11 @@ export const ConsultaFicha = (p: Props) => {
                           {c.valueNumeric != null ? fmtNum(c.valueNumeric) : c.valueText}
                           <Box component="span" sx={{ fontSize: 11.5, fontWeight: 600, color: 'text.secondary', ml: 0.4 }}>{c.unit}</Box>
                         </Typography>
+                        {rangeSide(c) && (
+                          <Typography sx={{ fontSize: 11.5, fontWeight: 700, color: sem('warn'), whiteSpace: 'nowrap', lineHeight: 1.25 }}>
+                            {rangeSide(c) === 'acima' ? '↑ acima da faixa' : '↓ abaixo da faixa'}
+                          </Typography>
+                        )}
                         <Delta prev={s && s.points.length >= 2 ? s.points[s.points.length - 2].v : null} last={c.valueNumeric ?? null} />
                       </Box>
                     </ButtonBase>
