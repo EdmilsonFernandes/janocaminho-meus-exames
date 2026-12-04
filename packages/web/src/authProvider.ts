@@ -1,4 +1,6 @@
 import { API_URL } from './config';
+import { getCurrentUserId, recordHealthAccountBoundary } from './services/healthConnect';
+import { clearOfflineApiCache } from './utils/fetch-cache';
 
 interface User {
   id: string;
@@ -25,6 +27,9 @@ export const authProvider = {
     // MFA: senha OK mas 2FA ativo → sinaliza pra UI mostrar o desafio (não grava token)
     if (data.mfaRequired) throw { mfaRequired: true, challengeToken: data.challengeToken, account: data.account };
     const { token, patientId, user } = data;
+    const prevUid = getCurrentUserId();
+    if (prevUid && user?.id && prevUid !== String(user.id)) clearOfflineApiCache();
+    recordHealthAccountBoundary({ prevUserId: prevUid, nextUserId: user?.id ? String(user.id) : null });
     localStorage.setItem('token', token);
     localStorage.setItem('photoToken', token); // token ESTÁVEL p/ cache de fotos (?t= não rotaciona c/ a sessão)
     // Zera perfil de outra conta (evita vazar paciente de sessão anterior) e fixa o do usuário logado
@@ -35,6 +40,9 @@ export const authProvider = {
   },
 
   async logout() {
+    const prevUid = getCurrentUserId();
+    recordHealthAccountBoundary({ prevUserId: prevUid, nextUserId: null });
+    clearOfflineApiCache();
     localStorage.removeItem('token');
     localStorage.removeItem('photoToken'); // não deixa JWT expirado fazer sombra no próximo login (fotos 401)
     localStorage.removeItem('doctorPhotoToken');

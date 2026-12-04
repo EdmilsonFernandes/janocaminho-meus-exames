@@ -24,6 +24,7 @@ import { notifyNewExamShares } from './share-notify';
 import { ageBandAt, applyPediatricRange, type AgeBand } from '../analysis/pediatric-ranges';
 import { markCollectedFromExtractedExam } from '../utils/collectionChecklist';
 import { notifyExamCrossInsight } from '../analysis/cross-insights';
+import { isUnattestedNameMismatch } from '../utils/examIdentity';
 
 interface ItemRow {
   panel: string | null;
@@ -432,13 +433,14 @@ async function runExtractionOnce(examId: string): Promise<void> {
     if (patient?.ownerId) {
       const userExamCount = await prisma.exam.count({ where: { patient: { ownerId: patient.ownerId }, status: 'EXTRACTED' } });
       const cpfMismatch = raw?.identityMatch?.method === 'cpf' && raw?.identityMatch?.cpfMatch === false;
-      if (firstExamBonusPreconditions({ examCount: userExamCount, cpfMismatch })) {
+      const nameMismatch = isUnattestedNameMismatch(raw);
+      if (firstExamBonusPreconditions({ examCount: userExamCount, cpfMismatch, nameMismatch })) {
         const bonus = (await import('../utils/settings')).getSettings().grants?.freeSignup ?? 45;
         const claimed = await grantFirstExamBonus(patient.ownerId, bonus);
         if (claimed) console.log(`[extraction] BÔNUS de ${bonus} créditos concedido ao user ${patient.ownerId} (1º exame extraído)`);
         else console.log(`[extraction] BÔNUS já concedido antes p/ user ${patient.ownerId} (anti re-farm) — ignorado`);
-      } else if (cpfMismatch) {
-        console.log(`[extraction] BÔNUS BLOQUEADO p/ user ${patient.ownerId}: CPF do exame diverge do perfil (anti-farm)`);
+      } else if (cpfMismatch || nameMismatch) {
+        console.log(`[extraction] BÔNUS BLOQUEADO p/ user ${patient.ownerId}: ${cpfMismatch ? 'CPF' : 'nome'} do exame diverge do perfil (anti-farm)`);
       }
     }
 
@@ -800,13 +802,18 @@ function normNameTokens(s: string): Set<string> {
   );
 }
 
-/** Compara nome do documento vs nome do perfil (Jaccard de tokens). mismatch se score < 0.34. */
-function computeNameMatch(docName: string, profileName: string) {
+/** Compara nome do documento vs nome do perfil (Jaccard de tokens). mismatch se score < 0.34,
+ *  exceto quando todos os tokens do nome menor estão contidos no maior (ex.: perfil "Edmilson" vs
+ *  laudo "EDMILSON FERNANDES DOS SANTOS"). */
+export function computeNameMatch(docName: string, profileName: string) {
   const a = normNameTokens(docName), b = normNameTokens(profileName);
-  const inter = [...a].filter((x) => b.has(x)).length;
+  const interTokens = [...a].filter((x) => b.has(x));
+  const inter = interTokens.length;
   const uni = new Set([...a, ...b]).size || 1;
   const score = Math.round((inter / uni) * 100) / 100;
-  return { score, docName, profileName, mismatch: score < 0.34 };
+  const minSize = Math.min(a.size, b.size);
+  const subsetMatch = minSize > 0 && inter === minSize && interTokens.some((t) => t.length >= 4);
+  return { score, docName, profileName, mismatch: !subsetMatch && score < 0.34 };
 }
 
 export function computeIdentityMatch(raw: any, patient: { cpfHash?: string | null; cpfLast4?: string | null; cpfEncrypted?: string | null; cpfIv?: string | null }) {
@@ -838,8 +845,8 @@ export function computeIdentityMatch(raw: any, patient: { cpfHash?: string | nul
 
 /** Pré-condições p/ o bônus de 1º exame (decisão pura, testável). A atomicidade "1x só por usuário"
  *  é garantida no DB pela flag firstExamBonusGranted (grantFirstExamBonus). */
-export function firstExamBonusPreconditions(opts: { examCount: number; cpfMismatch: boolean }): boolean {
-  return opts.examCount >= 1 && !opts.cpfMismatch;
+export function firstExamBonusPreconditions(opts: { examCount: number; cpfMismatch: boolean; nameMismatch?: boolean }): boolean {
+  return opts.examCount >= 1 && !opts.cpfMismatch && !opts.nameMismatch;
 }
 
 /** Grant ATÔMICO do bônus de 1º exame — updateMany condicional no flag firstExamBonusGranted:

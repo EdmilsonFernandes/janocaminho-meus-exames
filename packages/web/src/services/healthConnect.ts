@@ -11,6 +11,140 @@ import { normalizeDays, type ActivityDay } from '../utils/activityStats';
 
 const EVENT = 'dx:health';
 const TIMEOUT_MS = 20000;
+/** Dono atual do vínculo Health Connect neste aparelho (Android concede permissão por APP, não por conta). */
+export const HC_OWNER_KEY = 'dx-hc-owner-user-id';
+export const HC_SWITCHED_KEY = 'dx-hc-account-switched';
+export const HC_BACKFILL_PREFIX = 'dx-hc-backfill-v1:';
+
+export type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+const safeStorage = (): StorageLike | null => {
+  try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; }
+};
+
+/** ID da conta logada (lê localStorage.user.id com fallback no claim userId do JWT). */
+export function getCurrentUserId(storage: StorageLike | null = safeStorage()): string | null {
+  if (!storage) return null;
+  try {
+    const rawUser = storage.getItem('user');
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser) as { id?: unknown };
+      if (parsed?.id) return String(parsed.id);
+    }
+  } catch { /* fallback no JWT */ }
+  try {
+    const tok = storage.getItem('token') ?? '';
+    const part = tok.split('.')[1];
+    if (part) {
+      const claims = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/'))) as { userId?: unknown };
+      if (claims?.userId) return String(claims.userId);
+    }
+  } catch { /* sem JWT legível */ }
+  return null;
+}
+
+/** Vincula explicitamente o Health Connect deste aparelho à conta atualmente logada. */
+export function bindHealthConnectToCurrentUser(storage: StorageLike | null = safeStorage()): string | null {
+  const uid = getCurrentUserId(storage);
+  if (!storage || !uid) return null;
+  try {
+    storage.setItem(HC_OWNER_KEY, uid);
+    storage.removeItem(HC_SWITCHED_KEY);
+  } catch { /* storage off */ }
+  return uid;
+}
+
+/**
+ * Chamado no logout, login em outra conta ou criação de conta nova.
+ * Garante que uma 2ª conta no mesmo celular NUNCA herde nem sincronize as atividades do
+ * Health Connect pertencentes ao dono anterior do aparelho.
+ */
+export function recordHealthAccountBoundary(
+  opts: { prevUserId?: string | null; nextUserId?: string | null; isNewAccount?: boolean } = {},
+  storage: StorageLike | null = safeStorage(),
+  nativeGranted: boolean = hasHealthPermissions() || hasBodyPermissions(),
+): void {
+  if (!storage) return;
+  try {
+    const prevUid = opts.prevUserId ?? getCurrentUserId(storage);
+    let owner = storage.getItem(HC_OWNER_KEY);
+    // Se já havia permissão nativa no aparelho sem dono registrado, sela no dono anterior
+    // (ou marcador genérico) para impedir vazamento para a próxima conta.
+    if (!owner && nativeGranted) {
+      if (opts.isNewAccount && (!prevUid || prevUid === opts.nextUserId)) {
+        owner = '__previous_device_owner__';
+        storage.setItem(HC_OWNER_KEY, owner);
+      } else if (prevUid && prevUid !== opts.nextUserId) {
+        owner = prevUid;
+        storage.setItem(HC_OWNER_KEY, owner);
+      } else if (!opts.nextUserId) {
+        owner = prevUid || '__previous_device_owner__';
+        storage.setItem(HC_OWNER_KEY, owner);
+      }
+    }
+    if (opts.isNewAccount) {
+      storage.setItem(HC_SWITCHED_KEY, '1');
+      if (owner === opts.nextUserId) storage.setItem(HC_OWNER_KEY, '__previous_device_owner__');
+    } else if (opts.nextUserId && owner && owner !== opts.nextUserId) {
+      storage.setItem(HC_SWITCHED_KEY, '1');
+    } else if (!opts.nextUserId) {
+      storage.setItem(HC_SWITCHED_KEY, '1');
+    }
+  } catch { /* storage off */ }
+}
+
+/**
+ * true SOMENTE quando o Android concedeu permissão E a conta atual é a dona do vínculo neste aparelho.
+ * Evita que conta B logada no celular da conta A leia e sincronize as atividades da conta A.
+ */
+export function isHealthConnectLinkedForCurrentUser(
+  storage: StorageLike | null = safeStorage(),
+  nativeGranted: boolean = hasHealthPermissions(),
+): boolean {
+  if (!nativeGranted) return false;
+  const uid = getCurrentUserId(storage);
+  if (!uid || !storage) return false;
+  try {
+    const owner = storage.getItem(HC_OWNER_KEY);
+    if (owner) return owner === uid;
+    if (storage.getItem(HC_SWITCHED_KEY) === '1') return false;
+    // Migração suave: usuário antigo que já tinha conectado e nunca trocou de conta neste aparelho.
+    storage.setItem(HC_OWNER_KEY, uid);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** true quando o Health Connect tem permissão no aparelho, mas está vinculado a OUTRA conta. */
+export function isHealthConnectOwnedByOtherAccount(
+  storage: StorageLike | null = safeStorage(),
+  nativeGranted: boolean = hasHealthPermissions(),
+): boolean {
+  if (!nativeGranted) return false;
+  const uid = getCurrentUserId(storage);
+  if (!uid || !storage) return false;
+  try {
+    const owner = storage.getItem(HC_OWNER_KEY);
+    if (owner && owner !== uid) return true;
+    return !owner && storage.getItem(HC_SWITCHED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Chave de backfill de 90 dias escopada por conta (nunca global no aparelho). */
+export function backfillFlagKey(storage: StorageLike | null = safeStorage()): string {
+  const uid = getCurrentUserId(storage);
+  return uid ? `${HC_BACKFILL_PREFIX}${uid}` : 'dx-hc-backfill-v1';
+}
+
+export function isBodyCompositionLinkedForCurrentUser(
+  storage: StorageLike | null = safeStorage(),
+  nativeGranted: boolean = hasBodyPermissions(),
+): boolean {
+  return isHealthConnectLinkedForCurrentUser(storage, nativeGranted);
+}
 
 declare global {
   interface Window {
@@ -79,7 +213,10 @@ export const requestHealthPermissions = (): Promise<PermissionOutcome> => {
   const requestId = `perm-${Date.now()}`;
   return waitFor<PermissionOutcome>('permissions', requestId, () => window.DxHealth!.requestPermissions(requestId), (e) => {
     const granted = !!e.detail?.granted;
-    if (granted) return { granted };
+    if (granted) {
+      bindHealthConnectToCurrentUser();
+      return { granted };
+    }
     const code = (e.detail as any)?.code ?? (e.detail as any)?.openedSettings ? 'settings_opened' : 'denied';
     return { granted: false, code: code as PermissionOutcome['code'] };
   });
@@ -88,10 +225,10 @@ export const requestHealthPermissions = (): Promise<PermissionOutcome> => {
 /**
  * Agregado diário dos últimos `days` dias (mais recente primeiro). `offsetDays` desloca
  * a janela p/ o passado (backfill). Retorna null quando indisponível (web/desktop, HC
- * ausente) ou em erro — o widget decide o que mostrar; o serviço nunca joga.
+ * ausente), quando outra conta é dona do vínculo ou em erro.
  */
 export const fetchActivityDays = async (days = 30, offsetDays = 0): Promise<ActivityDay[] | null> => {
-  if (!hasHealthPermissions()) return null;
+  if (!isHealthConnectLinkedForCurrentUser()) return null;
   const requestId = `agg-${Date.now()}-${offsetDays}`;
   return waitFor<ActivityDay[] | null>('aggregates', requestId, () => window.DxHealth!.aggregates(requestId, days, offsetDays), (e) =>
     Array.isArray(e.detail?.days) ? normalizeDays(e.detail.days as Array<Partial<ActivityDay>>) : null,
@@ -166,15 +303,18 @@ export const requestBodyPermissions = (): Promise<PermissionOutcome> => {
   if (!bodyCompositionSupported()) return Promise.resolve({ granted: false, code: 'unavailable' });
   const requestId = `bperm-${Date.now()}`;
   return waitFor<PermissionOutcome>('permissions', requestId, () => window.DxHealth!.requestBodyPermissions!(requestId), (e) => {
-    if (e.detail?.granted) return { granted: true };
+    if (e.detail?.granted) {
+      bindHealthConnectToCurrentUser();
+      return { granted: true };
+    }
     const detail = e.detail as { code?: PermissionOutcome['code']; openedSettings?: boolean };
     return { granted: false, code: detail?.code ?? (detail?.openedSettings ? 'settings_opened' : 'denied') };
   });
 };
 
-/** Avaliações dos últimos `days` dias; null = indisponível, sem permissão ou erro. */
+/** Avaliações dos últimos `days` dias; null = indisponível, sem permissão, outra conta ou erro. */
 export const fetchBodyReadings = (days = 730): Promise<HealthBodyReading[] | null> => {
-  if (!hasBodyPermissions()) return Promise.resolve(null);
+  if (!isBodyCompositionLinkedForCurrentUser()) return Promise.resolve(null);
   const requestId = `body-${Date.now()}`;
   return waitFor<HealthBodyReading[] | null>('bodycomp', requestId, () => window.DxHealth!.bodyComposition!(requestId, days), (e) =>
     Array.isArray(e.detail?.readings) ? (e.detail.readings as HealthBodyReading[]) : null,
@@ -194,7 +334,7 @@ export interface HealthBodyStats {
 
 /** Igual a fetchBodyReadings, mas com as contagens, para a tela explicar o que aconteceu. */
 export const fetchBodyReadingsDetailed = (days = 730): Promise<{ readings: HealthBodyReading[]; stats: HealthBodyStats | null } | null> => {
-  if (!hasBodyPermissions()) return Promise.resolve(null);
+  if (!isBodyCompositionLinkedForCurrentUser()) return Promise.resolve(null);
   const requestId = `body-${Date.now()}`;
   return waitFor<{ readings: HealthBodyReading[]; stats: HealthBodyStats | null } | null>('bodycomp', requestId, () => window.DxHealth!.bodyComposition!(requestId, days), (e) =>
     Array.isArray(e.detail?.readings)

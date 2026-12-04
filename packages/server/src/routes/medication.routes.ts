@@ -16,7 +16,7 @@ import {
 } from '../utils/faers';
 import { logPaywallHit } from '../utils/paywall';
 import { medExamSnapshot, medExamPromptLines } from '../analysis/medications-context';
-import { isCpfMismatch } from '../utils/examIdentity';
+import { isExcludedByIdentity } from '../utils/examIdentity';
 
 /**
  * Remédios do paciente + checagem de interações A–X.
@@ -399,7 +399,7 @@ router.post('/check/full', async (req: AuthedRequest, res, next) => {
       ]);
       const snapshot = medExamSnapshot(
         rows
-          .filter((r) => !isCpfMismatch((r.exam as any).rawExtraction)) // laudo de outra pessoa não entra
+          .filter((r) => !isExcludedByIdentity((r.exam as any).rawExtraction)) // laudo de outra pessoa não entra
           .map((r) => ({ name: r.name, nameCanonical: r.nameCanonical, valueText: r.valueText, unit: r.unit, isAbnormal: r.isAbnormal, date: r.exam.performedAt ?? r.exam.createdAt })),
       );
       const markers = snapshot.altered;

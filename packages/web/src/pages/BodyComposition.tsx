@@ -22,7 +22,8 @@ import { cn } from 'cn';
 import { API_URL, token } from '../config';
 import { useSelectedPatient } from '../patient-context';
 import {
-  bodyCompositionSupported, fetchBodyReadingsDetailed, hasBodyPermissions, permissionOutcomeMessage, requestBodyPermissions, syncBodyReadings,
+  bindHealthConnectToCurrentUser, bodyCompositionSupported, fetchBodyReadingsDetailed, hasBodyPermissions,
+  isBodyCompositionLinkedForCurrentUser, permissionOutcomeMessage, requestBodyPermissions, syncBodyReadings,
 } from '../services/healthConnect';
 import { PageContainer } from '../components/layout/PageContainer';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -356,7 +357,7 @@ export const BodyCompositionPage = () => {
       autoSyncing.current = true;
       lastAutoSync.current = Date.now();
       try {
-        if (!hasBodyPermissions()) return;
+        if (!isBodyCompositionLinkedForCurrentUser()) return;
         const read = await fetchBodyReadingsDetailed(730);
         if (!read?.readings.length) return;
         const result = await syncBodyReadings(read.readings, pid);
@@ -513,6 +514,7 @@ export const BodyCompositionPage = () => {
         const outcome = await requestBodyPermissions();
         if (!outcome.granted) { notify(permissionOutcomeMessage(outcome.code), { type: 'info', autoHideDuration: 9000 }); return; }
       }
+      bindHealthConnectToCurrentUser();
       const read = await fetchBodyReadingsDetailed(730);
       if (!read) { notify('Não consegui ler o Health Connect agora. Tente de novo.', { type: 'error' }); return; }
       const { readings, stats } = read;

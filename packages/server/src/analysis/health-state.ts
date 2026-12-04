@@ -447,11 +447,11 @@ export function computeMarkerState(rows: ItemRow[]): MarkerState[] {
  *  "8 alterados" enquanto /alterados (já filtrado) dizia "tudo dentro da faixa" (auditoria
  *  premium 2026-08). Filtro em código, não em query Prisma (NOT(NULL)=NULL exclui tudo). */
 async function loadPatientRows(patientId: string): Promise<ItemRow[]> {
-  const { isCpfMismatch } = await import('../utils/examIdentity');
+  const { isExcludedByIdentity } = await import('../utils/examIdentity');
   const rows = (await prisma.examItem.findMany({
     where: { exam: { patientId, status: 'EXTRACTED' } },
     include: { exam: { select: { performedAt: true, rawExtraction: true } } },
-  })).filter((r) => !isCpfMismatch((r.exam as any).rawExtraction));
+  })).filter((r) => !isExcludedByIdentity((r.exam as any).rawExtraction));
   return rows.map((r) => ({
     name: r.name,
     nameCanonical: r.nameCanonical,

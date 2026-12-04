@@ -12,7 +12,7 @@ import { ageBandAt, applyPediatricRange } from '../analysis/pediatric-ranges';
 import { collapseAdjacentNearDupes } from '../analysis/dedup';
 import { medianRefRange } from '../utils/range';
 import { reconcileScaleFlag } from '../utils/normalize';
-import { isCpfMismatch } from '../utils/examIdentity';
+import { isExcludedByIdentity } from '../utils/examIdentity';
 import { verifyToken } from '../auth/jwt';
 import { invalidateHealthSummary } from '../analysis/hs-cache';
 
@@ -121,7 +121,7 @@ router.get('/timeseries', async (req: AuthedRequest, res, next) => {
       where,
       include: { exam: { select: { id: true, performedAt: true, title: true, createdAt: true, rawExtraction: true } } },
       orderBy: { exam: { performedAt: 'asc' } },
-    })).filter((r) => !isCpfMismatch((r.exam as any).rawExtraction));
+    })).filter((r) => !isExcludedByIdentity((r.exam as any).rawExtraction));
     // DEDUP por dia: 2 exames no mesmo dia com o mesmo analito (reenvio de arquivo, ou
     // hemograma + painel amplo sobreposto) viram 1 ponto só — keep o do exame cujo
     // upload/extração é mais recente (createdAt maior). Sem isto a curva mostra duplicados.
@@ -186,7 +186,7 @@ router.get('/distinct-names', async (req: AuthedRequest, res, next) => {
     const rows = (await prisma.examItem.findMany({
       where: { valueNumeric: { not: null }, exam: { patientId: pidFilter } },
       include: { exam: { select: { performedAt: true, createdAt: true, rawExtraction: true } } },
-    })).filter((r) => !isCpfMismatch((r.exam as any).rawExtraction));
+    })).filter((r) => !isExcludedByIdentity((r.exam as any).rawExtraction));
     // Agrupa por analito e aplica o MESMO dedup do timeseries → count == nº de pontos do gráfico.
     type P = { performedAt: Date | null; createdAt: Date; valueNumeric: number };
     const byName = new Map<string, P[]>();
@@ -246,7 +246,7 @@ async function loadFoodMatches(userId: string, requested: unknown) {
   const rows = (await prisma.examItem.findMany({
     where: { valueNumeric: { not: null }, exam: { patientId: pid, status: 'EXTRACTED' } },
     select: { nameCanonical: true, valueNumeric: true, unit: true, refLow: true, refHigh: true, flag: true, exam: { select: { performedAt: true, createdAt: true, rawExtraction: true } } },
-  })).filter((r) => !isCpfMismatch((r.exam as any).rawExtraction));
+  })).filter((r) => !isExcludedByIdentity((r.exam as any).rawExtraction));
   const latest = new Map<string, { nameCanonical: string; value: number | null; unit: string | null; refLow: number | null; refHigh: number | null; flag: string; date: Date }>();
   const history = new Map<string, Array<{ value: number; date: Date }>>();
   for (const r of rows) {
@@ -333,7 +333,7 @@ router.get('/evolution', async (req: AuthedRequest, res, next) => {
       where: { valueNumeric: { not: null }, exam: { patientId: scope, status: 'EXTRACTED' } },
       include: { exam: { select: { id: true, performedAt: true, createdAt: true, title: true, rawExtraction: true } } },
       orderBy: { exam: { performedAt: 'asc' } },
-    })).filter((r) => !isCpfMismatch((r.exam as any).rawExtraction));
+    })).filter((r) => !isExcludedByIdentity((r.exam as any).rawExtraction));
     // Exame mais recente do paciente com valores (max performedAt; createdAt desempata/faz
     // fallback quando performedAt é null) — referência do badge "Novo" do front: item cujo
     // último ponto vem deste exame = valor do último processamento (pedido do dono 10/2026:
@@ -430,14 +430,14 @@ router.get('/flag-summary', async (req: AuthedRequest, res, next) => {
     const patientId = req.query.patientId ? String(req.query.patientId) : undefined;
     const scope = patientId && pids.includes(patientId) ? patientId : { in: pids };
     // groupBy não permite filtrar JSON (identityMatch) — busca + agrupa em código,
-    // excluindo exames com CPF divergente do perfil (isCpfMismatch).
+    // excluindo exames com CPF divergente do perfil (isExcludedByIdentity).
     const rows = await prisma.examItem.findMany({
       where: { exam: { patientId: scope, status: 'EXTRACTED' } },
       select: { flag: true, exam: { select: { rawExtraction: true } } },
     });
     const c: Record<string, number> = {};
     for (const r of rows) {
-      if (isCpfMismatch((r.exam as any).rawExtraction)) continue;
+      if (isExcludedByIdentity((r.exam as any).rawExtraction)) continue;
       c[r.flag] = (c[r.flag] ?? 0) + 1;
     }
     res.json({
@@ -467,7 +467,7 @@ router.get('/abnormal', async (req: AuthedRequest, res, next) => {
       orderBy: { exam: { performedAt: 'desc' } },
       include: { exam: { select: { id: true, title: true, performedAt: true, sourceLab: true, requestingDoctor: true, rawExtraction: true } } },
       take: 300,
-    })).filter((r) => !isCpfMismatch((r.exam as any).rawExtraction));
+    })).filter((r) => !isExcludedByIdentity((r.exam as any).rawExtraction));
     const items = rows.map((i) => ({ id: i.id, examId: i.exam.id, name: i.name, nameCanonical: i.nameCanonical, valueText: i.valueText, valueNumeric: i.valueNumeric, unit: i.unit, flag: i.flag, refText: i.refText, refLow: i.refLow, refHigh: i.refHigh, examTitle: i.exam.title, performedAt: i.exam.performedAt, requestingDoctor: i.exam.requestingDoctor || (i.exam.rawExtraction as any)?.requestingDoctor || null }));
 
     // ── ESTADO ATUAL POR ANALITO (dono 09/11: "TSH alterado há 3 meses não pode
@@ -486,7 +486,7 @@ router.get('/abnormal', async (req: AuthedRequest, res, next) => {
     // vir repetido em cada item).
     const mismatchExamIds = new Set(
       (await prisma.exam.findMany({ where: { patientId: scope, status: 'EXTRACTED' }, select: { id: true, rawExtraction: true } }))
-        .filter((e) => isCpfMismatch(e.rawExtraction as any))
+        .filter((e) => isExcludedByIdentity(e.rawExtraction as any))
         .map((e) => e.id),
     );
     const byCanonical = new Map<string, Row[]>();

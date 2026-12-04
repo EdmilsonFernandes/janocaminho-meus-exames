@@ -42,11 +42,17 @@ export const TimelinePage = () => {
     setLoading(true);
     const h = { Authorization: `Bearer ${token()}` };
     Promise.all([
-      // Exames com CPF divergente do perfil NÃO entram na narrativa (documento de terceiro —
-      // segue visível na lista de exames com aviso, mas não é a "jornada de saúde" do titular).
+      // Exames divergentes (CPF divergente OU nome divergente não atestado) NÃO entram na narrativa
+      // (documento de terceiro — segue visível na lista de exames com aviso, nunca na jornada do titular).
       fetch(`${API_URL}/exams?_start=0&_end=100&patientId=${pid}`, { headers: h })
         .then((r) => r.json())
-        .then((rows: any[]) => (Array.isArray(rows) ? rows.filter((e) => !(e?.rawExtraction?.identityMatch?.method === 'cpf' && e?.rawExtraction?.identityMatch?.cpfMatch === false)) : []))
+        .then((rows: any[]) => (Array.isArray(rows) ? rows.filter((e) => {
+          const raw = e?.rawExtraction;
+          const cpfBad = raw?.identityMatch?.method === 'cpf' && raw?.identityMatch?.cpfMatch === false;
+          const cpfOk = raw?.identityMatch?.method === 'cpf' && raw?.identityMatch?.cpfMatch === true;
+          const nameBad = !cpfOk && raw?.nameMatch?.mismatch === true && !raw?.nameAttested;
+          return !cpfBad && !nameBad;
+        }) : []))
         .catch(() => []),
       fetch(`${API_URL}/items/abnormal?patientId=${pid}`, { headers: h }).then((r) => r.json()).catch(() => ({ items: [] })),
       // JORNADA COMPLETA (auditoria item 17): medições e vacinas entram na linha do tempo.

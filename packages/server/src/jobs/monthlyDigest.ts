@@ -20,7 +20,7 @@ import { sendPushToUser } from '../utils/push';
 import { sendEmail } from '../utils/mailer';
 import { emailTemplate } from '../utils/emailTemplate';
 import { makeUnsubToken } from '../utils/unsubscribeToken';
-import { isCpfMismatch } from '../utils/examIdentity';
+import { isExcludedByIdentity } from '../utils/examIdentity';
 import { monthKeyOf, monthWindow, monthLong, wallParts, zonedDayStart, dayKeyOf } from '../analysis/story';
 
 export const DIGEST_TYPE = 'monthly_digest';
@@ -143,7 +143,7 @@ export async function collectFacts(userId: string, w: { key: string; from: Date;
     prisma.dailyLog.count({ where: { patientId: { in: pids }, date: { gte: new Date(`${fromKey}T00:00:00.000Z`), lt: new Date(`${toKey}T00:00:00.000Z`) } } }),
   ]);
   return {
-    examsSent: exams.filter((e) => !isCpfMismatch(e.rawExtraction)).length,
+    examsSent: exams.filter((e) => !isExcludedByIdentity(e.rawExtraction)).length,
     measurements,
     remindersDone,
     consults,

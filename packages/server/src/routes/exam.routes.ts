@@ -706,6 +706,7 @@ router.post('/:id/attest', async (req: AuthedRequest, res, next) => {
       where: { id: exam.id },
       data: { rawExtraction: { ...raw, nameAttested: true, nameAttestedAt: new Date().toISOString() } },
     });
+    invalidateHealthSummary(exam.patientId);
     res.json({ ok: true });
   } catch (e) {
     next(e);

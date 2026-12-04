@@ -20,12 +20,12 @@ describe('auth + requireAuth', () => {
 
   it('register cria user INATIVO + pede verificação; verify-email ativa e loga', async () => {
     sendEmail.mockClear();
-    const r = await api().post('/api/auth/register').send({ name: 'Fulana da Silva', cpf: testCpf(), email: 'fulana@exemplo.com', password: 'senha123' });
+    const r = await api().post('/api/auth/register').send({ name: 'Fulana da Silva', cpf: testCpf(), email: 'fulana@exemplo.com', password: 'Senha@123' });
     expect(r.status).toBe(201);
     expect(r.body.needsVerification).toBe(true);
     expect(r.body.token).toBeFalsy(); // sem token — conta inativa até validar e-mail
     // login bloqueado (e-mail não verificado)
-    const blocked = await api().post('/api/auth/login').send({ email: 'fulana@exemplo.com', password: 'senha123' });
+    const blocked = await api().post('/api/auth/login').send({ email: 'fulana@exemplo.com', password: 'Senha@123' });
     expect(blocked.status).toBe(403);
     // extrai o código do e-mail de verificação (último sendEmail mockado)
     const code = lastMailHtml().match(/\b(\d{6})\b/)![1];
@@ -34,7 +34,7 @@ describe('auth + requireAuth', () => {
     expect(v.body.token).toBeTruthy();
     expect(v.body.user.email).toBe('fulana@exemplo.com');
     // agora login funciona
-    const login = await api().post('/api/auth/login').send({ email: 'fulana@exemplo.com', password: 'senha123' });
+    const login = await api().post('/api/auth/login').send({ email: 'fulana@exemplo.com', password: 'Senha@123' });
     expect(login.status).toBe(200);
     // créditos (grant parametrizado = 60 por default) + paciente titular + e-mail verificado
     const dbUser = await prisma.user.findUnique({ where: { email: 'fulana@exemplo.com' } });
@@ -44,28 +44,30 @@ describe('auth + requireAuth', () => {
     expect(titular?.relationship).toBe('Titular');
   });
 
-  it('register rejeita senha curta (400) e e-mail duplicado (409)', async () => {
-    const shortPwd = await api().post('/api/auth/register')
-      .send({ name: 'X', cpf: testCpf(), email: 'a@b.com', password: '123' });
-    expect(shortPwd.status).toBe(400);
+  it('register rejeita senha fraca (400) e e-mail duplicado (409)', async () => {
+    for (const weak of ['123', 'senha123', 'SENHA123', 'Senha123', 'Senha@1']) {
+      const r = await api().post('/api/auth/register')
+        .send({ name: 'Teste Fraca', cpf: testCpf(), email: `weak-${weak.length}@b.com`, password: weak });
+      expect(r.status, weak).toBe(400);
+    }
 
     await createUser({ email: 'dup@exemplo.com' });
     const dup = await api().post('/api/auth/register')
-      .send({ name: 'Dup User', cpf: testCpf(), email: 'dup@exemplo.com', password: 'senha123' });
+      .send({ name: 'Dup User', cpf: testCpf(), email: 'dup@exemplo.com', password: 'Senha@123' });
     expect(dup.status).toBe(409);
   });
 
   it('register rejeita CPF invalido e CPF duplicado', async () => {
     const invalid = await api().post('/api/auth/register')
-      .send({ name: 'CPF Ruim', cpf: '000.000.000-00', email: 'ruim@exemplo.com', password: 'senha123' });
+      .send({ name: 'CPF Ruim', cpf: '000.000.000-00', email: 'ruim@exemplo.com', password: 'Senha@123' });
     expect(invalid.status).toBe(400);
 
     const cpf = testCpf();
     const first = await api().post('/api/auth/register')
-      .send({ name: 'Primeiro CPF', cpf, email: 'cpf1@exemplo.com', password: 'senha123' });
+      .send({ name: 'Primeiro CPF', cpf, email: 'cpf1@exemplo.com', password: 'Senha@123' });
     expect(first.status).toBe(201);
     const second = await api().post('/api/auth/register')
-      .send({ name: 'Segundo CPF', cpf, email: 'cpf2@exemplo.com', password: 'senha123' });
+      .send({ name: 'Segundo CPF', cpf, email: 'cpf2@exemplo.com', password: 'Senha@123' });
     expect(second.status).toBe(409);
     expect(second.body.error).toMatch(/CPF/);
   });

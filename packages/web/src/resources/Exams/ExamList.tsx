@@ -689,7 +689,8 @@ const ExamCards = () => {
   // lista com seu aviso, mas "seu último exame" precisa ser SEU (auditoria premium 2026-08).
   const isDefaultView = !filtering;
   const cpfMismatch = (r: any) => r?.rawExtraction?.identityMatch?.method === 'cpf' && r?.rawExtraction?.identityMatch?.cpfMatch === false;
-  const lastExam = extracted.find((r: any) => !cpfMismatch(r)) ?? null;
+  const nameMismatchUnattested = (r: any) => !(r?.rawExtraction?.identityMatch?.method === 'cpf' && r?.rawExtraction?.identityMatch?.cpfMatch === true) && r?.rawExtraction?.nameMatch?.mismatch === true && !r?.rawExtraction?.nameAttested;
+  const lastExam = extracted.find((r: any) => !cpfMismatch(r) && !nameMismatchUnattested(r)) ?? null;
 
   // Contagem por categoria (do conjunto COMPLETO de extraídos — não muda com o filtro).
   const catCounts: Record<string, number> = {};

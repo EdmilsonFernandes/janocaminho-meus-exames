@@ -17,7 +17,7 @@ import { buildCurrentHealthSummary } from '../analysis/health-state';
 // (delete de exame, extração, edição de item) — antes o painel mostrava dado morto por 5 min.
 import { getCachedHealthSummary } from '../analysis/hs-cache';
 import { encryptedCpfData, maskStoredCpf } from '../utils/cpf';
-import { isCpfMismatch } from '../utils/examIdentity';
+import { isExcludedByIdentity } from '../utils/examIdentity';
 import { sendEmail } from '../utils/mailer';
 
 /** Avisa o admin de cada dependente cadastrado — caso Napoleão 13/10: a esposa (Claiza)
@@ -241,7 +241,7 @@ router.get('/:id/dashboard-summary', async (req: AuthedRequest, res, next) => {
     ]);
     const c: Record<string, number> = {};
     for (const r of flagRows) {
-      if (isCpfMismatch((r.exam as any).rawExtraction)) continue;
+      if (isExcludedByIdentity((r.exam as any).rawExtraction)) continue;
       c[r.flag] = (c[r.flag] ?? 0) + 1;
     }
     const hd: any = health;

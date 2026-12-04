@@ -15,7 +15,7 @@
 import { prisma } from '../prisma';
 import { buildMarkerState, PRIORITY_RANK, type MarkerState } from './health-state';
 import { computeClinicalIndices, CLINICAL_INDICES, type ClinicalIndexResult } from './clinical-indices';
-import { isCpfMismatch } from '../utils/examIdentity';
+import { isExcludedByIdentity } from '../utils/examIdentity';
 
 // ───────────────────────── tipos do payload ─────────────────────────
 
@@ -290,7 +290,7 @@ export async function listConsultExams(patientId: string): Promise<ConsultExamRe
     take: CONSULT_FICHA_LIMITS.exams,
   });
   return rows
-    .filter((r) => !isCpfMismatch(r.rawExtraction))
+    .filter((r) => !isExcludedByIdentity(r.rawExtraction))
     .map(({ id, title, performedAt, sourceLab }) => ({ id, title, performedAt: iso(performedAt), sourceLab }));
 }
 

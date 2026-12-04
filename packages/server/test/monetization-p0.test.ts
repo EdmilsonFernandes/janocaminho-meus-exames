@@ -104,7 +104,7 @@ describe('monetização P0: paywall hit, voucher, trial, cap mensal, origem, del
 
   it('origem: register persiste acquisitionSource sanitizado', async () => {
     const email = `origem-${Date.now()}@exemplo.com`;
-    const r = await api().post('/api/auth/register').send({ name: 'Maria Origem', cpf: testCpf(), email, password: 'senha123', source: 'instagram/promo??outubro' });
+    const r = await api().post('/api/auth/register').send({ name: 'Maria Origem', cpf: testCpf(), email, password: 'Senha@123', source: 'instagram/promo??outubro' });
     expect([200, 201]).toContain(r.status);
     const u = await prisma.user.findUnique({ where: { email } });
     expect(u?.acquisitionSource).toBe('instagram/promo??outubro'); // '?': permitido na whitelist p/ query strings

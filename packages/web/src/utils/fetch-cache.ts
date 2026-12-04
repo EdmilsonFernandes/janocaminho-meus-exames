@@ -78,6 +78,12 @@ export function offlineEmptyBody(): unknown[] & { items: unknown[]; data: unknow
   return Object.assign([] as unknown[], { items: [] as unknown[], data: [] as unknown[], total: 0 });
 }
 
+/** Limpa o cache offline em memória e localStorage (chamado no logout / troca de conta). */
+export function clearOfflineApiCache(): void {
+  cache.clear();
+  try { localStorage.removeItem(CACHE_KEY); } catch { /* ignora */ }
+}
+
 function offlineEmptyResponse(): Response {
   const res = new Response(JSON.stringify({ items: [], data: [], total: 0 }), {
     status: 200,

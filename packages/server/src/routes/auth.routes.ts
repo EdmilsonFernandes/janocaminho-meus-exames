@@ -18,7 +18,7 @@ import fs from 'fs';
 import path from 'path';
 import { config } from '../config';
 import { deleteExamFile, patientSlug } from '../utils/storage';
-import { validate, schemas } from '../middleware/validate';
+import { validate, schemas, isStrongPassword, STRONG_PASSWORD_MSG } from '../middleware/validate';
 import { isBlockedDomain } from '../utils/blockedDomains';
 import { logCredit } from '../utils/credits';
 import { audit } from '../utils/audit';
@@ -247,8 +247,8 @@ router.post('/register', validate(schemas.register), async (req, res, next) => {
     const mail = String(email ?? '').toLowerCase().trim();
     const pwd = String(password ?? '');
     const cpfData = encryptedCpfData(cpf);
-    if (!name || !mail || pwd.length < 6) {
-      res.status(400).json({ error: 'Informe nome, e-mail e senha (mín. 6 caracteres).' });
+    if (!name || !mail || !isStrongPassword(pwd)) {
+      res.status(400).json({ error: !name || !mail ? 'Informe nome, e-mail e senha forte.' : STRONG_PASSWORD_MSG });
       return;
     }
     if (!cpfData) { res.status(400).json({ error: 'CPF inválido.' }); return; }

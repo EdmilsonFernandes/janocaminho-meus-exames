@@ -19,7 +19,11 @@ import { AppCard } from '../AppCard';
 import { GradientButton } from '../GradientButton';
 import { hapticLight } from '../../utils/haptic';
 import { SEM, RADIUS, tealText } from '../../theme';
-import { backfillActivityDays, fetchActivityDays, hasHealthPermissions, healthConnectSupported, permissionOutcomeMessage, requestHealthPermissions, syncActivityToServer } from '../../services/healthConnect';
+import {
+  backfillActivityDays, backfillFlagKey, bindHealthConnectToCurrentUser, fetchActivityDays,
+  hasHealthPermissions, healthConnectSupported, isHealthConnectLinkedForCurrentUser,
+  isHealthConnectOwnedByOtherAccount, permissionOutcomeMessage, requestHealthPermissions, syncActivityToServer,
+} from '../../services/healthConnect';
 import { fetchActivitySummary, summaryToDays, syncStamp } from '../../services/activitySummary';
 import { barHeight, fmtKcal, fmtKm, fmtSleep, fmtSteps, summarize, weekOfExam, STEPS_GOAL, type ActivityDay, type ActivityRange } from '../../utils/activityStats';
 import { celebrate } from '../../hooks/useCelebrate';
@@ -101,7 +105,7 @@ export const ActivityCard = ({ lastExamAt }: { lastExamAt?: string | null }) => 
       setPhase('data');
       return d.length ? d : null;
     }
-    if (!hasHealthPermissions()) { setPhase('denied'); return null; }
+    if (!isHealthConnectLinkedForCurrentUser()) { setPhase('denied'); return null; }
     setPhase('loading');
     const d = await fetchActivityDays(30);
     setDays(d);
@@ -146,13 +150,12 @@ export const ActivityCard = ({ lastExamAt }: { lastExamAt?: string | null }) => 
     if (supported && d?.length) await sync(d, silent); // cloud: só leitura (quem sincroniza é o APK)
   };
 
-  /** BACKFILL 90 dias, 1× por aparelho (padrão Life Dashboard: histórico cheio já no
-   *  1º connect — o gráfico nasce populado). Flag marcada ANTES de rodar: falha de
-   *  rede não vira loop infinito de retry; o sync normal cobre o dia-a-dia dali em diante. */
+  /** BACKFILL 90 dias, 1× por conta no aparelho (flag escopada por userId — nunca global). */
   const maybeBackfill = async () => {
-    try { if (localStorage.getItem(BACKFILL_FLAG) === '1') return; } catch { return; }
-    if (!hasHealthPermissions()) return;
-    try { localStorage.setItem(BACKFILL_FLAG, '1'); } catch { /* sem storage: segue sem flag (best-effort) */ }
+    const flagKey = backfillFlagKey();
+    try { if (localStorage.getItem(flagKey) === '1') return; } catch { return; }
+    if (!isHealthConnectLinkedForCurrentUser()) return;
+    try { localStorage.setItem(flagKey, '1'); } catch { /* sem storage: segue sem flag (best-effort) */ }
     try {
       notify('Buscando seus últimos 90 dias no Health Connect…', { type: 'info' });
       const bf = await backfillActivityDays();
@@ -174,10 +177,21 @@ export const ActivityCard = ({ lastExamAt }: { lastExamAt?: string | null }) => 
   const connect = async () => {
     setAsking(true);
     setConnectError(undefined);
+    // Se o aparelho já tinha permissão (de outra conta), vincular explicitamente após toque do usuário.
+    if (hasHealthPermissions() && isHealthConnectOwnedByOtherAccount()) {
+      bindHealthConnectToCurrentUser();
+      setAsking(false);
+      setAskOpen(false);
+      hapticLight();
+      notify('Dados de atividade vinculados a esta conta 🎉', { type: 'success' });
+      await loadAndSync();
+      return;
+    }
     const outcome = await requestHealthPermissions();
     console.debug('[DxHealth] connect:', JSON.stringify(outcome)); // visível no adb logcat (debug de campo)
     setAsking(false);
     if (outcome.granted) {
+      bindHealthConnectToCurrentUser();
       setAskOpen(false);
       hapticLight();
       notify('Dados de atividade conectados 🎉', { type: 'success' });
@@ -194,30 +208,29 @@ export const ActivityCard = ({ lastExamAt }: { lastExamAt?: string | null }) => 
     setConnectError(permissionOutcomeMessage(outcome.code));
   };
 
-  // Ao VOLTAR pro app (foreground): (a) vindo do HC settings, re-checa permissões;
-  // (b) já conectado, RE-LÊ o dia corrente — o Health Connect recebe dados das apps
-  // de saúde em lotes (Samsung Health exporta com atraso), então o "hoje" do card
-  // pode estar defasado em relação ao app de saúde.
+  // Ao VOLTAR pro app (foreground): (a) vindo do HC settings após o usuário pedir para conectar;
+  // (b) já conectado para ESTA conta, RE-LÊ o dia corrente. Nunca auto-conecta outra conta!
   useEffect(() => {
     const onVisible = async () => {
       if (document.visibilityState !== 'visible') return;
       if (phase === 'denied') {
-        // O usuário voltou do HC settings — deu as permissões?
-        if (hasHealthPermissions()) {
+        if (askOpen && hasHealthPermissions()) {
+          bindHealthConnectToCurrentUser();
+          setAskOpen(false);
           hapticLight();
           notify('Atividade conectada! 🎉', { type: 'success' });
           await loadAndSync();
         }
         return;
       }
-      if (phase === 'data') void refresh(true);
+      if (phase === 'data' && isHealthConnectLinkedForCurrentUser()) void refresh(true);
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [phase]);
+  }, [phase, askOpen]);
 
   const loadAndSync = async () => {
-    if (!hasHealthPermissions()) return;
+    if (!isHealthConnectLinkedForCurrentUser()) return;
     await refresh(true);
     await maybeBackfill(); // 1º connect (ou re-conect pós-update): histórico 90d de uma vez
   };

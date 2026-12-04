@@ -72,7 +72,7 @@ describe('funil do médico: convite + aceite + gate + Atendi', () => {
     const { doctor } = await createDoctor({ crm: '66666-SP', email: dmail() });
     await prisma.patientInvite.create({ data: { doctorId: doctor.id, patientName: 'Via Register', phone: '119', token: 'tok-reg', scopes: SCOPES, expiresAt: new Date(Date.now() + 86400_000) } });
     const r = await api().post('/api/auth/register')
-      .send({ name: 'Via Register', cpf: testCpf(7001), email: `vr${Date.now()}@test.com`, password: 'senha123', inviteToken: 'tok-reg' });
+      .send({ name: 'Via Register', cpf: testCpf(7001), email: `vr${Date.now()}@test.com`, password: 'Senha@123', inviteToken: 'tok-reg' });
     expect(r.status).toBe(201);
     // O share é ativado JÁ no registro (mesmo antes de verificar o e-mail) — prova que o
     // inviteToken sobreviveu ao validate (Zod) e chegou ao consumePatientInvite.

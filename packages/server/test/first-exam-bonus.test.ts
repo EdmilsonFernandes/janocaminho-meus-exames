@@ -8,8 +8,9 @@ describe('firstExamBonusPreconditions — decisão pura (tem exame + CPF bate)',
     expect(firstExamBonusPreconditions({ examCount: 1, cpfMismatch: false })).toBe(true);
     expect(firstExamBonusPreconditions({ examCount: 5, cpfMismatch: false })).toBe(true);
   });
-  it('BLOQUEIA quando CPF diverge (exame alheio — anti-farm)', () => {
+  it('BLOQUEIA quando CPF ou nome diverge (exame alheio — anti-farm)', () => {
     expect(firstExamBonusPreconditions({ examCount: 1, cpfMismatch: true })).toBe(false);
+    expect(firstExamBonusPreconditions({ examCount: 1, cpfMismatch: false, nameMismatch: true })).toBe(false);
   });
   it('não concede com 0 exames', () => {
     expect(firstExamBonusPreconditions({ examCount: 0, cpfMismatch: false })).toBe(false);

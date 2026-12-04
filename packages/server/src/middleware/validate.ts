@@ -2,6 +2,11 @@ import { z } from 'zod';
 import type { Request, Response, NextFunction } from 'express';
 import { isValidCpf } from '../utils/cpf';
 
+/** Senha forte (espelha o componente ReUI c-input-23 no front): ≥8 chars, minúscula, maiúscula, número e símbolo. */
+export const STRONG_PASSWORD_MSG = 'A senha precisa ter no mínimo 8 caracteres, incluindo letra maiúscula, minúscula, número e caractere especial.';
+export const isStrongPassword = (pwd: string): boolean =>
+  typeof pwd === 'string' && pwd.length >= 8 && /[a-z]/.test(pwd) && /[A-Z]/.test(pwd) && /[0-9]/.test(pwd) && /[^A-Za-z0-9]/.test(pwd);
+
 /** Middleware de validação Zod — valida req.body contra um schema.
  *  Se inválido → 400 com a mensagem do primeiro erro. */
 export function validate(schema: z.ZodObject<any, any>) {
@@ -23,7 +28,7 @@ export const schemas = {
     name: z.string().min(2, 'Nome muito curto.').max(100),
     cpf: z.string().refine(isValidCpf, 'CPF inválido.'),
     email: z.string().email('E-mail inválido.'),
-    password: z.string().min(6, 'Senha mín. 6 caracteres.'),
+    password: z.string().refine(isStrongPassword, STRONG_PASSWORD_MSG),
     referral: z.string().optional(),
     deviceId: z.string().optional(),
     inviteToken: z.string().optional(),

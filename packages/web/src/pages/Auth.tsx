@@ -24,6 +24,10 @@ import { Capacitor } from '@capacitor/core';
 import { nativeGoogleLogin } from '../utils/nativeGoogleAuth';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
 import { OtpInput } from '../components/OtpInput';
+import { PasswordStrengthFields } from '@/components/reui/password-strength-field';
+import { isStrongPassword, passwordsMatch } from '../utils/passwordStrength';
+import { getCurrentUserId, recordHealthAccountBoundary } from '../services/healthConnect';
+import { clearOfflineApiCache } from '../utils/fetch-cache';
 import { MfaChallengeDialog } from '../components/mfa/MfaChallengeDialog';
 import { BiometricService, getDeviceId } from '../components/BiometricService';
 import { formatCpf, isValidCpf } from '../utils/cpf';
@@ -341,6 +345,9 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
   const onMfaSuccess = (d: any) => {
     setMfaChallenge(null);
     if (mfaChallenge?.isDoctor) { localStorage.setItem('doctorToken', d.token); localStorage.setItem('doctorPhotoToken', d.token); navigate('/doctor'); return; }
+    const prevUid = getCurrentUserId();
+    if (prevUid && d.user?.id && prevUid !== String(d.user.id)) clearOfflineApiCache();
+    recordHealthAccountBoundary({ prevUserId: prevUid, nextUserId: d.user?.id ? String(d.user.id) : null });
     localStorage.setItem('token', d.token);
     localStorage.setItem('photoToken', d.token);
     if (d.patientId) { localStorage.setItem('patientId', d.patientId); localStorage.setItem('selPatientId', d.patientId); }
@@ -374,10 +381,15 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'Token inválido');
+      const prevUid = getCurrentUserId();
+      if (prevUid && d.user?.id && prevUid !== String(d.user.id)) clearOfflineApiCache();
+      recordHealthAccountBoundary({ prevUserId: prevUid, nextUserId: d.user?.id ? String(d.user.id) : null });
       localStorage.setItem('token', d.token);
       localStorage.setItem('photoToken', d.token);
-      if (d.patientId) localStorage.setItem('patientId', d.patientId);
+      localStorage.removeItem('selPatientId');
+      if (d.patientId) { localStorage.setItem('patientId', d.patientId); localStorage.setItem('selPatientId', d.patientId); }
       localStorage.setItem('user', JSON.stringify(d.user));
+      window.dispatchEvent(new Event('selPatientChanged'));
       notify(translate('auth.welcome'), { type: 'success' });
       afterLogin();
     } catch (err: any) { notify(err.message, { type: 'error' }); }
@@ -405,9 +417,13 @@ export const LoginPage = ({ fixedRole }: { fixedRole?: 'paciente' | 'medico' }) 
           localStorage.setItem('doctorPhotoToken', d.token);
           navigate('/doctor');
         } else {
+          const prevUid = getCurrentUserId();
+          if (d.isNew || (prevUid && d.user?.id && prevUid !== String(d.user.id))) clearOfflineApiCache();
+          recordHealthAccountBoundary({ prevUserId: prevUid, nextUserId: d.user?.id ? String(d.user.id) : null, isNewAccount: !!d.isNew });
           localStorage.setItem('token', d.token);
           localStorage.setItem('photoToken', d.token); // igual authProvider.login — sem isto o Google ficava sem ?t= estável
           if (d.user) localStorage.setItem('user', JSON.stringify(d.user));
+          localStorage.removeItem('selPatientId');
           if (d.patientId) { localStorage.setItem('patientId', d.patientId); localStorage.setItem('selPatientId', d.patientId); }
           window.dispatchEvent(new Event('selPatientChanged'));
           navigate(postLoginGo() ?? '/', { replace: true });
@@ -679,9 +695,9 @@ export const RegisterPage = () => {
   const [cpf, setCpf] = useState('');
   const [email, setEmail] = useState('');
   const [pwd, setPwd] = useState('');
+  const [confirmPwd, setConfirmPwd] = useState('');
   const [referral, setReferral] = useState(() => new URLSearchParams(window.location.hash.split('?')[1] || '').get('ref') || '');
   const [invite] = useState(() => new URLSearchParams(window.location.hash.split('?')[1] || '').get('invite') || '');
-  const [showPwd, setShowPwd] = useState(false);
   const [loading, setLoading] = useState(false);
   const [verifyEmail, setVerifyEmail] = useState<string | null>(null);
   const [verifyCode, setVerifyCode] = useState('');
@@ -712,6 +728,8 @@ export const RegisterPage = () => {
     e.preventDefault();
     if (!accepted) { notify('Você precisa aceitar os Termos de Uso e a Política de Privacidade.', { type: 'error' }); return; }
     if (!isValidCpf(cpf)) { notify('Informe um CPF válido.', { type: 'error' }); return; }
+    if (!isStrongPassword(pwd)) { notify('Crie uma senha forte atendendo todos os 5 requisitos.', { type: 'error' }); return; }
+    if (!passwordsMatch(pwd, confirmPwd)) { notify('As duas senhas precisam ser iguais.', { type: 'error' }); return; }
     setLoading(true);
     try {
       const r = await fetch(`${API_URL}/auth/register`, {
@@ -725,10 +743,15 @@ export const RegisterPage = () => {
       if (r.status === 429) { notify('Muitas tentativas de cadastro deste dispositivo. Aguarde alguns minutos e tente novamente.', { type: 'warning' }); return; }
       if (!r.ok) throw new Error(d.message || d.error || 'Falha no cadastro');
       if (d.needsVerification) { setVerifyEmail(d.email); notify('Enviamos um código de ativação no seu e-mail (cheque o spam).', { type: 'success' }); return; }
+      const prevUid = getCurrentUserId();
+      clearOfflineApiCache();
+      recordHealthAccountBoundary({ prevUserId: prevUid, nextUserId: d.user?.id ? String(d.user.id) : null, isNewAccount: true });
       localStorage.setItem('token', d.token);
       localStorage.setItem('photoToken', d.token);
+      localStorage.removeItem('selPatientId');
       if (d.patientId) { localStorage.setItem('patientId', d.patientId); localStorage.setItem('selPatientId', d.patientId); }
       localStorage.setItem('user', JSON.stringify(d.user));
+      window.dispatchEvent(new Event('selPatientChanged'));
       trackPublicVisit('/conta-criada');
       notify('Conta criada! Bem-vindo! 🎉', { type: 'success' });
       navigate(postLoginGo() ?? '/', { replace: true });
@@ -746,10 +769,15 @@ export const RegisterPage = () => {
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error || 'Código inválido');
+      const prevUid = getCurrentUserId();
+      clearOfflineApiCache();
+      recordHealthAccountBoundary({ prevUserId: prevUid, nextUserId: d.user?.id ? String(d.user.id) : null, isNewAccount: true });
       localStorage.setItem('token', d.token);
       localStorage.setItem('photoToken', d.token);
+      localStorage.removeItem('selPatientId');
       if (d.patientId) { localStorage.setItem('patientId', d.patientId); localStorage.setItem('selPatientId', d.patientId); }
       localStorage.setItem('user', JSON.stringify(d.user));
+      window.dispatchEvent(new Event('selPatientChanged'));
       trackPublicVisit('/conta-criada');
       notify('Conta ativada! Bem-vindo! 🎉', { type: 'success' });
       navigate(postLoginGo() ?? '/', { replace: true });
@@ -828,11 +856,13 @@ export const RegisterPage = () => {
           slotProps={{ input: { inputMode: 'numeric', startAdornment: <InputAdornment position="start"><I.Shield /></InputAdornment> } }} />
         <TextField label="E-mail" type="email" required value={email} autoComplete="email" onChange={(e) => setEmail(e.target.value)} sx={fieldSx}
           slotProps={{ input: { startAdornment: <InputAdornment position="start"><I.Mail /></InputAdornment> } }} />
-        <TextField label="Senha (mín. 6 caracteres)" type={showPwd ? 'text' : 'password'} required value={pwd} autoComplete="new-password" onChange={(e) => setPwd(e.target.value)} sx={fieldSx}
-          slotProps={{ input: {
-            startAdornment: <InputAdornment position="start"><I.Lock /></InputAdornment>,
-            endAdornment: <InputAdornment position="end"><IconButton onClick={() => setShowPwd((s) => !s)} edge="end" size="small" aria-label={translate('auth.show_password')}>{showPwd ? <I.Eye /> : <I.EyeOff />}</IconButton></InputAdornment>,
-          } }} />
+        <PasswordStrengthFields
+          password={pwd}
+          onPasswordChange={setPwd}
+          confirmPassword={confirmPwd}
+          onConfirmPasswordChange={setConfirmPwd}
+          disabled={loading}
+        />
         {referral ? (
           <Box sx={{ p: 1, borderRadius: '12px', bgcolor: 'rgba(32,178,170,0.10)', border: '1px solid', borderColor: 'divider', display: 'flex', alignItems: 'center', gap: 1 }}>
             <Typography sx={{ fontSize: 12, color: (t) => tealText(t.palette.mode), fontWeight: 700 }}>🎁 Indicado por <strong>{referral}</strong>: você ganha +{refBonus} créditos!</Typography>
@@ -885,8 +915,8 @@ export const ResetPage = () => {
   const params = new URLSearchParams(hashQuery || window.location.search);
   const token = params.get('token') || '';
   const [pwd, setPwd] = useState('');
+  const [confirmPwd, setConfirmPwd] = useState('');
   const [email, setEmail] = useState('');
-  const [showPwd, setShowPwd] = useState(false);
   const [loading, setLoading] = useState(false);
   const [stage, setStage] = useState<'request' | 'reset' | 'done'>(token ? 'reset' : 'request');
 
@@ -905,6 +935,8 @@ export const ResetPage = () => {
 
   const doReset = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isStrongPassword(pwd)) { notify('Crie uma senha forte atendendo todos os 5 requisitos.', { type: 'error' }); return; }
+    if (!passwordsMatch(pwd, confirmPwd)) { notify('As duas senhas precisam ser iguais.', { type: 'error' }); return; }
     setLoading(true);
     try {
       const r = await fetch(`${API_URL}/auth/reset`, {
@@ -928,11 +960,15 @@ export const ResetPage = () => {
         </Box>
       ) : stage === 'reset' ? (
         <Box component="form" onSubmit={doReset} sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <TextField label="Nova senha (mín. 6)" type={showPwd ? 'text' : 'password'} required value={pwd} autoComplete="new-password" onChange={(e) => setPwd(e.target.value)} sx={fieldSx}
-            slotProps={{ input: {
-              startAdornment: <InputAdornment position="start"><I.Lock /></InputAdornment>,
-              endAdornment: <InputAdornment position="end"><IconButton onClick={() => setShowPwd((s) => !s)} edge="end" size="small" aria-label="Mostrar senha">{showPwd ? <I.Eye /> : <I.EyeOff />}</IconButton></InputAdornment>,
-            } }} />
+          <PasswordStrengthFields
+            password={pwd}
+            onPasswordChange={setPwd}
+            confirmPassword={confirmPwd}
+            onConfirmPasswordChange={setConfirmPwd}
+            passwordLabel="Nova senha"
+            confirmLabel="Confirmar nova senha"
+            disabled={loading}
+          />
           <Button type="submit" variant="contained" size="large" fullWidth disabled={loading} sx={primaryBtnSx}>{loading ? <CircularProgress size={22} color="inherit" /> : 'Redefinir senha'}</Button>
         </Box>
       ) : (

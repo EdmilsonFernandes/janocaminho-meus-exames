@@ -39,7 +39,8 @@ import { PageContainer } from '../components/layout/PageContainer';
 import { hapticLight } from '../utils/haptic';
 import { SEM } from '../theme';
 import {
-  fetchActivityDays, hasHealthPermissions, healthConnectSupported, permissionOutcomeMessage,
+  bindHealthConnectToCurrentUser, fetchActivityDays, hasHealthPermissions, healthConnectSupported,
+  isHealthConnectLinkedForCurrentUser, isHealthConnectOwnedByOtherAccount, permissionOutcomeMessage,
   requestHealthPermissions, syncActivityToServer,
 } from '../services/healthConnect';
 import { fetchActivitySummary, summaryToDays, syncStamp } from '../services/activitySummary';
@@ -98,7 +99,7 @@ export const SinaisPage = () => {
       setPhase('data');
       return d.length ? d : null;
     }
-    if (!hasHealthPermissions()) { setPhase('denied'); return null; }
+    if (!isHealthConnectLinkedForCurrentUser()) { setPhase('denied'); return null; }
     setPhase('loading');
     const d = await fetchActivityDays(30);
     setDays(d);
@@ -126,10 +127,19 @@ export const SinaisPage = () => {
 
   const connect = async () => {
     setConnectError(undefined);
+    if (hasHealthPermissions() && isHealthConnectOwnedByOtherAccount()) {
+      bindHealthConnectToCurrentUser();
+      notify('Dados de atividade vinculados a esta conta 🎉', { type: 'success' });
+      const d = await load();
+      if (supported && d?.length) { try { await syncActivityToServer(d); } catch { /* best-effort */ } }
+      return;
+    }
     const outcome = await requestHealthPermissions();
     if (outcome.granted) {
+      bindHealthConnectToCurrentUser();
       notify('Dados de atividade conectados 🎉', { type: 'success' });
-      await load();
+      const d = await load();
+      if (supported && d?.length) { try { await syncActivityToServer(d); } catch { /* best-effort */ } }
       return;
     }
     if (outcome.code === 'denied') return;

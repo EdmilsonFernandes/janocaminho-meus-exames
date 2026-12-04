@@ -24,7 +24,7 @@ describe('PoC 1: stored XSS in PUBLIC shared report (/api/public/shared/:token)'
   it('patientName flows unescaped into the public HTML report', async () => {
     // 1. attacker registers; register stores String(name) verbatim (zod: min2/max100 only)
     const reg = await api().post('/api/auth/register').send({
-      name: XSS_NAME, email: 'atacante@exemplo.com', password: 'senha123', cpf: testCpf(),
+      name: XSS_NAME, email: 'atacante@exemplo.com', password: 'Senha@123', cpf: testCpf(),
     });
     expect(reg.status).toBe(201);
     // mailer is mocked in setup.ts; we mint the session token directly (valid regardless

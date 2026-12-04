@@ -10,7 +10,7 @@ describe('Termos de uso — trilha de auditoria', () => {
 
   it('register via form carimba quando + versão + URL do documento', async () => {
     const email = `termos-${Date.now().toString(36)}@exemplo.com`;
-    const r = await api().post('/api/auth/register').send({ name: 'Termos Teste', email, password: 'senha123', cpf: testCpf() });
+    const r = await api().post('/api/auth/register').send({ name: 'Termos Teste', email, password: 'Senha@123', cpf: testCpf() });
     expect(r.status).toBe(201);
     const u = await prisma.user.findUnique({ where: { email }, select: { termsAcceptedAt: true, termsVersion: true, termsUrl: true } });
     expect(u?.termsAcceptedAt).toBeTruthy();
@@ -20,7 +20,7 @@ describe('Termos de uso — trilha de auditoria', () => {
 
   it('admin /users expõe a trilha (auditoria)', async () => {
     const email = `adm-termos-${Date.now().toString(36)}@exemplo.com`;
-    await api().post('/api/auth/register').send({ name: 'Auditoria', email, password: 'senha123', cpf: testCpf() });
+    await api().post('/api/auth/register').send({ name: 'Auditoria', email, password: 'Senha@123', cpf: testCpf() });
     const passwordHash = await bcrypt.hash('x', 10);
     const admin = await prisma.user.create({ data: { email: `a-${Date.now().toString(36)}@exemplo.com`, name: 'A', passwordHash, role: 'ADMIN' } });
     const r = await api().get('/api/admin/users').set({ Authorization: `Bearer ${mintToken(admin.id)}` });

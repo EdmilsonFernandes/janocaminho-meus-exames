@@ -15,6 +15,23 @@ export const isCpfMismatch = (rawExtraction: unknown): boolean => {
   return id?.method === 'cpf' && id?.cpfMatch === false;
 };
 
+/**
+ * Nome no laudo diverge do perfil cadastrado e ainda NÃO foi atestado pelo usuário
+ * (e não houve confirmação por CPF igual). Documento de outra pessoa não pode poluir
+ * linha do tempo, evolução, alterados, panorama nem gerar bônus de 1º exame.
+ */
+export const isUnattestedNameMismatch = (rawExtraction: unknown): boolean => {
+  const r = rawExtraction as any;
+  if (!r || typeof r !== 'object') return false;
+  if (r.identityMatch?.method === 'cpf' && r.identityMatch?.cpfMatch === true) return false;
+  if (r.nameAttested === true) return false;
+  return r.nameMatch?.mismatch === true;
+};
+
+/** Exame excluído dos agregados de saúde do paciente (CPF divergente OU nome divergente não atestado). */
+export const isExcludedByIdentity = (rawExtraction: unknown): boolean =>
+  isCpfMismatch(rawExtraction) || isUnattestedNameMismatch(rawExtraction);
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Título de exame GENÉRICO → sintetizado a partir dos painéis (auditoria premium,
 // item 18): "EXAMES LABORATORIAIS" ×5 no histórico do médico não deixava escanear.

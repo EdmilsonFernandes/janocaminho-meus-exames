@@ -54,7 +54,7 @@ import { getCachedPanorama } from './hs-cache';
 import { buildMarkerState, type MarkerState } from './health-state';
 import { prettyMarker } from './retest';
 import { symptomLabel } from './daily-log-utils';
-import { isCpfMismatch } from '../utils/examIdentity';
+import { isExcludedByIdentity } from '../utils/examIdentity';
 
 // ───────────────────────── contrato ─────────────────────────
 export type StoryLens = 'week' | 'month' | 'year';
@@ -779,7 +779,7 @@ async function examsBetween(patientId: string, from: Date, to: Date): Promise<Ex
     where: { patientId, status: 'EXTRACTED', createdAt: { gte: from, lt: to } },
     select: EXAM_SELECT, orderBy: { createdAt: 'asc' },
   });
-  return rows.filter((e) => !isCpfMismatch(e.rawExtraction)).map(({ title, performedAt, createdAt }) => ({ title, performedAt, createdAt }));
+  return rows.filter((e) => !isExcludedByIdentity(e.rawExtraction)).map(({ title, performedAt, createdAt }) => ({ title, performedAt, createdAt }));
 }
 
 const HC_NOTE = 'Health Connect';

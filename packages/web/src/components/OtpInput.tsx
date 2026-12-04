@@ -1,49 +1,103 @@
-import { useRef } from 'react';
-import { Box, useTheme } from '@mui/material';
+import { useState } from 'react';
+import { ClipboardPaste, X } from 'lucide-react';
+import { InputOTP, InputOTPGroup, InputOTPSeparator, InputOTPSlot, sanitizeOtpValue } from '@/components/ui/input-otp';
+import { useReuiThemeSync } from '@/components/reui/use-reui-theme';
 
-/** Input de código OTP com N quadradinhos premium (auto-avança + cola). */
-export const OtpInput = ({ value, onChange, length = 6 }: { value: string; onChange: (v: string) => void; length?: number }) => {
-  const theme = useTheme();
-  const refs = useRef<(HTMLInputElement | null)[]>([]);
-  const focus = (i: number) => { const el = refs.current[Math.max(0, Math.min(i, length - 1))]; el?.focus(); el?.select(); };
+export interface OtpInputProps {
+  value: string;
+  onChange: (v: string) => void;
+  length?: number;
+  disabled?: boolean;
+}
+
+/**
+ * Input de código OTP no padrão ReUI (c-input-otp-6).
+ * - Um único <input> nativo sobre os slots visuais: Backspace apaga sem travar,
+ *   Ctrl+V / colar do Gboard / autofill one-time-code preenchem todos os dígitos.
+ * - Ações rápidas acessíveis (≥ 44px): "Colar código" e "Limpar".
+ */
+export const OtpInput = ({ value, onChange, length = 6, disabled = false }: OtpInputProps) => {
+  useReuiThemeSync();
+  const [pasteHint, setPasteHint] = useState<string | null>(null);
+  const splitAt = length === 6 ? 3 : 0;
+
+  const handlePasteClick = async () => {
+    setPasteHint(null);
+    try {
+      const text = await navigator.clipboard.readText();
+      const digits = sanitizeOtpValue(text, length, true);
+      if (digits) {
+        onChange(digits);
+      } else {
+        setPasteHint('Nenhum número encontrado na área de transferência.');
+      }
+    } catch {
+      setPasteHint('Toque nos quadradinhos e segure para colar o código.');
+    }
+  };
+
   return (
-    <Box sx={{ display: 'flex', gap: { xs: 0.75, sm: 1 }, justifyContent: 'center' }} role="group" aria-label="Código de verificação">
-      {Array.from({ length }).map((_, i) => (
-        <input
-          key={i}
-          ref={(el: any) => { refs.current[i] = el; }}
-          inputMode="numeric"
-          aria-label={`Dígito ${i + 1} de ${length}`}
-          autoComplete={i === 0 ? 'one-time-code' : 'off'}
-          autoFocus={i === 0}
-          maxLength={1}
-          value={value[i] ?? ''}
-          onChange={(e: any) => {
-            const c = e.target.value.replace(/\D/g, '').slice(-1);
-            if (!c) return;
-            const arr = value.split('');
-            arr[i] = c;
-            onChange(arr.join('').slice(0, length));
-            focus(i + 1);
-          }}
-          onKeyDown={(e: any) => { if (e.key === 'Backspace' && !value[i]) focus(i - 1); }}
-          onPaste={(e: any) => {
-            e.preventDefault();
-            const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, length);
-            if (pasted) { onChange(pasted); focus(Math.min(pasted.length, length - 1)); }
-          }}
-          onFocus={(e: any) => e.target.select()}
-          style={{
-            width: 44, height: 52, textAlign: 'center', fontSize: 22, fontWeight: 800,
-            borderRadius: '12px',
-            border: `2px solid ${value[i] ? theme.palette.primary.main : theme.palette.divider}`,
-            outline: 'none',
-            background: theme.palette.background.paper,
-            color: theme.palette.text.primary,
-            fontFamily: 'Poppins, Inter, sans-serif', transition: 'border-color .15s',
-          }}
-        />
-      ))}
-    </Box>
+    <div className="dx-island flex flex-col items-center gap-2.5 [&_button]:font-[inherit]">
+      <InputOTP
+        value={value}
+        onChange={onChange}
+        maxLength={length}
+        disabled={disabled}
+        autoFocus
+        aria-label="Código de verificação"
+      >
+        {splitAt > 0 ? (
+          <>
+            <InputOTPGroup>
+              {Array.from({ length: splitAt }).map((_, i) => (
+                <InputOTPSlot key={i} index={i} />
+              ))}
+            </InputOTPGroup>
+            <InputOTPSeparator />
+            <InputOTPGroup>
+              {Array.from({ length: length - splitAt }).map((_, i) => (
+                <InputOTPSlot key={splitAt + i} index={splitAt + i} />
+              ))}
+            </InputOTPGroup>
+          </>
+        ) : (
+          <InputOTPGroup>
+            {Array.from({ length }).map((_, i) => (
+              <InputOTPSlot key={i} index={i} />
+            ))}
+          </InputOTPGroup>
+        )}
+      </InputOTP>
+
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => void handlePasteClick()}
+          className="inline-flex min-h-11 cursor-pointer touch-manipulation items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-primary transition-colors hover:border-primary/50 hover:bg-primary/5 disabled:opacity-50"
+        >
+          <ClipboardPaste className="size-3.5" aria-hidden="true" />
+          Colar código
+        </button>
+        {value.length > 0 && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => { setPasteHint(null); onChange(''); }}
+            aria-label="Limpar código"
+            className="inline-flex min-h-11 cursor-pointer touch-manipulation items-center gap-1 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+          >
+            <X className="size-3.5" aria-hidden="true" />
+            Limpar
+          </button>
+        )}
+      </div>
+
+      {pasteHint && (
+        <p role="status" className="m-0 text-center text-xs text-muted-foreground">
+          {pasteHint}
+        </p>
+      )}
+    </div>
   );
 };

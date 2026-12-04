@@ -70,7 +70,7 @@ import { bmi } from './derived-markers';
 import { buildActivitySummary, type ActivitySummary, type ActivityMetric } from './activity-summary';
 import { symptomLabel, computeDailyStreak, lastBrDays, brDayKey } from './daily-log-utils';
 import { matchInteractions, isCritical } from '../utils/interactions';
-import { isCpfMismatch } from '../utils/examIdentity';
+import { isExcludedByIdentity } from '../utils/examIdentity';
 import { normalizeUnit, parseNumeric } from '../utils/normalize';
 
 // ───────────────────────── constantes (todas em dias/ms) ─────────────────────────
@@ -206,7 +206,7 @@ async function loadExams(ctx: SourceContext): Promise<SourceOutcome<PanoramaExam
     select: { id: true, title: true, performedAt: true, createdAt: true, rawExtraction: true, _count: { select: { items: true } } },
   });
   const exams: ExamRow[] = rows
-    .filter((e) => !isCpfMismatch(e.rawExtraction))
+    .filter((e) => !isExcludedByIdentity(e.rawExtraction))
     .map((e) => ({ id: e.id, title: e.title, performedAt: e.performedAt, createdAt: e.createdAt, itemCount: e._count.items }));
   const empty: ExamsRaw = { last: null, prev: null, lastItems: [], prevItems: [] };
   if (!exams.length) return { area: noData('exams', 'missing'), raw: empty };
@@ -427,7 +427,7 @@ async function loadHormones(ctx: SourceContext): Promise<SourceOutcome<PanoramaH
     const canonicals = HORMONE_CANONICALS_BY_KEY[key];
     // Um ponto por exame (o 1º item do marcador naquele exame), do mais antigo para o mais recente.
     const points = rows
-      .filter((r) => canonicals.includes(r.nameCanonical) && !isCpfMismatch((r.exam as any).rawExtraction))
+      .filter((r) => canonicals.includes(r.nameCanonical) && !isExcludedByIdentity((r.exam as any).rawExtraction))
       .map((r) => ({ it: r as unknown as ItemRow, examId: r.examId, at: examDate({ performedAt: r.exam.performedAt, createdAt: r.exam.createdAt }) }))
       .sort((a, b) => a.at.getTime() - b.at.getTime());
     const seenExams = new Set<string>();

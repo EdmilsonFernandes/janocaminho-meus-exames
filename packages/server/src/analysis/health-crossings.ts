@@ -21,7 +21,7 @@
  * só traz `items`; quem exibe mostra a urgência acima.
  */
 import { prisma } from '../prisma';
-import { isCpfMismatch } from '../utils/examIdentity';
+import { isExcludedByIdentity } from '../utils/examIdentity';
 import { canonicalName, normalizeKey, parseNumeric } from '../utils/normalize';
 import { toCanonicalUnit } from '../utils/units';
 import { collapseAdjacentNearDupes } from './dedup';
@@ -949,7 +949,7 @@ export function buildCrossingFacts(raw: RawCrossingRows, now: Date = new Date())
   const examDates: Date[] = [];
   const examIdToDate = new Map<string, Date>();
   for (const e of raw.exams) {
-    if (!e.performedAt || !inWindow(e.performedAt) || isCpfMismatch(e.rawExtraction)) continue;
+    if (!e.performedAt || !inWindow(e.performedAt) || isExcludedByIdentity(e.rawExtraction)) continue;
     examIdToDate.set(e.id, e.performedAt);
     examDates.push(e.performedAt);
   }

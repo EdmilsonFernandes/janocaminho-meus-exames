@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { computeIdentityMatch } from '../src/extraction/pipeline';
+import { computeIdentityMatch, computeNameMatch } from '../src/extraction/pipeline';
+import { isExcludedByIdentity, isUnattestedNameMismatch } from '../src/utils/examIdentity';
 import { cpfFingerprint } from '../src/utils/cpf';
 
 const CPF_A = '123.456.789-09';
@@ -37,5 +38,26 @@ describe('computeIdentityMatch — gate de identidade (bloqueia bônus de 1º ex
   it('aceita CPF em chaves alternativas (cpf / patientCPF)', () => {
     expect(computeIdentityMatch({ cpf: CPF_A }, { cpfHash: cpfFingerprint(CPF_A) }).cpfMatch).toBe(true);
     expect(computeIdentityMatch({ patientCPF: CPF_A }, { cpfHash: cpfFingerprint(CPF_A) }).cpfMatch).toBe(true);
+  });
+});
+
+describe('computeNameMatch & isExcludedByIdentity — exame de outra pessoa não entra em timeline nem gera bônus', () => {
+  it('nome diferente sem CPF → mismatch true e excluído dos agregados', () => {
+    const nm = computeNameMatch('Edmilson Fernandes dos Santos', 'Conta Fake Teste');
+    expect(nm.mismatch).toBe(true);
+    const raw = { identityMatch: { method: 'name_fallback', cpfMatch: null }, nameMatch: nm };
+    expect(isUnattestedNameMismatch(raw)).toBe(true);
+    expect(isExcludedByIdentity(raw)).toBe(true);
+  });
+
+  it('perfil com primeiro nome contido no laudo completo não dá falso-positivo', () => {
+    expect(computeNameMatch('EDMILSON FERNANDES DOS SANTOS', 'Edmilson').mismatch).toBe(false);
+    expect(computeNameMatch('Maria Aparecida Silva', 'Maria Silva').mismatch).toBe(false);
+  });
+
+  it('CPF batendo OU atesto manual libera o exame nos agregados', () => {
+    const nm = computeNameMatch('Maria Solteira', 'Maria Casada');
+    expect(isExcludedByIdentity({ identityMatch: { method: 'cpf', cpfMatch: true }, nameMatch: nm })).toBe(false);
+    expect(isExcludedByIdentity({ identityMatch: { method: 'name_fallback', cpfMatch: null }, nameMatch: nm, nameAttested: true })).toBe(false);
   });
 });
