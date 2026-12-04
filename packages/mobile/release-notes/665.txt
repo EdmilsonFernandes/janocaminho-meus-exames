@@ -1,0 +1,4 @@
+• Código de verificação (OTP) redesenhado: apagar, colar e preenchimento automático sem travar
+• Cadastro com senha forte (requisitos ficam verdes ao vivo) e confirmação obrigatória 2×
+• Exame de outra pessoa (nome/CPF divergente) não entra na Linha do Tempo nem libera bônus de créditos
+• Health Connect isolado por conta no celular: trocar de usuário não mistura atividades
