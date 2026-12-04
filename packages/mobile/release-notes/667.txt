@@ -1,0 +1,5 @@
+• Canetas & Doses: o cartão mostra se a dose está em dia, se hoje é dia de aplicar ou se atrasou
+• Semana em 7 traços, com o dia de hoje marcado
+• Histórico de aplicações em tela própria, com confirmação para apagar
+• Alterar dose direto no cartão
+• Login com novo visual e digital ao lado do Entrar
