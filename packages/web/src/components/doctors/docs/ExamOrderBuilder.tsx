@@ -12,7 +12,7 @@ import { copyText } from '../../../utils/clipboard';
 import { buildExamOrderHtml, buildExamOrderText, examGuides, hasLetterhead, type DocDoctor } from '../../../utils/clinicDoc';
 import { BUILTIN_KITS, EXAM_GROUPS, addKit, examKey, groupSelection, inCatalog, kitFullySelected, removeKit, searchExams, splitSelection, toggleExam, catalogName } from '../../../utils/examCatalog';
 import { A4Preview } from './A4Preview';
-import { DocSection, DocSheet, PickChip } from './DocSheet';
+import { DocSection, DocSheet, PickChip, type DocAllergy } from './DocSheet';
 import { newId, outputDocument, type DocSettings, type LetterheadProfile } from './useDocSettings';
 import { openWhatsAppText } from './shareText';
 
@@ -64,7 +64,7 @@ const SwitchRow = ({ on, onToggle, label, offLabel }: { on: boolean; onToggle: (
   </button>
 );
 
-export function ExamOrderBuilder({ open, onOpenChange, token, patientId, patientName, doctor, settings, saveSettings, suggested, suggestions, assistant, assistantLoading, convenio, initialExams, initialConvenio, onIssued, onEditLetterhead }: {
+export function ExamOrderBuilder({ open, onOpenChange, token, patientId, patientName, doctor, settings, saveSettings, suggested, suggestions, assistant, assistantLoading, convenio, allergy, initialExams, initialConvenio, onIssued, onEditLetterhead }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   token: string;
@@ -80,6 +80,8 @@ export function ExamOrderBuilder({ open, onOpenChange, token, patientId, patient
   /** Rascunho da IA para este paciente. Nada vem marcado. */
   assistant?: ExamAssistant | null;
   assistantLoading?: boolean;
+  /** Alergia do paciente no cabeçalho da folha (contraste, exames com preparo). */
+  allergy?: DocAllergy | null;
   /** Convênio do paciente no cadastro (o médico pode ajustar no pedido). */
   convenio?: string | null;
   /** Reabrir um pedido anterior como ponto de partida. */
@@ -248,7 +250,7 @@ export function ExamOrderBuilder({ open, onOpenChange, token, patientId, patient
   const aiExams = assistant?.exams?.filter((e) => e?.name?.trim()) ?? [];
 
   return (
-    <DocSheet open={open} onOpenChange={onOpenChange} title="Pedido de exames" patientName={patientName} steps={STEPS} step={step} onStep={(i) => { if (status === 'idle') setStep(i); }} footer={footer}>
+    <DocSheet open={open} onOpenChange={onOpenChange} title="Pedido de exames" patientName={patientName} steps={STEPS} step={step} allergy={allergy} onStep={(i) => { if (status === 'idle') setStep(i); }} footer={footer}>
       {step === 0 ? (
         <div className="flex flex-col divide-y divide-border">
           <div className="sticky top-0 z-10 bg-background px-4 py-3">

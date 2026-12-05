@@ -10,6 +10,7 @@ import { buildExamOrderHtml, buildPrescriptionHtml, examGuides, hasLetterhead, t
 import { groupSelection } from '../../../utils/examCatalog';
 import { ExamOrderBuilder, type ExamAssistant } from './ExamOrderBuilder';
 import { PrescriptionBuilder } from './PrescriptionBuilder';
+import type { DocAllergy } from './DocSheet';
 import { LetterheadSheet } from './Letterhead';
 import { ORDER_STATE, OrderProgress, OrderSheet, orderDay, type ExamOrder, type OrderItem } from './OrderSheet';
 import { activeProfilePatch, outputDocument, useDocSettings, useLetterheadExtras } from './useDocSettings';
@@ -52,7 +53,7 @@ const BigAction = ({ icon, title, text, onClick }: { icon: React.ReactNode; titl
  * `only` estreita o cartão para UM tipo (cada sub-aba da ficha mostra o seu): só a ação grande
  * daquele tipo e só o histórico daquele tipo, sem cabeçalho (a sub-aba já titula).
  */
-export function ClinicDocsCard({ token, patientId, patientName, doctor, suggested, suggestions, assistant, assistantLoading, convenio, openKind, openTick, only, launcherTitle, launcherText, onChanged }: {
+export function ClinicDocsCard({ token, patientId, patientName, doctor, suggested, suggestions, assistant, assistantLoading, convenio, allergy, openKind, openTick, only, launcherTitle, launcherText, onChanged }: {
   token: string;
   patientId: string;
   patientName: string;
@@ -63,6 +64,8 @@ export function ClinicDocsCard({ token, patientId, patientName, doctor, suggeste
   /** Rascunho da IA para o pedido de exames. Nada vem marcado. */
   assistant?: ExamAssistant | null;
   assistantLoading?: boolean;
+  /** Alergia do paciente no cabeçalho dos montadores (null = carregando). */
+  allergy?: DocAllergy | null;
   /** Convênio do paciente no cadastro: preenche o campo do pedido e da receita. */
   convenio?: string | null;
   openKind?: DocKind | null;
@@ -182,9 +185,10 @@ export function ClinicDocsCard({ token, patientId, patientName, doctor, suggeste
         </div>
 
         {!hasLetterhead(settings.letterhead) ? (
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-solid border-border bg-muted/50 px-3.5 py-2">
+          // No celular o texto saía espremido em 4 linhas ao lado do botão (360 dp): empilha até sm.
+          <div className="flex flex-col gap-0.5 rounded-xl border border-solid border-border bg-muted/50 px-3.5 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
             <p className="m-0 min-w-0 flex-1 text-sm text-muted-foreground">Sem timbrado, a folha sai com seu nome e CRM.</p>
-            <Button variant="link" className="h-11 bg-transparent px-1 text-sm font-semibold hover:bg-transparent" onClick={() => setLhOpen(true)}>Configurar timbrado</Button>
+            <Button variant="link" className="h-11 w-fit bg-transparent px-1 text-sm font-semibold hover:bg-transparent" onClick={() => setLhOpen(true)}>Configurar timbrado</Button>
           </div>
         ) : null}
 
@@ -245,11 +249,11 @@ export function ClinicDocsCard({ token, patientId, patientName, doctor, suggeste
       {showOrders ? (
         <ExamOrderBuilder open={order.open} onOpenChange={(o) => setOrder((s) => ({ ...s, open: o }))} token={token} patientId={patientId} patientName={patientName} doctor={docDoctor}
           settings={settings} saveSettings={save} suggested={suggested} suggestions={suggestions} assistant={assistant} assistantLoading={assistantLoading}
-          convenio={convenio} initialExams={order.base} initialConvenio={order.convenio} onIssued={issuedDone} onEditLetterhead={() => setLhOpen(true)} />
+          convenio={convenio} allergy={allergy} initialExams={order.base} initialConvenio={order.convenio} onIssued={issuedDone} onEditLetterhead={() => setLhOpen(true)} />
       ) : null}
       {showRx ? (
         <PrescriptionBuilder open={rx.open} onOpenChange={(o) => setRx((s) => ({ ...s, open: o }))} token={token} patientId={patientId} patientName={patientName} doctor={docDoctor}
-          settings={settings} saveSettings={save} initial={rx.base} convenio={convenio} onIssued={issuedDone} onEditLetterhead={() => setLhOpen(true)} />
+          settings={settings} saveSettings={save} initial={rx.base} convenio={convenio} allergy={allergy} onIssued={issuedDone} onEditLetterhead={() => setLhOpen(true)} />
       ) : null}
       <OrderSheet order={openOrder} patientName={patientName} onOpenChange={(o) => { if (!o) setOpenOrderId(null); }} onReceived={markReceived} onReprint={reprintOrder}
         onReorder={(exams) => { setOpenOrderId(null); setOrder({ open: true, base: exams, convenio: openOrder?.convenio || undefined }); }} />

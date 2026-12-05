@@ -1,5 +1,5 @@
-import { describe, it, expect, vi } from 'vitest';
-import { closeTopModal, decideBackAction, topBarBackAction } from './backNavigation';
+import { describe, it, expect, vi, type Mock } from 'vitest';
+import { OVERLAY_SELECTOR, closeTopModal, decideBackAction, hasOpenOverlay, topBarBackAction } from './backNavigation';
 
 /**
  * Testa a LÓGICA do handler de voltar do Android (extraída p/ decideBackAction).
@@ -84,5 +84,51 @@ describe('closeTopModal — Voltar fecha o diálogo do topo', () => {
   it('ignora modal escondido para leitor de tela (fica por trás de outro)', () => {
     const atras = modal(false, true);
     expect(closeTopModal({ querySelectorAll: () => [atras] }, esc)).toBe(false);
+  });
+});
+
+describe('closeTopModal / hasOpenOverlay — folhas, diálogos e menus do ReUI/Base UI (04/12/26)', () => {
+  // popup do Base UI: entra no DOM só enquanto aberto; `data-closed` = animando o fechamento
+  type Fake = { classList: { contains(c: string): boolean }; getAttribute(a: string): string | null; hasAttribute(a: string): boolean; dispatchEvent: Mock<(event: Event) => boolean> };
+  const desp = () => vi.fn<(event: Event) => boolean>(() => true);
+  const reui = (closed = false, ariaHidden = false): Fake => ({
+    classList: { contains: () => false },
+    getAttribute: (a: string) => (a === 'aria-hidden' && ariaHidden ? 'true' : null),
+    hasAttribute: (a: string) => closed && a === 'data-closed',
+    dispatchEvent: desp(),
+  });
+  const mui = (): Fake => ({ classList: { contains: () => false }, getAttribute: () => null, hasAttribute: () => false, dispatchEvent: desp() });
+  const esc = () => ({ type: 'keydown', key: 'Escape' }) as unknown as Event;
+  const doc = (...els: Fake[]) => ({ querySelectorAll: (sel: string) => (sel === OVERLAY_SELECTOR ? els : []) });
+
+  it('a lista de overlays cobre os modais do MUI e os popups do ReUI; tooltip fica de fora', () => {
+    const lista = OVERLAY_SELECTOR.split(',');
+    for (const sel of ['.MuiModal-root', '[data-slot="dialog-content"]', '[data-slot="alert-dialog-content"]', '[data-slot="sheet-content"]', '[data-slot="dropdown-menu-content"]', '[data-slot="dropdown-menu-sub-content"]', '[data-slot="popover-content"]', '[data-slot="select-content"]']) expect(lista).toContain(sel);
+    expect(OVERLAY_SELECTOR).not.toMatch(/tooltip|card-content|field-content|empty-content/);
+  });
+
+  it('folha do ReUI aberta (montador de pedido, convite): o Voltar fecha ELA, não a tela por baixo', () => {
+    const folha = reui();
+    expect(hasOpenOverlay(doc(folha))).toBe(true);
+    expect(closeTopModal(doc(folha), esc)).toBe(true);
+    expect(folha.dispatchEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('modal do MUI embaixo e popup do ReUI em cima: manda Esc só para o de cima', () => {
+    const baixo = mui(); const cima = reui();
+    expect(closeTopModal(doc(baixo, cima), esc)).toBe(true);
+    expect(cima.dispatchEvent).toHaveBeenCalledTimes(1);
+    expect(baixo.dispatchEvent).not.toHaveBeenCalled();
+  });
+
+  it('popup animando o fechamento (data-closed) ou escondido do leitor de tela não conta como aberto', () => {
+    expect(hasOpenOverlay(doc(reui(true)))).toBe(false);
+    expect(closeTopModal(doc(reui(true)), esc)).toBe(false);
+    expect(hasOpenOverlay(doc(reui(false, true)))).toBe(false);
+  });
+
+  it('sem overlay: o Voltar segue o caminho normal (hasOpenOverlay é false e ninguém recebe Esc)', () => {
+    expect(hasOpenOverlay(doc())).toBe(false);
+    expect(closeTopModal(doc(), esc)).toBe(false);
   });
 });

@@ -1,0 +1,5 @@
+• Área do médico reformulada para o celular: o que atender hoje em um olhar
+• Ficha com resumo de 30 segundos; pedidos e receitas em abas próprias, com timbrado e assinatura
+• Receita e pedido de exame mostram a alergia do paciente no topo da folha
+• Botão Voltar do celular fecha primeiro a janela aberta, sem fechar a ficha
+• "Sair da conta" no menu do avatar e resultado do seu pedido no painel

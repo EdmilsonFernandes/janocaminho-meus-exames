@@ -14,6 +14,7 @@ import CheckRoundedIcon from '@mui/icons-material/CheckRounded';
 import FormatQuoteRoundedIcon from '@mui/icons-material/FormatQuoteRounded';
 import OpacityRoundedIcon from '@mui/icons-material/OpacityRounded';
 import { API_URL, photoUrlFor } from '../../../config';
+import type { DocAllergy } from '../docs/DocSheet';
 import { COPPER, SEM, copperText, tealText } from '../../../theme';
 import { copyText } from '../../../utils/clipboard';
 import { DoctorPatientSwitcher } from '../DoctorPatientSwitcher';
@@ -71,6 +72,8 @@ type Props = {
   onAskAssist: () => void;
   /** Barra de abas do portal — entra logo abaixo da faixa de segurança. */
   tabs?: ReactNode;
+  /** Alergia deste paciente para os montadores de pedido/receita (null enquanto carrega). */
+  onAllergy?: (a: DocAllergy | null) => void;
   onBack: () => void;
   onSwitchPatient: (pid: string) => void;
   onOpenTab: (tab: string) => void;
@@ -92,6 +95,15 @@ type CreatSource = CreatinineInput & { examId?: string | null; examTitle?: strin
 
 const sem = (k: keyof typeof SEM) => (t: Theme) => SEM[k][t.palette.mode];
 const H = { fontFamily: 'Poppins, sans-serif' } as const;
+/**
+ * Uma linha no desktop; no celular quebra em até 2 linhas em vez de cortar com "…". Nome do paciente não
+ * pode ficar "Carlos Alberto Mene…" (identificação), nem o plano "Unimed Na…" nem o motivo da consulta —
+ * era o que saía num aparelho de 360 dp (emulador, 04/12/26).
+ */
+const WRAP2 = {
+  display: '-webkit-box', overflow: 'hidden', WebkitBoxOrient: 'vertical',
+  WebkitLineClamp: { xs: 2, sm: 1 }, whiteSpace: { xs: 'normal', sm: 'nowrap' }, overflowWrap: 'break-word',
+} as const;
 
 /* ── peças visuais ─────────────────────────────────────────────────────────────── */
 
@@ -288,6 +300,15 @@ export const ConsultaFicha = (p: Props) => {
   /* ── derivados ── */
   const allergy = parseAllergy(ctx?.allergies);
   const conditions = parseConditions(ctx?.clinicalProfile);
+  // A alergia vai também para os montadores (pedido/receita): a folha abre por cima da ficha e, sem isto, o
+  // médico prescrevia sem ver que o paciente é alérgico (conferido no emulador, 04/12/26). Enquanto o
+  // contexto carrega é null; se falhar, é "não carregou" — nunca vira "não tem alergia".
+  useEffect(() => {
+    p.onAllergy?.(ctx != null
+      ? allergy.has ? { state: 'has', text: allergy.text } : allergy.denied ? { state: 'denied' } : { state: 'unreported' }
+      : loadingExtra ? null : { state: 'unavailable' });
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [ctx, allergy.has, allergy.text, allergy.denied, loadingExtra]);
   const activeMeds = (p.medsInfo?.medications ?? []).filter((m: any) => m.active);
   const prevOf = (canon: string) => {
     const s = series[canon.toUpperCase()];
@@ -395,11 +416,11 @@ export const ConsultaFicha = (p: Props) => {
         <ButtonBase onClick={() => setSwitcher(true)} aria-label={`${name}. Trocar de paciente`} sx={{ flex: 1, minWidth: 0, justifyContent: 'flex-start', borderRadius: '12px', py: 0.5, pr: 1, gap: 1.25, textAlign: 'left' }}>
           <Avatar src={pid ? photoUrlFor(pid, 0) : undefined} sx={{ width: 40, height: 40, fontWeight: 700, fontSize: 16, bgcolor: alpha('#20b2aa', 0.12), color: tealText(t.palette.mode) }}>{name.charAt(0)}</Avatar>
           <Box sx={{ minWidth: 0 }}>
-            <Stack direction="row" alignItems="center" spacing={0.25}>
-              <Typography noWrap sx={{ ...H, fontWeight: 700, fontSize: 16.5, lineHeight: 1.2 }}>{name}</Typography>
-              <ExpandMoreRoundedIcon sx={{ fontSize: 18, color: 'text.secondary', flexShrink: 0 }} />
+            <Stack direction="row" alignItems="flex-start" spacing={0.25}>
+              <Typography component="span" sx={{ ...H, ...WRAP2, fontWeight: 700, fontSize: 16.5, lineHeight: 1.2 }}>{name}</Typography>
+              <ExpandMoreRoundedIcon sx={{ fontSize: 18, color: 'text.secondary', flexShrink: 0, mt: '2px' }} />
             </Stack>
-            <Typography noWrap sx={{ fontSize: 12.5, color: 'text.secondary', fontWeight: 500 }}>
+            <Typography component="span" sx={{ ...WRAP2, fontSize: 12.5, color: 'text.secondary', fontWeight: 500 }}>
               {[age != null ? `${age} anos` : null, sex === 'male' ? 'masculino' : sex === 'female' ? 'feminino' : null, p.patient?.convenio || 'particular'].filter(Boolean).join(' · ')}
             </Typography>
           </Box>
@@ -497,7 +518,7 @@ export const ConsultaFicha = (p: Props) => {
         <Typography noWrap sx={{ fontWeight: 700, fontSize: 14 }}>
           {new Date(tele.dueDate).toDateString() === new Date().toDateString() ? 'Hoje' : new Date(tele.dueDate).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })}, {new Date(tele.dueDate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
         </Typography>
-        <Typography noWrap sx={{ fontSize: 12.5, color: 'text.secondary', fontWeight: 500 }}>
+        <Typography component="span" sx={{ ...WRAP2, fontSize: 12.5, color: 'text.secondary', fontWeight: 500 }}>
           {tele.consentAt ? 'consentiu ✓' : <Box component="span" sx={{ color: sem('warn') }}>sem consentimento</Box>}
           {' · '}{tele.title && tele.title !== 'Teleconsulta médica' ? tele.title : 'Teleconsulta'}
         </Typography>

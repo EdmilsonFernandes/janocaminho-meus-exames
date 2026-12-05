@@ -9,7 +9,7 @@ import { copyText } from '../../../utils/clipboard';
 import { buildPrescriptionHtml, buildPrescriptionText, hasLetterhead, type DocDoctor, type RxItem } from '../../../utils/clinicDoc';
 import { A4Preview } from './A4Preview';
 import { RxItemEditor, type RxAux } from './RxItemEditor';
-import { DocSection, DocSheet, PickChip } from './DocSheet';
+import { DocSection, DocSheet, PickChip, type DocAllergy } from './DocSheet';
 import { newId, outputDocument, type DocSettings, type RxTemplate } from './useDocSettings';
 import { openWhatsAppText } from './shareText';
 
@@ -23,13 +23,15 @@ const full = (i: Partial<RxItem>): RxItem => ({ ...BLANK, ...i });
  * digita, do catálogo de produtos (nome e apresentação, sem dose) e dos modelos que ELE salvou.
  * Na folha os itens saem agrupados por via quando o médico informou a via de cada um.
  */
-export function PrescriptionBuilder({ open, onOpenChange, token, patientId, patientName, doctor, settings, saveSettings, initial, convenio, onIssued, onEditLetterhead }: {
+export function PrescriptionBuilder({ open, onOpenChange, token, patientId, patientName, doctor, settings, saveSettings, initial, convenio, allergy, onIssued, onEditLetterhead }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   token: string;
   patientId: string;
   patientName: string;
   doctor: DocDoctor;
+  /** Alergia do paciente no cabeçalho da folha: receita nunca abre sem dizer em que pé ela está. */
+  allergy?: DocAllergy | null;
   settings: DocSettings;
   saveSettings: (patch: Partial<DocSettings>) => Promise<string | null>;
   initial?: { items: readonly RxItem[]; notes?: string };
@@ -141,7 +143,7 @@ export function PrescriptionBuilder({ open, onOpenChange, token, patientId, pati
   );
 
   return (
-    <DocSheet open={open} onOpenChange={onOpenChange} title="Receita" patientName={patientName} steps={STEPS} step={step} onStep={(i) => { if (status === 'idle') setStep(i); }} footer={footer}>
+    <DocSheet open={open} onOpenChange={onOpenChange} title="Receita" patientName={patientName} steps={STEPS} step={step} allergy={allergy} onStep={(i) => { if (status === 'idle') setStep(i); }} footer={footer}>
       {step === 0 ? (
         <div className="flex flex-col divide-y divide-border">
           <DocSection title="Seus modelos" hint={settings.rxTemplates.length ? 'Um toque preenche a receita; depois ajuste o que precisar.' : 'Você ainda não tem modelos. Escreva uma receita e salve como modelo no passo 2.'}>

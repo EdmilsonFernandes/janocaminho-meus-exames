@@ -45,6 +45,7 @@ import MoreVertIcon from '@mui/icons-material/MoreVert';
 import AssignmentAddIcon from '@mui/icons-material/AssignmentAdd';
 import CloseIcon from '@mui/icons-material/Close';
 import { openTelemedicinaRoom } from '../utils/telemedicina';
+import { hasOpenOverlay } from '../utils/backNavigation';
 import { enableAtenderAgora, disableAtenderAgora, resumeAtenderAgora, subscribeAtenderAgora, clearAtenderOffer, takeAtenderNotice, getAtenderAgora } from '../utils/atenderAgora';
 import { DrExame } from '../components/DrExame';
 import { OtpInput } from '../components/OtpInput';
@@ -61,6 +62,7 @@ import { DoctorChangePasswordForm } from '../components/doctors/portal/DoctorCha
 import { NotesTab, Empty } from '../components/doctors/portal/NotesTab';
 import { CollectionChecklistPanel } from '../components/doctors/portal/CollectionChecklistPanel';
 import { ClinicDocsCard, type DocKind } from '../components/doctors/docs/ClinicDocsCard';
+import type { DocAllergy } from '../components/doctors/docs/DocSheet';
 import { LetterheadCard } from '../components/doctors/docs/Letterhead';
 import { PortalInvites } from '../components/doctors/portal/PortalInvites';
 import { PortalQuestions } from '../components/doctors/portal/PortalQuestions';
@@ -582,6 +584,9 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
   const [payLoading, setPayLoading] = useState(false);
   const [payMethod, setPayMethod] = useState<'pix' | 'card'>('pix');
   const [docTab, setDocTab] = useState<DocTab>('exams'); // sub-aba de "Pedir & Receitar"
+  // Alergia do paciente aberto (a Ficha carrega o contexto e repassa): vai para o cabeçalho dos montadores
+  // de pedido/receita — "Prescrever" abre a folha por cima da ficha e a alergia ficava invisível.
+  const [docAllergy, setDocAllergy] = useState<DocAllergy | null>(null);
   // Banner "Dr. Exame Pro" dismissível (persiste no localStorage). Só re-aparece se limparem a flag.
   const [payDismissed, setPayDismissed] = useState<boolean>(() => { try { return localStorage.getItem('doctorPayDismissed') === '1'; } catch { return false; } });
   const h = { Authorization: `Bearer ${token}` };
@@ -759,6 +764,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
     setNewSince(before && hasNewExam(p, seen) ? new Date(before).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : null);
     if (opid) setSeen(markSeen('me', opid));
     setSelected(p);
+    setDocAllergy(null);
     setView('patients');
     const pScopes: string[] = p.scopes ?? [];
     const pTabs = computeTabs(pScopes);
@@ -1298,8 +1304,11 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
   };
   // Escuta o evento global 'app:back' (dispatchado pelo handler central no App.tsx).
   // Trata o back por estado (fecha exame → paciente → lista) e cancela o default p/ o App não sair do app.
+  // Com diálogo, folha ou menu aberto NÃO intercepta: o Voltar fecha primeiro o que está em cima
+  // (handler central). Antes a ficha fechava por baixo do montador de pedido/receita, e no Painel o
+  // app ia para segundo plano com o diálogo de convite ou o menu do avatar abertos (emulador, 04/12/26).
   useEffect(() => {
-    const handler = (e: Event) => { e.preventDefault(); backRef.current(); };
+    const handler = (e: Event) => { if (hasOpenOverlay()) return; e.preventDefault(); backRef.current(); };
     window.addEventListener('app:back', handler);
     return () => window.removeEventListener('app:back', handler);
   }, []);
@@ -1914,13 +1923,24 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                 else if (action === 'cancel') cancelTele(tc.id, selected.patient.id);
               }}
               onNotify={(message, severity = 'info') => snackbar({ message, severity })}
+              onAllergy={setDocAllergy}
               tabs={supportedTabs.length > 1 ? (
-              <Box id="patient-tabs-section" sx={{ bgcolor: 'background.paper', border: { xs: 0, md: '1px solid' }, borderBottom: '1px solid', borderColor: 'divider', mx: { xs: -2, md: 0 }, px: { xs: 1, sm: 2 }, borderRadius: { md: '14px' }, scrollMarginTop: '120px' }}>
+              <Box id="patient-tabs-section" sx={{ bgcolor: 'background.paper', border: { xs: 0, md: '1px solid' }, borderBottom: '1px solid', borderColor: 'divider', mx: { xs: -2, md: 0 }, px: { xs: 1, sm: 2 }, borderRadius: { md: '14px' }, scrollMarginTop: { xs: '8px', md: '120px' } }}>
                 <Tabs
                   /* A aba ativa pode ser um destino de TILE (questions/notes) que não está na
                      barra — value=false evita warning do MUI e mantém nenhuma aba marcada. */
                   value={curFamily?.id ?? false}
-                  onChange={(_, v) => { const f = families.find((x) => x.id === v); if (f) { setTab(f.tabs.includes(lastSub.current[f.id]) ? lastSub.current[f.id] : f.tabs[0]); setSelExam(null); } }}
+                  onChange={(_, v) => {
+                    const f = families.find((x) => x.id === v);
+                    if (!f) return;
+                    setTab(f.tabs.includes(lastSub.current[f.id]) ? lastSub.current[f.id] : f.tabs[0]);
+                    setSelExam(null);
+                    // Aba tocada perto da borda de baixo (celular pequeno): o conteúdo novo começava abaixo
+                    // da dobra e a tela parecia não mudar (emulador, 360×592 dp, 04/12/26). Leva a barra de
+                    // abas para o topo só quando ela está longe dele — no desktop ela já fica no alto.
+                    const el = document.getElementById('patient-tabs-section');
+                    if (el && el.getBoundingClientRect().top > window.innerHeight * 0.3) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
                   variant="scrollable"
                   scrollButtons="auto"
                   allowScrollButtonsMobile
@@ -2141,7 +2161,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                         patientId={selected.patient.id}
                         patientName={selected.patient.fullName || selected.patient.name || 'Paciente'}
                         doctor={doctor}
-                        suggested={docSuggested}
+                        suggested={docSuggested} allergy={docAllergy}
                         suggestions={docSuggestions}
                         only="exam-order"
                         launcherTitle="Novo pedido de exames"
@@ -2159,7 +2179,7 @@ const DoctorDashboard = ({ token, onLogout }: { token: string; onLogout: () => v
                         patientId={selected.patient.id}
                         patientName={selected.patient.fullName || selected.patient.name || 'Paciente'}
                         doctor={doctor}
-                        suggested={docSuggested}
+                        suggested={docSuggested} allergy={docAllergy}
                         only="prescription"
                         launcherTitle="Nova receita"
                         convenio={selected.convenio ?? null}
