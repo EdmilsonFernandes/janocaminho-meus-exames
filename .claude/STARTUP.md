@@ -1,5 +1,11 @@
 # Startup Sequence
 
+## PASSO 0 — Continuidade (Claude e Codex)
+
+Ler `docs/AI_WORKFLOW.md` e `docs/work/README.md`, abrir o checkpoint da tarefa e conferir branch, HEAD, status e diff. O protocolo compartilhado rege início, checkpoints e encerramento; as etapas abaixo detalham a navegação técnica. Só retomar trabalho compatível com o pedido atual.
+
+Disponibilidade de Graphify/Serena/GSD deve ser verificada na sessão. As afirmações históricas abaixo não comprovam conexão atual. Se indisponíveis, registrar o fallback para ferramentas disponíveis, sem bloquear leitura ou documentação.
+
 > Sequência obrigatória ao iniciar qualquer conversa neste projeto, **antes de alterar código**.
 > Objetivo: entender o projeto inteiro antes de tocar em qualquer arquivo (nada "no escuro").
 

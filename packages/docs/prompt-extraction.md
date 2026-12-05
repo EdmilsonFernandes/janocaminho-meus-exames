@@ -1,45 +1,30 @@
-# Prompt de extração (visão)
+# Extração de exames
 
-Usado em `packages/server/src/extraction/claude.ts`. É a **fonte de verdade** para transformar o PDF em dados estruturados —
-a extração de texto plano embaralha as tabelas dos exames laboratoriais (validado com os PDFs reais), então o Claude lê o
-PDF por **visão** (bloco `document` nativo), preservando a estrutura 2D da tabela.
+> Revisado em 05/12/2026. Os prompts executados vivem em packages/server/src/extraction/claude.ts; este documento explica o fluxo.
 
-## Dor de cabeça (exemplo real — hemograma)
+## Leitura
 
-`pdftotext` devolve algo assim (valor e referência em linhas trocadas):
+PDF com texto usa pdftotext -layout. PDF sem texto suficiente usa OCR por páginas. Fotos usam OCR com pré-processamento.
 
-```
-HEMÁCIAS     Resultados    Homens     Mulheres ...
-HEMOGLOBINA                4,50 a 6,10
-HEMATÓCRITO  5,50 milhoes/mm3   13,0 a 16,5 ...
-```
+Foto com OCR insuficiente pode usar leitura dupla por modelos Gemini. Resultados concordantes entram na transcrição; divergências são sinalizadas. Uma leitura isolada não basta. Esse fallback não é envio genérico de PDFs ao relay GLM.
 
-Aqui `5,50` é o valor de **HEMÁCIAS**, não de HEMATÓCRITO. Texto não recupera isso. Visão sim.
+## Estruturação
 
-## Instrução enviada ao modelo (`claude-opus-4-8`, thinking adaptativo, effort high)
+O texto é enviado para estruturação. As instruções distinguem resultados, referências, data de coleta e página. O perfil não é fixado a uma pessoa de exemplo.
 
-> Você é um especialista em ler resultados de EXAMES LABORATORIAIS brasileiros (sangue, urina, etc.) a partir de um PDF.
->
-> LEIA AS TABELAS COM CUIDADO — elas têm estrutura 2D: cada analito tem um valor e várias colunas de valores de
-> referência (Homens, Mulheres, Crianças, Acima de 70 anos). NÃO confunda o valor do paciente com a faixa de referência.
->
-> PACIENTE: homem adulto, nascido em 30/11/1978 (~47 anos). Use a coluna "Homens" (ou "Adultos") como referência principal.
->
-> Para cada analito: `name`, `valueText` (como impresso), `valueNumeric` (vírgula→ponto), `unit`, `references` (TODAS as
-> colunas) e **`page`** (página 1-indexada onde leu o valor).
->
-> REGRAS CRÍTICAS:
-> - NUNCA invente um valor. Se não conseguir ler com confiança, **omita** o analito.
-> - Use a estrutura visual da tabela, não linhas soltas de texto.
-> - Vírgula decimal brasileira (17,1) vira ponto (17.1).
+O retorno passa por parsing JSON e schemas. Não há garantia de structured output: há caminhos tolerantes que registram falha do schema e seguem com JSON bruto. O pipeline normaliza nomes, unidades, escalas e referências e aplica verificações antes de persistir.
 
-Saída forçada via **structured output** (`output_config.format` + `zodOutputFormat`) — JSON válido garantido pelo schema
-Zod em `schemas.ts`. Cada item traz `page` (citação).
+Laudos copiam achados e conclusões existentes; o fluxo não interpreta diretamente imagens diagnósticas como tomografia.
 
-## Observações técnicas
+## Falhas e limites
 
-- **Citations (API) × structured output** são incompatíveis (ambos 400 juntos). Por isso não usamos a feature de
-  citações do Anthropic — em vez disso exigimos o campo `page` no JSON, e confiamos na **trava anti-alucinação**
-  (`pipeline.ts` → `sanityCheckItems`) + na UI, onde cada valor abre o PDF na página de origem para verificação humana.
-- PDF enviado como bloco `document` nativo (base64), até 100 páginas. Não rasteriza por padrão.
-- Idempotência: `exams(patientId, fileSha256)` único → re-enviar o mesmo arquivo não reprocessa.
+runExtraction() possui tentativas e timeout, grava falhas amigáveis e chama restituição de upload quando falha definitivamente. O servidor tenta recuperar exames presos em EXTRACTING no boot.
+
+Pedidos, receitas e outros documentos podem receber tratamento de desvio. Incerteza não deve virar valor inventado. Validações e concordância entre modelos reduzem erros, mas não garantem exatidão; conferir o original continua necessário.
+
+## Fontes
+
+- [Pipeline](../server/src/extraction/pipeline.ts)
+- [Prompts](../server/src/extraction/claude.ts)
+- [Schemas](../server/src/extraction/schemas.ts)
+- [Leitura dupla](../server/src/extraction/visionRead.ts)

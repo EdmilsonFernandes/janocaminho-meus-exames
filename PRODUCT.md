@@ -1,3 +1,5 @@
+> Revisão documental de 05/12/2026: comportamento atual e limites de evidência em docs/PROJECT_STATE.md; configuração de IA em docs/AI_PROVIDERS.md. Base: código local, não homologação de produção.
+
 # Product
 
 <!-- impeccable:product-schema 1 -->
@@ -11,12 +13,14 @@ web
 ## Users
 
 - **Paciente (usuário primário):** brasileiro leigo em saúde, frequentemente 40+, que recebe PDFs de laboratório e não entende os valores. Job: guardar todos os exames num lugar só, entender o que significam comparados à sua história, acompanhar evolução e chegar na consulta com perguntas prontas. Titular gerencia dependentes (esquema família).
-- **Médico (secundário, viewer):** acessa por CRM, vê um espelho read-only do app do paciente (Exames/Alterados/Relatório) para preparar a consulta. É também canal de aquisição (convites, perguntas pré-consulta).
+- **Médico:** acessa dados compartilhados conforme autorização, prepara consultas, registra notas, emite documentos e pedidos e participa de teleconsultas. Também atua como canal de aquisição por convites.
 - **Admin (interno):** opera painel react-admin (usuários, custos de crédito, configurações, auditoria LGPD, suporte).
 
 ## Product Purpose
 
-**Meus Exames** (app) com assistente **Dr. Exame** (robô mascote, IA GLM-4.6): upload de PDF de lab → extração (pdftotext → texto → GLM, nunca visão) → análise comparativa e contextual não-diagnóstica → evolução longitudinal → perguntas para o médico. Sucesso = paciente entende o exame no dia que recebe e mantém o histórico vivo (engajamento: 1º exame extraído é o momento de ativação; nudges por push/e-mail por segmento).
+**Meus Exames** (app) com assistente **Dr. Exame** (robô mascote, IA configurável): upload de PDF de lab → extração (texto/OCR → IA, com fallback de leitura dupla Gemini para fotos difíceis) → análise comparativa e contextual não-diagnóstica → evolução longitudinal → perguntas para o médico. Sucesso = paciente entende o exame no dia que recebe e mantém o histórico vivo (engajamento: 1º exame extraído é o momento de ativação; nudges por push/e-mail por segmento).
+
+O acompanhamento também inclui medicamentos, medidas, diário, lembretes, treino, composição corporal, radar hormonal e GLP-1. A rede de cuidado inclui médicos vinculados, documentos, pedidos e teleconsulta, conforme permissões e configuração.
 
 ## Positioning
 
@@ -26,7 +30,7 @@ Intérprete clínico conversacional **com memória**: não lê só o PDF do dia 
 
 - PDFs de laboratórios brasileiros: unidades bagunçadas, encoding corrompido (³→`*`), múltiplos exames num arquivo (split), datas distintas (merge por data).
 - A consulta médica é o ritual central: perguntas amarradas por análise, plano/SOAP do médico.
-- Distribuição: Play Store (Closed Testing), push FCM no Android; iPhone usa web (nudge por e-mail como fallback).
+- Distribuição Android via Capacitor e acesso web; push FCM e e-mail dependem da configuração. Etapa atual das lojas não verificada nesta revisão.
 - Produção: janocaminho.com.br/minhasaude (EC2, docker, deploy automático via git push).
 - LGPD/ANVISA: dado de saúde é sensível.
 
@@ -34,9 +38,9 @@ Intérprete clínico conversacional **com memória**: não lê só o PDF do dia 
 
 - **A IA NÃO diagnostica** — educa, compara com faixa de referência, contextualiza pelo perfil clínico; prompt explícito + pós-filtro `diagnosticGuard`.
 - **Fonte de verdade = banco, não a IA**: valores coercidos do DB (`coerceComparativo`); score/Dashboard vêm de health-summary canônico.
-- PII (CPF/RG) cifrada com pgcrypto; PDFs fora do banco (filesystem).
-- Stack travada: Node 20, Prisma 6, Capacitor 7, react-admin 5.14, MUI 7, Vite 8. IA via relay Z.ai (GLM-4.6) — sem structured output/thinking/effort.
-- Monetização: assinatura R$ 19,90/mês + créditos avulsos via PIX (custos parametrizados no banco, admin edita live).
+- PII (CPF/RG) cifrada na aplicação com AES-256-GCM; arquivos fora do banco, em disco ou S3 conforme configuração.
+- Stack travada: Node 20, Prisma 6, Capacitor 7, react-admin 5.14, MUI 7, Vite 8. IA configurável no banco, com fallback de ambiente e adapters Z.ai/Anthropic, OpenAI e Gemini; detalhes em docs/AI_PROVIDERS.md.
+- Monetização: planos e créditos, com preços, custos e quotas parametrizados. Métodos de pagamento dependem do provedor configurado.
 - APK: `navigate(0)/reload()` crasha (usar `useRefresh`); `VITE_BASE './'`; versionCode +1 sempre; ForceUpdate compara contra `min`, nunca `latest`.
 - i18n pt/en (`src/i18n/`); contas demo para Play review.
 
@@ -49,7 +53,7 @@ Intérprete clínico conversacional **com memória**: não lê só o PDF do dia 
 
 ## Evidence on Hand
 
-- App em produção funcional (`/api/health` com versionLabel de commit); Play Store em Closed Testing (gargalo conhecido: 12 testers/14d).
+- Código e evidências históricas de execução disponíveis; publicação atual deve ser conferida em /api/health e na versão do aplicativo. Revisão documental de 05/12/2026 não acessou produção.
 - Screenshots de auditoria visual no repo (audit-*.png/jpeg, incl. login mobile); material de marketing em `marketing/`.
 - **Ausências que trabalho futuro não pode fabricar:** sem depoimentos/casos de cliente reais, sem números públicos de usuários, sem validação clínica formal do score.
 

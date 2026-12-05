@@ -1,109 +1,39 @@
-# Provedores de IA (camada de abstração `llm/`)
+# Provedores de IA
 
-> **Anti-dependência:** o app não fica refém de um só provedor de IA. Trocar de Anthropic/Z.ai para OpenAI ou Gemini é **só `.env`** — sem mexer no código das features.
+> Revisado em 05/12/2026 a partir de packages/server/src/llm/ e do fluxo de extração.
 
-## Como funciona
+## Configuração
 
-Toda chamada de IA passa por `getLlm()` (`packages/server/src/llm/index.ts`), que devolve o adapter ativo conforme `AI_PROVIDER`:
+A configuração persistida no banco, administrada pelo painel de IA, precede o fallback de ambiente. initLlm() carrega no boot e refreshLlm() aplica mudanças em runtime. Alterar apenas AI_PROVIDER pode não substituir o banco.
 
-```
-AI_PROVIDER=anthropic  →  AnthropicAdapter  (Z.ai / GLM — PADRÃO)
-AI_PROVIDER=openai     →  OpenAIAdapter     (fetch /chat/completions)
-AI_PROVIDER=gemini     →  GeminiAdapter     (fetch generateContent)
-```
+Adapters: Anthropic/Z.ai, OpenAI e Gemini. getModel() resolve o modelo configurado; não presumir GLM-4.6 fixo. Consulte ai-config.ts para resolução e preferências por operação.
 
-Interface comum (`llm/types.ts`): `stream({system, messages, maxTokens})` → `{onText, final}` (chat/SSE) e `complete()` (non-stream). Cada adapter traduz pro formato do seu provedor.
+Para Z.ai, usar ANTHROPIC_AUTH_TOKEN e ANTHROPIC_BASE_URL. Não introduzir chave Anthropic direta no fluxo do relay. Chaves ficam no servidor.
 
-**Onde a IA é usada** (todos via `getLlm()`):
-- `analysis/chat.ts` — chat do Dr. Exame (stream SSE).
-- `extraction/claude.ts` — extração de exames (pdftotext→IA→JSON).
-- `analysis/health-summary.ts` — relatório consolidado + health-summary (JSON).
-- `analysis/risk-action-plan.ts` — plano de ação (markdown).
-- `jobs/healthNudges.ts` — dica diária (non-stream).
-- `routes/item.routes.ts` — "explicar analito" (JSON).
+## Failover
 
-> A **coerência anti-alucinação** (`coerceComparativo`, `coerceStaleness` em `health-summary.ts`) roda **depois** da IA — vale pra **qualquer provider**. Os valores numéricos do relatório sempre casam com o banco.
+FallbackProvider tenta provedores com chave configurada quando o erro é classificado como problema de provedor. Inclui cooldown do primário e tratamento de resposta vazia no caminho complete(). Erros de requisição não provocam troca indiscriminada.
 
----
+O backup usa seu próprio modelo. No streaming, a troca ocorre antes da entrega do texto para evitar duplicação.
 
-## Configuração (setup do zero)
+O adapter Anthropic envia thinking: { type: 'disabled' } para modelos glm-5*. Não generalizar restrições para todos os modelos. Extração solicita JSON e faz parsing/validação no código, sem garantia de structured output pelo relay.
 
-Copie `packages/server/.env.example` → `packages/server/.env` e escolha UM provedor:
+## Exceções da extração
 
-### Padrão: Anthropic via relay Z.ai (GLM-4.6) — recomendado, mais barato
-```bash
-AI_PROVIDER=anthropic
-ANTHROPIC_AUTH_TOKEN=<seu token Z.ai>
-ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic
-ANTHROPIC_MODEL=glm-4.6
-EXTRACTION_MODEL=glm-4.6
-```
-> **NUNCA** use `ANTHROPIC_API_KEY` real da console.anthropic.com em prod (caro). O relay Z.ai fala o protocolo Anthropic mas roda GLM. Restrições do relay: **sem** structured output / thinking / effort.
+O fluxo principal envia texto de PDF/OCR. Há segunda opinião com adapter Gemini e leitura visual dupla de fotos difíceis em extraction/visionRead.ts. Nem toda chamada passa exclusivamente por getLlm().
 
-### Alternativa: OpenAI (ou Azure, OpenRouter, Together — qualquer `/chat/completions`)
-```bash
-AI_PROVIDER=openai
-OPENAI_API_KEY=sk-...
-OPENAI_BASE_URL=https://api.openai.com/v1   # mude p/ Azure/OpenRouter se usar
-OPENAI_MODEL=gpt-4o-mini
-```
+As guardas do resumo alinham comparativos ao banco; não comprovam que a leitura original está correta. Conferência do documento continua necessária.
 
-### Alternativa: Google Gemini
-```bash
-AI_PROVIDER=gemini
-GEMINI_API_KEY=AIza...
-GEMINI_MODEL=gemini-2.0-flash
-```
+## Operação
 
-Sem `AI_PROVIDER`, default = `anthropic` (não quebra).
+Trocas devem considerar banco, ambiente, credenciais e modelos disponíveis. Após aplicar a mudança, verificar logs e uma operação real. Mudanças por ambiente exigem recriação do processo/container conforme o procedimento operacional e respeito à precedência do banco.
 
----
+Não expor chaves em logs ou documentação. A disponibilidade efetiva de provedores não foi verificada nesta revisão.
 
-## Trocar em produção (quando a chave/assinatura cair)
+## Fontes
 
-1. Edite `.env.prod` na EC2 (`~/meus-exames/janocaminho-meus-exames/.env.prod`):
-   ```bash
-   AI_PROVIDER=openai
-   OPENAI_API_KEY=sk-...
-   ```
-2. Recrie o container (env_file é lido no create):
-   ```bash
-   cd ~/meus-exames/janocaminho-meus-exames
-   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --force-recreate
-   ```
-3. Confira o log: `docker logs meus-exames-app --tail 5 | grep llm` → `provider ativo: openai`.
-
-Pronto — chat, extração, relatório etc. passam a usar o novo provedor. Zero mudança de código.
-
-> Em emergência (sem restart), dá pra isolar um teste: `docker exec -w /app/packages/server -e AI_PROVIDER=openai -e OPENAI_API_KEY=... meus-exames-app node -e "..."`.
-
----
-
-## Validar um provider (teste rápido)
-
-```bash
-cd packages/server
-AI_PROVIDER=openai OPENAI_API_KEY=sk-... node -e "
-  const {getLlm} = require('./dist/src/llm');
-  getLlm().complete({system:'Responda só: PONG', messages:[{role:'user',content:'ping'}], maxTokens:10})
-    .then(r => console.log('OK:', r.text)).catch(e => console.log('ERR:', e.message));
-"
-```
-(Em prod, compile antes: `npm run build --workspace packages/server` — path do dist é `dist/src/llm/index.js`.)
-
----
-
-## Adicionar um novo provedor (futuro)
-
-1. Crie `packages/server/src/llm/<provider>.ts` implementando `LlmProvider` (`stream`/`complete`).
-2. Adicione no switch de `getLlm()` (`llm/index.ts`) e em `MODEL`.
-3. Adicione as vars em `config.ts` + `.env.example`.
-Sem tocar nos 7 pontos de uso.
-
-## Troubleshooting
-| Sintoma | Causa | Fix |
-|---|---|---|
-| `..._API_KEY não configurada` | `AI_PROVIDER=X` mas a chave de X falta | setar a chave do provider escolhido |
-| Provider errado ativo | `AI_PROVIDER` não respeitado | o `config` é lido no boot — reinicie o container |
-| Relay Z.ai rejeita modelo | usou `claude-opus-4-8` no Z.ai | use `glm-4.6` (ANTHROPIC_MODEL) |
-| Extração alucina valores | (independente de provider) | já corrigido por `coerceComparativo`/`coerceStaleness` — valores vêm do DB |
+- [Seleção e failover](../packages/server/src/llm/index.ts)
+- [Configuração](../packages/server/src/llm/ai-config.ts)
+- [Adapter Anthropic](../packages/server/src/llm/anthropic.ts)
+- [Extração](../packages/server/src/extraction/claude.ts)
+- [Leitura dupla](../packages/server/src/extraction/visionRead.ts)

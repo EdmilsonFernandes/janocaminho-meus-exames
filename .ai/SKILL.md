@@ -3,6 +3,8 @@ name: meus-exames-dev
 description: Regras, convenções, gotchas e procedimentos do projeto Meus Exames (React-admin + Capacitor + Express + Prisma + GLM). Use ao tocar qualquer parte do código, buildar, deployar ou debugar.
 ---
 
+> Revisão documental de 05/12/2026: comportamento atual e limites de evidência em docs/PROJECT_STATE.md; configuração de IA em docs/AI_PROVIDERS.md. Base: código local, não homologação de produção.
+
 # Meus Exames — Skill de Desenvolvimento
 
 ## Stack (NÃO MUDAR SEM PENSAR)
@@ -14,10 +16,10 @@ description: Regras, convenções, gotchas e procedimentos do projeto Meus Exame
 | react-admin | 5.14 | Bundles MUI próprio |
 | @mui/material | ^7 (não 9) | Duplicate copy + type errors em 9 |
 | Vite | 8 (rolldown) | `codeSplitting` (não `manualChunks`) |
-| IA | GLM-4.6 via relay Z.ai (padrão); trocável p/ OpenAI/Gemini | Camada `llm/` (anti-dependência): `AI_PROVIDER=anthropic\|openai\|gemini` + chave do provider escolhido. Padrão: `ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic` (model `glm-4.6`). NUNCA `ANTHROPIC_API_KEY` real; relay NÃO suporta `output_config`, `thinking`, `effort`. Ver `docs/AI_PROVIDERS.md`. |
+| IA | GLM-4.6 via relay Z.ai (padrão); trocável p/ OpenAI/Gemini | Camada `llm/` (anti-dependência): `AI_PROVIDER=anthropic\|openai\|gemini` + chave do provider escolhido. Padrão: `ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic` (model `glm-4.6`). NUNCA `ANTHROPIC_API_KEY` real; não depender de structured output do relay; o adapter envia thinking disabled para glm-5*. Ver `docs/AI_PROVIDERS.md`. |
 | Postgres | porta 5433 | janocaminho ocupa 5432 |
 | Backend | porta 4001 | janocaminho ocupa 4000 |
-| Extracao | pdftotext → texto → GLM | NUNCA visão (relay alucina em PDF/imagem) |
+| Extracao | pdftotext/OCR → texto → IA configurada | Texto/OCR como caminho principal; fallback visual duplo Gemini para fotos difíceis |
 
 ## Arquitetura (monorepo npm workspaces)
 ```

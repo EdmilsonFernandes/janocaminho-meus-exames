@@ -1,134 +1,75 @@
-# Meus Exames 🩺
+# Meus Exames / Dr. Exame
 
-Sistema pessoal de gestão de exames com IA. Você envia o **PDF/foto do exame**, a IA extrai os valores
-estruturados, você acompanha a **evolução**, **conversa** com um assistente de saúde e é **direcionado ao
-especialista certo** quando algo vem alterado. Análise **educativa** — **não** substitui o médico.
+Plataforma de acompanhamento de saúde para pacientes, famílias e médicos. Centraliza exames e histórico, explica resultados de forma educativa e apoia a preparação e continuidade das consultas.
 
-Roda como **app web (react-admin)** e gera **APK/AAB Android** via Capacitor.
+> Revisado em 05/12/2026 com base no código local, incluindo alterações em andamento. Implementação não comprova publicação ou homologação.
 
-## ✨ Funcionalidades
+## Funcionalidades
 
-- **Extração por IA** — envia PDF/imagem → `pdftotext` (Poppler) extrai o texto → **GLM** (relay Z.ai) estrutura os valores com faixa de referência e página de origem. *(Não usamos visão — o relay lê texto; evita alucinação.)*
-- **Resumo + Relatório consolidado** — análise comparativa (anterior × atual), pontos de atenção, perguntas pro médico. Relatório multi-exame de 1 página, compartilhável por **link com PIN** (12 horas).
-- **Chat inteligente (economiza tokens)** — perguntas **fáticas** ("qual meu último TSH?", "quantos exames tenho?") são respondidas **do banco, na hora e de graça** (sem chamar a IA). Só perguntas interpretativas vão à IA. Log: `[chat] router_hit` vs `router_miss → IA`.
-- **Evolução + Previsão** — gráfico de tendência com regressão linear; **previsão de quando um marcador sai da faixa** (recurso **Premium** — borrado p/ plano grátis).
-- **Valores alterados + Telemedicina por marcador** — lista os fora-da-faixa e, em cada um, um botão **"Agendar com {especialista}"** leva ao **Doctoralia** na especialidade certa (TSH→endócrino, hemograma→hemato, lipídios→cardio, creatinina→nefro, TGO/TGP→gastro, ácido úrico→reumato).
-- **Score de Saúde + Família** — score 0–100 por dependente + comparativo familiar e alertas cruzados.
-- **Créditos + Pagamentos** — upload grátis; IA consome créditos (resumo 10 / consolidado 30 / chat 3). Trial de 100. **Premium R$19,90/mês** (1500 créditos) ou **pacotes avulsos via PIX/cartão/débito** (Mercado Pago).
-- **Acessível** — **VLibras** (Libras) integrado.
-- **LGPD** — PII criptografada em coluna, PDFs fora do banco, exclusão total da conta a qualquer momento.
+- Paciente e família: PDF/foto de exames, resultados, referências, evolução, panorama, relatórios e chat.
+- Rotina: medicamentos, lembretes, medidas, diário, vacinas, despesas e cartão de emergência.
+- Acompanhamentos: saúde esportiva, treino, composição corporal, radar hormonal e GLP-1.
+- Área médica: compartilhamento autorizado, perguntas, notas, documentos, pedidos, checklist de coleta e teleconsulta.
+- Administração: usuários, suporte, campanhas, métricas, planos, créditos, pagamentos e configuração da IA.
 
-## Stack
+A proposta é educativa e de organização do cuidado; não substitui avaliação médica nem representa certificação clínica.
 
-- **Frontend:** react-admin v5 + Material-UI v7 + Recharts (Vite 8, HashRouter base `/minhasaude/`) — `packages/web`
-- **Backend:** Node 20 + Express 5 + Prisma 6 + PostgreSQL 16 — `packages/server`
-- **IA:** GLM (`glm-4.6`) via relay Z.ai (`ANTHROPIC_BASE_URL`); extração por **texto** (Poppler `pdftotext -layout`)
-- **Mobile:** Capacitor 7 (APK/AAB) — `packages/mobile`
-- **Testes:** Vitest + supertest (API) — `packages/server/test`
-- **Deploy:** build no GitHub (GHCR) → EC2 só faz pull (zero build na máquina)
+## Fluxo dos exames
+
+PDF → texto com pdftotext; PDF sem texto e fotos → OCR. Fotos com OCR insuficiente podem recorrer a leitura dupla Gemini, com comparação dos resultados e indicação de incerteza. O texto é estruturado por IA, normalizado e persistido para alimentar o histórico.
+
+As validações reduzem erros, mas não garantem exatidão. O documento original continua necessário para conferência.
 
 ## Arquitetura
 
-```
-                 ┌──────────────────────────────┐
-   react-admin ─▶│  Backend Express (:4001)       │──▶ PostgreSQL (Docker :5433)
-   (web/mobile)  │  • auth JWT + OTP              │──▶ GLM via relay (extração/análise)
-                 │  • upload PDF → pdftotext→IA   │──▶ Mercado Pago (pagamentos)
-                 │  • resumo/consolidado/chat     │──▶ SMTP Zoho (e-mail)
-                 │  • pré-roteador de chat (free) │──▶ S3 (PDFs em prod)
-                 └──────────────────────────────┘
-```
-
-A chave da IA **só vive no backend**. Portas: backend **4001**, Postgres **5433** (o `janocaminho` ocupa 4000/5432).
-
-## Pré-requisitos
-
-- Node 20+, Docker (Postgres)
-- `ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN` (relay Z.ai/GLM) + `ANTHROPIC_MODEL=glm-4.6` — obrigatório p/ extração/análise
-- Para APK/AAB: JDK 17+ e Android SDK (só na hora de empacotar)
-
-## Setup (1ª vez)
-
-```bash
-npm install
-cp packages/server/.env.example packages/server/.env   # ANTHROPIC_*, JWT_SECRET, APP_ENCRYPTION_KEY
-node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"   # → APP_ENCRYPTION_KEY
-cp packages/web/.env.example packages/web/.env         # VITE_API_URL
-
-npm run db:up
-npm run db:migrate
-npm run db:seed        # cria edmilson@exemplo.com / troque123
-```
-
-> ⚠️ As **migrations do projeto estão desatualizadas** vs o `schema.prisma` (faltam colunas `credits`, tabela `vaccines`). Se o `db:migrate` reclamar, sincronize com `prisma db push`: `DATABASE_URL=… npx prisma db push --skip-generate` (no `packages/server`).
-
-## Rodar (desenvolvimento)
-
-```bash
-npm run dev      # backend (:4001) + web (:5173)
-```
-
-Abra http://localhost:5173. Login dev: `edmilson@exemplo.com` / `troque123`.
-
-## Testar (automatizado)
-
-```bash
-npm test --workspace packages/server     # 64 testes de integração de API (vitest+supertest)
-```
-
-> ⚠️ **Sempre rode assim** (do repo root). **Nunca** `npx vitest` solto da raiz: sem CWD=`packages/server`, o vitest não carrega o config/setup → roda sem DB de teste nem mocks → pode atingir o **DB de dev**. O `resetDb()` tem trava que recusa truncar se o `DATABASE_URL` não for o de teste.
-
-## Use-case (testar em produção)
-
-1. **Login** → `https://janocaminho.com.br/minhasaude/` (sua conta).
-2. **Enviar exame** → PDF/foto → status *Extraindo* → *Pronto*. Abra e veja valores por painel com página de origem.
-3. **Resumo IA** → "Gerar resumo" (−10 créditos). **Consolidado** junta os últimos exames (−30).
-4. **Chat** → pergunte:
-   - `"qual foi meu último TSH?"` → **resposta na hora, grátis** (roteador; log `router_hit`).
-   - `"o que significa TSH alto?"` → vai pra **IA** (−3 créditos; log `router_miss`).
-5. **Valores alterados** → cada item alterado mostra **"Agendar com {especialista}"** → abre o **Doctoralia** na especialidade certa.
-6. **Tendências** → escolha um analito → gráfico + previsão. Conta **grátis**: previsão **borrada** ("Ver planos"). **Premium**: vê normal.
-7. **Planos** → assinar mensal (R$19,90) ou comprar créditos (PIX/cartão).
-
-## APK / AAB (Android)
-
-```bash
-cd packages/mobile
-npm run add:android     # 1ª vez (precisa Android SDK)
-npm run sync            # recompila o web e sincroniza
-npm run apk             # → app-debug.apk
-npm run aab             # → app-release.aab (Play Store)
-```
-
-O app no celular é **cliente** — precisa do backend em HTTPS. Nunca embarque a chave da IA no app.
-
-## Deploy (GHCR → EC2)
-
-`git push origin main` → `publish-ghcr.yml` builda a imagem no GitHub → `deploy.yml` SSHa no EC2 e faz `pull` + `recreate` (sem build na máquina). Health: `https://janocaminho.com.br/minhasaude/api/health`.
-
-Variáveis de build do front (GitHub → Settings → Variables): `VITE_BASE=/minhasaude/`, `VITE_API_URL=/minhasaude/api`, `VITE_TELEMEDICINE_URL=` (link do botão; vazio = oculto). Segredos do servidor no `.env.prod` (EC2): relay IA, SMTP Zoho, `JWT_SECRET`, `APP_ENCRYPTION_KEY`, `MP_ACCESS_TOKEN`, `DATABASE_URL`, S3.
-
-## Scripts úteis
-
-| Comando | O que faz |
+| Pacote | Responsabilidade |
 |---|---|
-| `npm run dev` | backend + web (dev) |
-| `npm test --workspace packages/server` | testes de API (vitest) |
-| `npm run db:up` / `db:down` | sobe/desce o Postgres |
-| `npm run db:migrate` | aplica migrações Prisma |
-| `npm run db:seed` | cria usuário + paciente |
-| `npm run db:studio` | Prisma Studio |
-| `npm run test:extract --workspace packages/server -- samples/laudo_1.pdf` | testa extração isolada |
+| packages/server | Node 20, Express 5, Prisma 6, PostgreSQL; API e jobs |
+| packages/web | React 19, react-admin 5, MUI 7 e Vite 8 |
+| packages/mobile | Shell Capacitor 7 e integrações nativas |
+| packages/shared | Tipos e lógica compartilhada |
 
-## Segurança / LGPD / ANVISA
+Backend local: 4001; PostgreSQL: 5433. IA configurável pelo banco, com fallback de ambiente e adapters Anthropic/Z.ai, OpenAI e Gemini. Arquivos em disco ou S3; chaves de integração ficam no servidor.
 
-- Dados de saúde são **sensíveis** (LGPD). PII (CPF) criptografada em coluna; PDFs fora do banco (disco/S3).
-- IA posicionada como **educação + preparo p/ consulta**, **não diagnóstico** (prompt + pós-filtro; evita enquadramento ANVISA como software médico).
-- Exclusão total da conta + dados a qualquer momento (LGPD/Play Store).
-- Backups: pg dump + arquivos → S3, cron diário (`scripts/pg-backup.sh`).
+Planos, custos, quotas e métodos de pagamento dependem da configuração. PIX possui suporte a Mercado Pago, OpenPix e Asaas; presença do código não comprova ativação do provedor.
+
+## Desenvolvimento e validação
+
+Instale com `npm install`, copie os .env.example dos pacotes server/web para seus .env e configure banco, autenticação, criptografia e integrações necessárias.
+
+```bash
+npm run db:up
+npm exec --workspace packages/server -- prisma generate
+# Apenas banco local dedicado: conferir DATABASE_URL antes.
+npm exec --workspace packages/server -- prisma db push
+npm run dev
+```
+
+Em produção usar migrations versionadas e prisma migrate deploy, nunca db push.
+
+```bash
+npm run typecheck --workspace packages/server
+npm run typecheck --workspace packages/web
+npm test --workspace packages/server
+npm test --workspace packages/web
+```
+
+Testes de servidor exigem banco de teste e setup do pacote. Nunca executar npx vitest solto na raiz. Build do Vite não substitui typecheck.
+
+## Distribuição
+
+Web/server: CI com gates de verificação, testes e build → GHCR → EC2. Android: npm run sync no pacote mobile e build Gradle; mudanças no bundle exigem novo aplicativo, incremento de versionCode e notas de versão.
 
 ## Documentação
 
-- `DEPLOY.md` — deploy GHCR/EC2 + variáveis
-- `packages/docs/` — prompts de extração/saúde, schema da extração
-- `C:\Users\esantos\.claude\projects\...\memory\` — memórias do projeto (stack, deploy, monetização, testes)
+- [Como Claude e Codex trabalham e retomam tarefas](docs/AI_WORKFLOW.md)
+- [Checkpoints de trabalho](docs/work/README.md)
+
+- [Produto](PRODUCT.md)
+- [Estado atual e fontes no código](docs/PROJECT_STATE.md)
+- [Índice e precedência documental](docs/README.md)
+- [IA](docs/AI_PROVIDERS.md)
+- [Extração](packages/docs/prompt-extraction.md)
+- [Arquitetura](.claude/ARCHITECTURE.md)
+- [Regras](CLAUDE.md)
+- [Deploy](DEPLOY.md)

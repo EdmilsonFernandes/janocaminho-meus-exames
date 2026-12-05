@@ -1,4 +1,14 @@
+> Revisão documental de 05/12/2026: comportamento atual e limites de evidência em docs/PROJECT_STATE.md; configuração de IA em docs/AI_PROVIDERS.md. Base: código local, não homologação de produção.
+
 # Meus Exames — Regras do Projeto
+
+## Continuidade compartilhada com Codex
+
+Antes de começar, ler `docs/AI_WORKFLOW.md`, `docs/work/README.md` e o registro da tarefa relacionada ao pedido. Atualizar o checkpoint durante o trabalho e antes de encerrar. Documentos funcionais afetados são atualizados junto da implementação. Não depender apenas da memória privada da sessão.
+
+@docs/AI_WORKFLOW.md
+
+O Codex entra por `AGENTS.md`; ambos seguem o mesmo protocolo. Não presumir que arquivos importados por `@` ou ferramentas disponíveis numa sessão estarão carregados em outra.
 
 > **Guia completo (ops profundo)**: `.ai/SKILL.md` (stack, deploy, gotchas, SSH EC2, emergência, monetização).
 
@@ -33,7 +43,7 @@ Skills de UI/UX (`.claude/skills/`) continuam **sob demanda** — lidas só em t
 ## Stack (NÃO MUDAR)
 - **Node 20** + Prisma 6 (não 7) + Capacitor 7 (não 8) + react-admin 5.14 + MUI ^7 (não 9)
 - **IA**: GLM-4.6 via relay Z.ai (`ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic`). NUNCA `ANTHROPIC_API_KEY` real. Relay NÃO suporta structured output / effort. `thinking:{type:'disabled'}` PASSOU a ser aceito (validado 28/08/26, stream+ não-stream) — o adapter envia p/ glm-5* (sem isso o 5.3 "pensa" minutos e come o max_tokens).
-- **Extração**: pdftotext → texto → GLM. NUNCA visão (relay alucina em PDF).
+- **Extração**: pdftotext/OCR → texto → IA configurada. O caminho principal usa texto/OCR; fotos difíceis podem usar leitura dupla Gemini em visionRead.ts. Não enviar PDFs genericamente ao relay como visão.
 - **Portas**: backend 4001, Postgres 5433 (janocaminho ocupa 4000/5432).
 
 ## Validação OBRIGATÓRIA antes de commitar

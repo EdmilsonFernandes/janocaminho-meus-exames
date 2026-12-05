@@ -1,6 +1,8 @@
+> Revisão documental de 05/12/2026: comportamento atual e limites de evidência em docs/PROJECT_STATE.md; configuração de IA em docs/AI_PROVIDERS.md. Base: código local, não homologação de produção.
+
 # Arquitetura — Meus Exames
 
-Sistema inteligente de gerenciamento de exames médicos com IA (GLM-4.6 via relay Z.ai).
+Plataforma de acompanhamento de saúde com áreas de paciente, médico e administração. IA configurável no banco, com fallback de ambiente e adapters Z.ai/Anthropic, OpenAI e Gemini.
 Fonte de verdade detalhada de ops: `.ai/SKILL.md`.
 
 ## Stack (NÃO MUDAR SEM PENSAR — forçada pelo ambiente)
@@ -12,8 +14,8 @@ Fonte de verdade detalhada de ops: `.ai/SKILL.md`.
 | react-admin | 5.14 | Bundles MUI próprio |
 | @mui/material | ^7 (não 9) | Duplicate copy + type errors em 9 |
 | Vite | 8 (rolldown) | `codeSplitting` (não `manualChunks`) |
-| IA | GLM-4.6 via relay Z.ai | `ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic`. **NUNCA** `ANTHROPIC_API_KEY` real. Relay **não suporta** structured output / thinking / effort. |
-| Extração | **pdftotext → texto → GLM** | **NUNCA visão** (relay alucina em PDF/imagem). |
+| IA | GLM-4.6 via relay Z.ai | `ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_BASE_URL=https://api.z.ai/api/anthropic`. **NUNCA** `ANTHROPIC_API_KEY` real. Não depender de structured output do relay; o adapter desabilita thinking para glm-5*. Ver docs/AI_PROVIDERS.md. |
+| Extração | **pdftotext/OCR → texto → IA configurada** | Texto/OCR no caminho principal; fallback visual duplo Gemini para fotos difíceis. |
 | Postgres | porta 5433 | janocaminho ocupa 5432 |
 | Backend | porta 4001 | janocaminho ocupa 4000 |
 
@@ -35,7 +37,7 @@ Nginx EC2 :443 (janocaminho.com.br/minhasaude)
 meus-exames-app (Node/Express + Prisma + build estático react-admin)
     ├── /api/*        → API (auth, exames, extração/IA, resumo, chat, lembretes, billing, admin)
     ├── /*            → SPA react-admin (estático)
-    └── /api/files/*  → PDFs (em /app/data/exams, FORA do banco)
+    └── /api/files/*  → arquivos (disco/S3 conforme configuração, fora do banco)
     │
     ├── meus-exames-db (Postgres 16 próprio, porta 5433)
     └── IA: relay Z.ai (GLM) via ANTHROPIC_AUTH_TOKEN + ANTHROPIC_BASE_URL
@@ -65,7 +67,7 @@ git push origin main
 ## IA de Saúde — limite de segurança (LGPD/ANVISA)
 - A IA **NÃO diagnostica**. Educa, compara com faixa de referência, contextualiza pelo perfil clínico, lista perguntas para o médico.
 - Prompt explícito + pós-filtro `diagnosticGuard` reforçam o disclaimer.
-- PII (CPF/RG) criptografada (`pgcrypto`, `APP_ENCRYPTION_KEY`); PDFs fora do banco.
+- PII (CPF/RG) criptografada na aplicação (AES-256-GCM, `APP_ENCRYPTION_KEY`); arquivos em disco/S3.
 
 ## Decisões de stack (por que estas versões)
-Detalhado em `.ai/SKILL.md` → "Stack" e em `.ai/agent-rules.md` → "DECISÕES DE STACK" (⚠️ agent-rules está **stale** sobre extração: o correto é pdftotext→texto→GLM, **não** visão).
+Detalhado em `.ai/SKILL.md` → "Stack" e em `.ai/agent-rules.md` → "DECISÕES DE STACK" (⚠️ agent-rules está **stale** sobre extração: o caminho principal é texto/OCR→IA; o fallback visual específico está documentado em packages/docs/prompt-extraction.md).

@@ -15,6 +15,8 @@ Toda tarefa segue **exatamente** esta sequência. Não pular passos.
 ```
 
 ## Regra de "tarefa concluída"
+
+Aplicar também `docs/AI_WORKFLOW.md`: atualizar o documento funcional afetado e o checkpoint em `docs/work/` antes do relatório final. Registrar próximo passo, validação e estado real de commit/push/deploy. Para tarefas exclusivamente documentais, a entrega é documento atualizado, links/coerência/diff verificados; não exige alteração de código ou testes de banco. A conclusão local não significa publicação.
 Uma tarefa **só está concluída** quando:
 1. Código alterado.
 2. **Validado** (`tsc --noEmit` limpo em server **e** web; testes verdes se tocou lógica/rota).
